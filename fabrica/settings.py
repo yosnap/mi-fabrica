@@ -10,7 +10,7 @@ FICHERO_USUARIO = Path.home() / ".config" / "mi-fabrica" / "env"
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=FICHERO_USUARIO, extra="ignore")
 
-    # Conexión directa a Postgres (puerto 5432, modo sesión). No usar el pooler en modo transacción.
+    # Pooler de Supabase en modo sesión (puerto 5432, IPv4). La conexión directa es solo IPv6 y el modo transacción rompe DBOS.
     database_url: str = ""
     anthropic_api_key: str = ""
     zona_horaria: str = "Europe/Madrid"

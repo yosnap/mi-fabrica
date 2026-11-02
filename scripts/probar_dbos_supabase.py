@@ -1,9 +1,9 @@
-"""Prueba de humo: DBOS contra el Postgres de Supabase por conexión directa.
+"""Prueba de humo: DBOS contra el Postgres de Supabase por el pooler en modo sesión.
 
 Comprueba que DBOS arranca, que un workflow con dos steps se ejecuta y que send/recv
 funciona (la espera de aprobación). Uso:
     uv run python scripts/probar_dbos_supabase.py
-Requiere DATABASE_URL en el entorno o en ~/.config/mi-fabrica/env (puerto 5432, modo sesión).
+Requiere DATABASE_URL en el entorno o en ~/.config/mi-fabrica/env (pooler, puerto 5432, modo sesión).
 """
 
 import sys
@@ -34,7 +34,7 @@ def flujo_prueba() -> str:
 def main() -> int:
     ajustes = cargar()
     if not ajustes.database_url:
-        print("Falta DATABASE_URL (conexión directa a Supabase, puerto 5432).")
+        print("Falta DATABASE_URL (pooler de Supabase en modo sesión, puerto 5432).")
         return 2
     config: DBOSConfig = {"name": "mi-fabrica-prueba", "system_database_url": ajustes.database_url}
     DBOS(config=config)
