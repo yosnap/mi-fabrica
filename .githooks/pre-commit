@@ -1,0 +1,7 @@
+#!/bin/sh
+# Bloquea el commit si gitleaks encuentra secretos en lo que se va a subir.
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks git --pre-commit --staged --redact --no-banner || exit 1
+else
+  echo "Aviso: gitleaks no está instalado; no se han buscado secretos." >&2
+fi
