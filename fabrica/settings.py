@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     telegram_bot_token: str = ""
     telegram_chat_id: int | None = None
     zona_horaria: str = "Europe/Madrid"
-    cron_nocturno: str = "0 3 * * *"
+    cron_nocturno: str = "0 1 * * *"
     dias_caducidad_aprobacion: int = 7
     artefactos_dir: Path = Path("artefactos")
 
