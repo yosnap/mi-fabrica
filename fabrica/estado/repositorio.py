@@ -1,5 +1,6 @@
 """Acceso a las tablas del esquema fabrica. Una conexión corta por operación, sin ORM."""
 
+import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
@@ -45,6 +46,44 @@ def registrar_aprobacion(
             " values (%s, %s, %s, %s, %s)",
             (run_id, canal, decision, motivo, por),
         )
+
+
+def titulos_recientes(limite: int = 30) -> list[str]:
+    """Títulos de los últimos ángulos propuestos, para no repetir temas."""
+    with conexion() as con:
+        filas = con.execute(
+            "select a.titulo from fabrica.angulos a join fabrica.runs r using (run_id)"
+            " order by r.iniciado desc, a.id desc limit %s",
+            (limite,),
+        ).fetchall()
+    return [f[0] for f in filas]
+
+
+def guardar_angulos(run_id: str, angulos: list[dict]) -> None:
+    """Guarda los ángulos de la corrida; el de mayor puntuación queda elegido. Idempotente."""
+    with conexion() as con:
+        con.execute("delete from fabrica.angulos where run_id = %s", (run_id,))
+        for i, a in enumerate(angulos):
+            con.execute(
+                "insert into fabrica.angulos (run_id, titulo, evidencia, fuentes, puntuacion, elegido)"
+                " values (%s, %s, %s::jsonb, %s::jsonb, %s, %s)"
+                " on conflict (run_id, titulo) do nothing",
+                (
+                    run_id,
+                    a["titulo"],
+                    json.dumps(
+                        {
+                            "por_que_ahora": a["por_que_ahora"],
+                            "publico": a["publico"],
+                            "evidencia": a["evidencia"],
+                        },
+                        ensure_ascii=False,
+                    ),
+                    json.dumps(a["fuentes"]),
+                    a["puntuacion"],
+                    i == 0,
+                ),
+            )
 
 
 def ultimos_runs(limite: int = 5) -> list[tuple]:

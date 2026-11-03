@@ -13,13 +13,74 @@ class Settings(BaseSettings):
     # Pooler de Supabase en modo sesión (puerto 5432, IPv4). La conexión directa es solo IPv6 y el
     # modo transacción rompe DBOS.
     database_url: str = ""
+    # Un perfil por proveedor de modelos; `llm_proveedor` elige el activo.
+    llm_proveedor: str = ""
     anthropic_api_key: str = ""
+    anthropic_base_url: str = ""
+    openrouter_api_key: str = ""
+    openrouter_base_url: str = ""
+    openai_compat_api_key: str = ""
+    openai_compat_base_url: str = ""
+    # Opcionales: fuerzan un modelo concreto para un nivel (si no, se usa el de MODELOS).
+    llm_modelo_razonamiento: str = ""
+    llm_modelo_texto: str = ""
+    llm_modelo_simple: str = ""
+    brave_api_key: str = ""
     telegram_bot_token: str = ""
     telegram_chat_id: int | None = None
     zona_horaria: str = "Europe/Madrid"
     cron_nocturno: str = "0 1 * * *"
     dias_caducidad_aprobacion: int = 7
     artefactos_dir: Path = Path("artefactos")
+
+
+PROVEEDORES = ("anthropic", "openrouter", "openai_compat")
+URL_POR_DEFECTO = {
+    "anthropic": "https://api.anthropic.com",
+    "openrouter": "https://openrouter.ai/api",
+    "openai_compat": "",
+}
+
+
+def proveedor_activo(a: Settings) -> tuple[str, str, str]:
+    """Devuelve (nombre, clave, url_base) del proveedor elegido en `llm_proveedor`.
+
+    Una variable presente pero vacía se trata como no definida: se usa el valor por defecto.
+    """
+    nombre = (a.llm_proveedor or "anthropic").strip().lower()
+    if nombre not in PROVEEDORES:
+        raise ValueError(f"LLM_PROVEEDOR debe ser uno de: {', '.join(PROVEEDORES)}")
+    url = getattr(a, f"{nombre}_base_url") or URL_POR_DEFECTO[nombre]
+    return nombre, getattr(a, f"{nombre}_api_key"), url
+
+
+MODELOS = {
+    "anthropic": {
+        "razonamiento": "claude-opus-5-5",
+        "texto": "claude-sonnet-5-5",
+        "simple": "claude-haiku-5-5",
+    },
+    "openrouter": {
+        "razonamiento": "anthropic/claude-opus-5.5",
+        "texto": "anthropic/claude-sonnet-5.5",
+        "simple": "anthropic/claude-haiku-5.5",
+    },
+    "openai_compat": {},
+}
+
+
+def modelo_para(nivel: str, a: Settings) -> str:
+    """Modelo del nivel pedido (razonamiento, texto o simple) para el proveedor activo."""
+    forzado = getattr(a, f"llm_modelo_{nivel}")
+    if forzado:
+        return forzado
+    nombre = proveedor_activo(a)[0]
+    try:
+        return MODELOS[nombre][nivel]
+    except KeyError:
+        raise ValueError(
+            f"Define LLM_MODELO_{nivel.upper()} en ~/.config/mi-fabrica/env para '{nombre}'"
+        ) from None
 
 
 def cargar() -> Settings:

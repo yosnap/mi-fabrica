@@ -1,0 +1,123 @@
+"""Acceso a modelos de lenguaje con el proveedor activo (`LLM_PROVEEDOR`).
+
+Dos protocolos: estilo Anthropic (Anthropic directo y OpenRouter) y estilo OpenAI
+(`/chat/completions`, para proveedores compatibles). El resto de la fábrica solo ve
+`texto` y `estructurado`.
+"""
+
+import json
+from typing import Protocol, TypeVar
+
+import anthropic
+import httpx
+from pydantic import BaseModel
+
+from fabrica.settings import Settings, cargar, proveedor_activo
+
+T = TypeVar("T", bound=BaseModel)
+
+
+class ClienteLLM(Protocol):
+    def texto(self, prompt: str, modelo: str, max_tokens: int = 1024) -> str: ...
+
+    def estructurado(
+        self, prompt: str, esquema: type[T], modelo: str, max_tokens: int = 2048
+    ) -> T: ...
+
+
+class ClienteAnthropic:
+    """Anthropic directo (x-api-key) u OpenRouter (Bearer), ambos con el protocolo de Anthropic."""
+
+    def __init__(self, nombre: str, clave: str, url: str) -> None:
+        if nombre == "openrouter":
+            self._c = anthropic.Anthropic(auth_token=clave, base_url=url)
+        else:
+            self._c = anthropic.Anthropic(api_key=clave, base_url=url)
+
+    def texto(self, prompt: str, modelo: str, max_tokens: int = 1024) -> str:
+        r = self._c.messages.create(
+            model=modelo, max_tokens=max_tokens, messages=[{"role": "user", "content": prompt}]
+        )
+        return r.content[0].text
+
+    def estructurado(self, prompt: str, esquema: type[T], modelo: str, max_tokens: int = 2048) -> T:
+        r = self._c.messages.parse(
+            model=modelo,
+            max_tokens=max_tokens,
+            messages=[{"role": "user", "content": prompt}],
+            output_format=esquema,
+        )
+        return r.parsed_output
+
+
+class ClienteOpenAICompat:
+    """Proveedores con el protocolo de OpenAI. Usa httpx para no añadir otra dependencia."""
+
+    def __init__(self, clave: str, url: str, transporte: httpx.BaseTransport | None = None) -> None:
+        self._http = httpx.Client(
+            base_url=url.rstrip("/"),
+            headers={"Authorization": f"Bearer {clave}"},
+            timeout=120,
+            transport=transporte,
+        )
+
+    def _chat(self, cuerpo: dict) -> str:
+        r = self._http.post("/chat/completions", json=cuerpo)
+        r.raise_for_status()
+        return r.json()["choices"][0]["message"]["content"]
+
+    def texto(self, prompt: str, modelo: str, max_tokens: int = 1024) -> str:
+        return self._chat(
+            {
+                "model": modelo,
+                "max_tokens": max_tokens,
+                "messages": [{"role": "user", "content": prompt}],
+            }
+        )
+
+    def estructurado(self, prompt: str, esquema: type[T], modelo: str, max_tokens: int = 2048) -> T:
+        json_schema = esquema.model_json_schema()
+        base = {"model": modelo, "max_tokens": max_tokens}
+        try:
+            contenido = self._chat(
+                {
+                    **base,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "response_format": {
+                        "type": "json_schema",
+                        "json_schema": {"name": esquema.__name__, "schema": json_schema},
+                    },
+                }
+            )
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code not in (400, 422):
+                raise
+            # El proveedor no admite json_schema: se pide el JSON en el propio prompt.
+            instruccion = (
+                f"{prompt}\n\nResponde únicamente con un objeto JSON válido que cumpla este esquema:\n"
+                f"{json.dumps(json_schema, ensure_ascii=False)}"
+            )
+            contenido = self._chat({**base, "messages": [{"role": "user", "content": instruccion}]})
+        return esquema.model_validate_json(_extraer_json(contenido))
+
+
+def _extraer_json(texto: str) -> str:
+    """Quita vallas de código (```json ... ```) que algunos modelos añaden."""
+    t = texto.strip()
+    if t.startswith("```"):
+        t = t.split("\n", 1)[1] if "\n" in t else t
+        t = t.rsplit("```", 1)[0]
+    return t.strip()
+
+
+def crear_cliente(a: Settings | None = None) -> tuple[str, ClienteLLM]:
+    """Devuelve (nombre del proveedor, cliente) según `LLM_PROVEEDOR`."""
+    a = a or cargar()
+    nombre, clave, url = proveedor_activo(a)
+    if not clave:
+        raise ValueError(f"Falta la clave del proveedor '{nombre}' en ~/.config/mi-fabrica/env")
+    if nombre == "openai_compat":
+        if not url:
+            raise ValueError("Falta OPENAI_COMPAT_BASE_URL en ~/.config/mi-fabrica/env")
+        return nombre, ClienteOpenAICompat(clave, url)
+    return nombre, ClienteAnthropic(nombre, clave, url)
