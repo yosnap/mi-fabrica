@@ -1,8 +1,35 @@
-"""Punto de entrada: python -m fabrica <comando>."""
+"""Punto de entrada: fabrica <comando>."""
+
+import logging
+import signal
+import threading
+from datetime import date, datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import typer
 
+from fabrica.orquestacion.eventos import (
+    COLA,
+    DECISIONES,
+    TEMA_APROBACION,
+    mensaje_aprobacion,
+    run_id_para,
+)
+from fabrica.settings import FICHERO_USUARIO, cargar
+
 app = typer.Typer(help="Fábrica de contenido automática.")
+telegram_app = typer.Typer(help="Bot de Telegram para aprobar paquetes.")
+servicio_app = typer.Typer(help="Servicio de macOS que mantiene viva la fábrica.")
+app.add_typer(telegram_app, name="telegram")
+app.add_typer(servicio_app, name="servicio")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+
+def _cliente_dbos():
+    from dbos import DBOSClient
+
+    return DBOSClient(system_database_url=cargar().database_url)
 
 
 @app.callback()
@@ -12,13 +39,126 @@ def principal() -> None:
 
 @app.command()
 def estado() -> None:
-    """Muestra la versión y si la configuración mínima está presente."""
-    from fabrica.settings import cargar
-
-    ajustes = cargar()
+    """Muestra qué configuración falta y las últimas corridas."""
+    a = cargar()
     typer.echo("mi-fabrica 0.1.0")
-    typer.echo(f"DATABASE_URL: {'definida' if ajustes.database_url else 'falta'}")
-    typer.echo(f"ANTHROPIC_API_KEY: {'definida' if ajustes.anthropic_api_key else 'falta'}")
+    for nombre, ok in (
+        ("DATABASE_URL", bool(a.database_url)),
+        ("ANTHROPIC_API_KEY", bool(a.anthropic_api_key)),
+        ("TELEGRAM_BOT_TOKEN", bool(a.telegram_bot_token)),
+        ("TELEGRAM_CHAT_ID", a.telegram_chat_id is not None),
+    ):
+        typer.echo(f"{nombre}: {'definida' if ok else 'falta'}")
+    if a.database_url:
+        from fabrica.estado.repositorio import ultimos_runs
+
+        for run_id, est, inicio in ultimos_runs():
+            typer.echo(
+                f"  {run_id}  {est}  {inicio.astimezone(ZoneInfo(a.zona_horaria)):%Y-%m-%d %H:%M}"
+            )
+
+
+@app.command()
+def servir() -> None:
+    """Proceso siempre vivo: programación nocturna, flujos y bot de Telegram."""
+    from dbos import DBOS
+
+    from fabrica.canales.telegram import Telegram
+    from fabrica.orquestacion.arranque import iniciar_dbos
+    from fabrica.orquestacion.programacion import aplicar_programacion
+
+    iniciar_dbos()
+    aplicar_programacion()
+    parar = threading.Event()
+    a = cargar()
+    if a.telegram_bot_token and a.telegram_chat_id is not None:
+        bot = Telegram(a.telegram_bot_token, a.telegram_chat_id)
+
+        def reenviar(run_id: str, decision: str, nombre: str) -> None:
+            DBOS.send(run_id, mensaje_aprobacion(decision, nombre, "telegram"), TEMA_APROBACION)
+
+        threading.Thread(target=bot.escuchar, args=(reenviar, parar), daemon=True).start()
+        typer.echo("Bot de Telegram escuchando")
+    else:
+        typer.echo("Telegram sin configurar: aprueba con `fabrica aprobar <run_id>`")
+    for senal in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(senal, lambda *_: parar.set())
+    typer.echo("Fábrica en marcha")
+    parar.wait()
+    DBOS.destroy()
+
+
+@app.command()
+def correr(
+    forzar: bool = typer.Option(False, help="Crea otra corrida aunque ya exista la de hoy."),
+) -> None:
+    """Encarga una corrida ahora al proceso `servir`."""
+    from dbos import EnqueueOptions
+
+    hoy: date = datetime.now(ZoneInfo(cargar().zona_horaria)).date()
+    sufijo = datetime.now().strftime("%H%M%S") if forzar else ""
+    run_id = run_id_para(hoy, sufijo)
+    _cliente_dbos().enqueue(
+        EnqueueOptions(queue_name=COLA, workflow_name="corre_la_fabrica", workflow_id=run_id),
+        run_id,
+        hoy.isoformat(),
+    )
+    typer.echo(f"Encargada la corrida {run_id}. Debe estar en marcha `fabrica servir`.")
+
+
+@app.command()
+def aprobar(
+    run_id: str,
+    decision: str = typer.Option("aprobado", help=f"Una de: {', '.join(DECISIONES)}"),
+) -> None:
+    """Aprueba o rechaza un paquete desde la terminal (respaldo de Telegram)."""
+    if decision not in DECISIONES:
+        raise typer.BadParameter(f"Debe ser una de: {', '.join(DECISIONES)}")
+    _cliente_dbos().send(run_id, mensaje_aprobacion(decision, "terminal", "cli"), TEMA_APROBACION)
+    typer.echo(f"Enviada la decisión '{decision}' a {run_id}")
+
+
+@telegram_app.command("vincular")
+def telegram_vincular() -> None:
+    """Espera un mensaje al bot, guarda su chat_id y confirma."""
+    from fabrica.canales.telegram import Telegram
+
+    a = cargar()
+    if not a.telegram_bot_token:
+        raise typer.BadParameter("Falta TELEGRAM_BOT_TOKEN en ~/.config/mi-fabrica/env")
+    typer.echo("Escribe cualquier mensaje a tu bot en Telegram (espero 2 minutos)...")
+    bot = Telegram(a.telegram_bot_token, None)
+    chat_id, nombre = bot.vincular()
+    ruta = Path(FICHERO_USUARIO)
+    lineas = [l for l in ruta.read_text().splitlines() if not l.startswith("TELEGRAM_CHAT_ID=")]
+    ruta.write_text("\n".join([*lineas, f"TELEGRAM_CHAT_ID={chat_id}"]) + "\n")
+    ruta.chmod(0o600)
+    Telegram(a.telegram_bot_token, chat_id).enviar_texto(
+        f"Vinculado, {nombre}. La fábrica te avisará aquí."
+    )
+    typer.echo(f"Vinculado con {nombre}")
+
+
+@servicio_app.command("instalar")
+def servicio_instalar() -> None:
+    """Instala y arranca el servicio de launchd."""
+    from fabrica import servicio
+
+    typer.echo(servicio.instalar())
+
+
+@servicio_app.command("desinstalar")
+def servicio_desinstalar() -> None:
+    from fabrica import servicio
+
+    typer.echo(servicio.desinstalar())
+
+
+@servicio_app.command("estado")
+def servicio_estado() -> None:
+    from fabrica import servicio
+
+    typer.echo(servicio.estado())
 
 
 if __name__ == "__main__":
