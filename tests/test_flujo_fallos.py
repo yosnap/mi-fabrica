@@ -15,6 +15,7 @@ class Registro:
         self.estados: list[tuple] = []
         self.mensajes: list[str] = []
         self.descartadas: list[str] = []
+        self.resumenes: list[str] = []
         self.decision = decision
         poner = monkeypatch.setattr
         poner(flujo, "registrar_run", lambda *a: None)
@@ -24,6 +25,7 @@ class Registro:
             lambda r, e, terminado=False: self.estados.append((e, terminado)),
         )
         poner(flujo, "enviar_mensaje", self._mensaje)
+        poner(flujo, "linea_coste", lambda r: "Coste de la corrida: 0.1234 USD")
         poner(flujo, "descartar_publicaciones", self.descartadas.append)
         poner(flujo, "guardar_aprobacion", lambda *a: None)
         poner(flujo, "cargar", lambda: SimpleNamespace(dias_caducidad_aprobacion=1))
@@ -56,7 +58,7 @@ class Registro:
         poner(flujo, "producir_textos", lambda *a: {"x": "texto"})
         poner(flujo, "producir_miniaturas", lambda *a: {"rutas": [], "resumen": "r"})
         poner(flujo, "producir_guia", lambda *a: {"ruta": "g.pdf", "titulo": "G"})
-        poner(flujo, "pedir_aprobacion", lambda *a: True)
+        poner(flujo, "pedir_aprobacion", lambda r, resumen: self.resumenes.append(resumen) or True)
 
 
 def _corrida():
@@ -134,3 +136,10 @@ def test_el_resumen_pide_revisar_las_redes_inciertas():
     pub = {"modo": "borrador", "ok": ["x"], "fallidas": {}, "inciertas": ["instagram"]}
     assert "instagram" in flujo._resumen_publicacion(pub)
     assert "incierto" in flujo._resumen_publicacion(pub)
+
+
+def test_el_resumen_de_aprobacion_incluye_el_coste_de_la_corrida(monkeypatch):
+    reg = Registro(monkeypatch)
+    reg.produccion_normal(monkeypatch)
+    _corrida()
+    assert "Coste de la corrida: 0.1234 USD" in reg.resumenes[0]
