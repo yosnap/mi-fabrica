@@ -29,12 +29,12 @@ from fabrica.settings import cargar, modelo_para
 log = logging.getLogger("fabrica.flujo")
 
 
-@DBOS.step()
+@DBOS.step(retries_allowed=True, max_attempts=5, interval_seconds=5, backoff_rate=2)
 def registrar_run(run_id: str, fecha: str) -> None:
     repo.crear_run(run_id, date.fromisoformat(fecha))
 
 
-@DBOS.step()
+@DBOS.step(retries_allowed=True, max_attempts=5, interval_seconds=5, backoff_rate=2)
 def marcar_estado(run_id: str, estado: str, terminado: bool = False) -> None:
     repo.actualizar_estado(run_id, estado, terminado)
 
@@ -285,7 +285,7 @@ def pedir_aprobacion(run_id: str, resumen: str) -> bool:
     return True
 
 
-@DBOS.step()
+@DBOS.step(retries_allowed=True, max_attempts=5, interval_seconds=5, backoff_rate=2)
 def guardar_aprobacion(run_id: str, decision: str, canal: str, por: str | None) -> None:
     repo.registrar_aprobacion(run_id, decision, canal, por)
 

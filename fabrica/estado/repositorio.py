@@ -1,6 +1,7 @@
 """Acceso a las tablas del esquema fabrica. Una conexión corta por operación, sin ORM."""
 
 import json
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
@@ -9,13 +10,24 @@ import psycopg
 
 from fabrica.settings import cargar
 
+INTENTOS_CONEXION = 3
+
 
 @contextmanager
 def conexion() -> Iterator[psycopg.Connection]:
     url = cargar().database_url
     if not url:
         raise RuntimeError("Falta DATABASE_URL en el entorno o en ~/.config/mi-fabrica/env")
-    with psycopg.connect(url, autocommit=True, connect_timeout=15) as con:
+    # El pooler de Supabase corta alguna conexión de vez en cuando: se reintenta antes de rendirse.
+    for intento in range(INTENTOS_CONEXION):
+        try:
+            con = psycopg.connect(url, autocommit=True, connect_timeout=15)
+            break
+        except psycopg.OperationalError:
+            if intento == INTENTOS_CONEXION - 1:
+                raise
+            time.sleep(2 * (intento + 1))
+    with con:
         yield con
 
 
