@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from fabrica.calidad import reglas_guion as reglas
 from fabrica.estilo import bloque_estilo
 from fabrica.llm.clientes import ClienteLLM
+from fabrica.llm.consumo import subestacion
 from fabrica.perfil import PERFIL
 
 log = logging.getLogger("fabrica.guion")
@@ -146,7 +147,8 @@ def juzgar(llm: ClienteLLM, modelo: str, angulo: dict, guion: Guion) -> Veredict
         "aparece alguna URL o cifra que no conste en la evidencia. Si algo flojea, da mejoras "
         "concretas y breves."
     )
-    return llm.estructurado(prompt, Veredicto, modelo)
+    with subestacion("juez_guion"):
+        return llm.estructurado(prompt, Veredicto, modelo)
 
 
 def producir_guion(

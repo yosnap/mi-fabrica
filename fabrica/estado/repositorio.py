@@ -5,6 +5,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
+from decimal import Decimal
 
 import psycopg
 
@@ -273,3 +274,42 @@ def ultimos_runs(limite: int = 5) -> list[tuple]:
             "select run_id, estado, iniciado from fabrica.runs order by iniciado desc limit %s",
             (limite,),
         ).fetchall()
+
+
+def guardar_consumo(
+    run_id: str,
+    estacion: str,
+    modelo: str,
+    tokens_entrada: int | None,
+    tokens_salida: int | None,
+    coste_usd: Decimal | None,
+) -> None:
+    with conexion() as con:
+        con.execute(
+            "insert into fabrica.consumo_llm"
+            " (run_id, estacion, modelo, tokens_entrada, tokens_salida, coste_usd)"
+            " values (%s, %s, %s, %s, %s, %s)",
+            (run_id, estacion, modelo, tokens_entrada, tokens_salida, coste_usd),
+        )
+
+
+def coste_por_estacion(run_id: str) -> dict[str, Decimal]:
+    """Coste en USD de la corrida por estación; las llamadas sin coste conocido suman cero."""
+    with conexion() as con:
+        filas = con.execute(
+            "select estacion, coalesce(sum(coste_usd), 0) from fabrica.consumo_llm"
+            " where run_id = %s group by estacion order by 2 desc, 1",
+            (run_id,),
+        ).fetchall()
+    return {f[0]: f[1] for f in filas}
+
+
+def coste_del_dia(dia: date, zona: str) -> Decimal:
+    """Coste acumulado de las llamadas hechas ese día natural (en la zona horaria indicada)."""
+    with conexion() as con:
+        fila = con.execute(
+            "select coalesce(sum(coste_usd), 0) from fabrica.consumo_llm"
+            " where (creado at time zone %s)::date = %s",
+            (zona, dia),
+        ).fetchone()
+    return fila[0]
