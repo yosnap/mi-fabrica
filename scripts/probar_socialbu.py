@@ -1,0 +1,72 @@
+"""Ensayo real contra SocialBu: crea un borrador de prueba en tres redes y lo borra enseguida.
+
+Escribe en las cuentas conectadas (solo borradores, programados para mañana, y los borra al terminar),
+así que se lanza a mano:  uv run python scripts/probar_socialbu.py
+Muestra el formato real de la respuesta y si cada red acepta las imágenes o el PDF. No imprime el token.
+"""
+
+import json
+import tempfile
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from PIL import Image
+
+from fabrica.produccion.carrusel_png import carrusel_a_pdf
+from fabrica.publicacion.carrusel import ids_de_respuesta
+from fabrica.publicacion.socialbu import ErrorSocialBu, SocialBu
+from fabrica.settings import cargar
+
+TEXTO = "[PRUEBA de la fábrica: borrador, no publicar]"
+
+
+def main() -> None:
+    sb = SocialBu(cargar().socialbu_api_key)
+    carpeta = Path(tempfile.mkdtemp(prefix="prueba-socialbu-"))
+    pngs = []
+    for i in (1, 2):
+        ruta = carpeta / f"slide-0{i}.png"
+        Image.new("RGB", (1080, 1350), (10, 6, 20 + i * 30)).save(ruta)
+        pngs.append(ruta)
+    manana = (datetime.now(UTC) + timedelta(days=1)).replace(
+        hour=8, minute=0, second=0, microsecond=0
+    )
+    casos = [
+        (
+            "instagram",
+            ("instagram.api", "codeia_academy"),
+            pngs,
+            {"media_alt_text": ["Uno", "Dos"]},
+        ),
+        (
+            "linkedin",
+            ("linkedin.org", "Codeia"),
+            [carrusel_a_pdf(pngs, carpeta / "prueba.pdf")],
+            {"document_title": "Prueba de la fábrica"},
+        ),
+        ("x", ("twitter.profile", "CodeIA"), pngs[:1], {"media_alt_text": ["Uno"]}),
+    ]
+    creados: list[int] = []
+    try:
+        for red, cuenta, ficheros, opciones in casos:
+            try:
+                cuenta_id = sb.resolver_cuentas([cuenta])[cuenta]
+                tokens = [sb.subir(f) for f in ficheros]
+                r = sb.crear_post([cuenta_id], TEXTO, manana, tokens, opciones, borrador=True)
+                creados += ids_de_respuesta(r)
+                print(
+                    f"{red}: OK ids={ids_de_respuesta(r)} respuesta={json.dumps(r, ensure_ascii=False)[:300]}"
+                )
+            except ErrorSocialBu as e:
+                print(f"{red}: ERROR {e}")
+    finally:
+        for post_id in creados:
+            try:
+                sb.borrar_post(post_id)
+                print(f"borrado el borrador {post_id}")
+            except ErrorSocialBu as e:
+                print(f"NO se pudo borrar el borrador {post_id}: bórralo a mano en SocialBu ({e})")
+
+
+if __name__ == "__main__":
+    main()

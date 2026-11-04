@@ -27,4 +27,6 @@ if not modelo:
 
 print(f"proveedor={nombre} modelo={modelo}")
 print(f"texto={cliente.texto('Responde solo con la palabra: lista', modelo, 40)!r}")
-print(f"estructurado={cliente.estructurado('Dame un ángulo de contenido sobre IA y una puntuación de 1 a 10.', Angulo, modelo)}")
+print(
+    f"estructurado={cliente.estructurado('Dame un ángulo de contenido sobre IA y una puntuación de 1 a 10.', Angulo, modelo)}"
+)
