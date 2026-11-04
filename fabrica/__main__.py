@@ -24,6 +24,9 @@ servicio_app = typer.Typer(help="Servicio de macOS que mantiene viva la fábrica
 app.add_typer(telegram_app, name="telegram")
 app.add_typer(servicio_app, name="servicio")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+# httpx escribe la URL de cada petición y la de Telegram lleva el token del bot: nunca debe llegar a un log.
+for _nombre in ("httpx", "httpcore"):
+    logging.getLogger(_nombre).setLevel(logging.WARNING)
 
 
 def _cliente_dbos():
