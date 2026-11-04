@@ -52,7 +52,8 @@ def producir_reel(run_id: str, nueva_voz: bool = False) -> ResultadoReel:
     Reutiliza el texto y la voz ya generados (no gasta créditos) salvo que se pida `nueva_voz`.
     """
     ajustes = cargar()
-    carrusel = repo.artefactos_de(run_id, "carrusel")
+    # Las diapositivas sin interfaz de carrusel existen solo en corridas recientes.
+    carrusel = repo.artefactos_de(run_id, "carrusel_reel") or repo.artefactos_de(run_id, "carrusel")
     if not carrusel:
         raise RuntimeError(f"La corrida {run_id} no tiene diapositivas de carrusel")
     rutas = [ajustes.artefactos_dir / ruta for ruta, _ in carrusel]

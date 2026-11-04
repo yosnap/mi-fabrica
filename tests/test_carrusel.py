@@ -66,3 +66,10 @@ def test_si_sobran_diapositivas_tras_el_reintento_se_conservan_el_gancho_y_el_ci
     c = redactar_carrusel(LLM(), "m", "guion")
     assert len(c.diapositivas) == 9
     assert c.diapositivas[0].titulo == "Idea 0" and "codeia.dev" in c.diapositivas[-1].titulo
+
+
+def test_html_para_reel_no_lleva_contador_ni_pista():
+    normal = html_diapositiva("Idea", "texto", 3, 9, 48)
+    assert "03/09" in normal and "Desliza" in normal
+    reel = html_diapositiva("Idea", "texto", 3, 9, 48, para_reel=True)
+    assert "03/09" not in reel and "Desliza" not in reel and "Idea" in reel

@@ -59,3 +59,22 @@ def test_pedir_voz_nueva_vuelve_a_generarla(entorno):
     modulo.producir_reel("r1")
     modulo.producir_reel("r1", nueva_voz=True)
     assert entorno == {"voz": 2, "texto": 2}
+
+
+def test_usa_las_diapositivas_sin_interfaz_si_existen(entorno, monkeypatch):
+    montadas = []
+    monkeypatch.setattr(
+        modulo.repo,
+        "artefactos_de",
+        lambda run_id, tipo: [(f"r1/{tipo}.png", {})] if tipo == "carrusel_reel" else [],
+    )
+    (modulo.cargar().artefactos_dir / "r1" / "carrusel_reel.png").write_bytes(b"png")
+
+    def montar(rutas, tramos, audio, ass, mp4):
+        montadas.append([r.name for r in rutas])
+        mp4.write_bytes(b"mp4")
+        return SimpleNamespace(duracion=1.5, avisos=[])
+
+    monkeypatch.setattr(modulo, "montar", montar)
+    modulo.producir_reel("r1")
+    assert montadas == [["carrusel_reel.png"]]
