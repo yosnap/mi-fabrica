@@ -17,6 +17,7 @@ from fabrica.estaciones.guia import Guia, Paso, Seccion
 from fabrica.estaciones.guion import Bloque, Enfoque, Guion, PropuestaEnfoques, Veredicto
 from fabrica.estaciones.investigacion import AnguloPropuesto, Consultas, Propuesta
 from fabrica.estaciones.miniatura import Miniaturas, Variante
+from fabrica.estaciones.textos_redes import TextosRedes
 from fabrica.estado.repositorio import conexion
 from fabrica.orquestacion.eventos import TEMA_APROBACION, mensaje_aprobacion
 from fabrica.produccion.fotos import expresiones_disponibles
@@ -97,6 +98,13 @@ class LLMFalso:
                 checklist=[f"Casilla {i}" for i in range(8)],
                 cierre="Os esperamos en codeia.dev",
             )
+        if nombre == "TextosRedes":
+            return TextosRedes(
+                instagram="Texto de Instagram #ia #codigo",
+                facebook="Texto de Facebook, en codeia.dev",
+                linkedin="Texto de LinkedIn, en codeia.dev",
+                x="Texto corto para X",
+            )
         raise AssertionError(f"Esquema no previsto: {nombre}")
 
 
@@ -109,6 +117,28 @@ class BuscadorFalso:
 
 
 ENVIADO: list[tuple] = []
+POSTS: list[dict] = []
+
+
+class SocialBuFalso:
+    """Imita la API de SocialBu: acepta todo y apunta lo que recibe."""
+
+    def __init__(self, token: str) -> None:
+        pass
+
+    def resolver_cuentas(self, deseadas):
+        return {d: i for i, d in enumerate(deseadas, 1)}
+
+    def subir(self, ruta):
+        return "token-" + ruta.name
+
+    def crear_post(
+        self, cuentas, contenido, publicar_en, adjuntos=None, opciones=None, borrador=True
+    ):
+        POSTS.append(
+            {"cuentas": cuentas, "contenido": contenido, "adjuntos": adjuntos, "borrador": borrador}
+        )
+        return {"posts": [{"id": 500 + len(POSTS)}]}
 
 
 class TelegramFalso:
@@ -139,6 +169,8 @@ def dbos_activo(tmp_path_factory):
             "telegram_bot_token": "falso",
             "telegram_chat_id": 1,
             "brave_api_key": "falsa",
+            "socialbu_api_key": "falsa",
+            "publicacion_modo": "borrador",
             "artefactos_dir": tmp_path_factory.mktemp("artefactos"),
         }
     )
@@ -147,6 +179,7 @@ def dbos_activo(tmp_path_factory):
     parches.setattr(flujo, "crear_cliente", lambda a=None: ("falso", LLMFalso()))
     parches.setattr(flujo, "BuscadorBrave", BuscadorFalso)
     parches.setattr(flujo, "Telegram", TelegramFalso)
+    parches.setattr(flujo, "SocialBu", SocialBuFalso)
     iniciar_dbos()
     yield ajustes
     DBOS.destroy()
@@ -157,6 +190,7 @@ def dbos_activo(tmp_path_factory):
 def run_id():
     rid = f"prueba-{uuid.uuid4().hex[:8]}"
     ENVIADO.clear()
+    POSTS.clear()
     yield rid
     with conexion() as con:
         con.execute("delete from fabrica.runs where run_id = %s", (rid,))
@@ -199,4 +233,26 @@ def test_corrida_completa_con_todas_las_estaciones(dbos_activo, run_id):
     tipos = [e[0] for e in ENVIADO]
     assert tipos.count("album") == 2 and ("album", 6) in ENVIADO and ("album", 2) in ENVIADO
     assert ("documento", "guia.pdf") in ENVIADO
-    assert tipos[-1] == "aprobacion"  # la aprobación va la última, con todo ya enviado
+    assert "aprobacion" in tipos
+    # Los textos por red se enviaron antes de pedir la aprobación, y no se publicó nada antes de aprobar.
+    assert tipos.index("aprobacion") > next(
+        i for i, e in enumerate(ENVIADO) if e[0] == "texto" and "Textos por red" in e[1]
+    )
+    # Tras aprobar: un borrador por red (LinkedIn lleva página y perfil en el mismo post).
+    assert [p["contenido"].split()[2].strip(",") for p in POSTS] == [
+        "Instagram",
+        "Facebook",
+        "LinkedIn",
+        "para",
+    ]
+    assert all(p["borrador"] is True for p in POSTS)
+    assert ("texto", "Borradores creados en SocialBu: instagram, facebook, linkedin, x.") in ENVIADO
+    with conexion() as con:
+        filas = con.execute(
+            "select red, estado, proveedor, id_externo from fabrica.publicaciones where run_id = %s order by id",
+            (run_id,),
+        ).fetchall()
+    assert [(f[0], f[1], f[2]) for f in filas] == [
+        (r, "borrador", "socialbu") for r in ("instagram", "facebook", "linkedin", "x")
+    ]
+    assert all(f[3] for f in filas)  # se guardó el id del post en SocialBu

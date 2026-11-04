@@ -9,6 +9,7 @@ import hashlib
 from html import escape
 from pathlib import Path
 
+from PIL import Image
 from playwright.sync_api import Page, sync_playwright
 
 from fabrica import marca
@@ -89,3 +90,11 @@ def renderizar(carrusel: Carrusel, destino: Path) -> list[Path]:
 
 def sha256(ruta: Path) -> str:
     return hashlib.sha256(ruta.read_bytes()).hexdigest()
+
+
+def carrusel_a_pdf(rutas: list[Path], destino: Path) -> Path:
+    """Une las diapositivas en un PDF de varias páginas: el formato de carrusel nativo de LinkedIn."""
+    paginas = [Image.open(r).convert("RGB") for r in rutas]
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    paginas[0].save(destino, save_all=True, append_images=paginas[1:], format="PDF")
+    return destino

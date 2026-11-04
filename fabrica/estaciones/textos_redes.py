@@ -1,0 +1,64 @@
+"""Estación de textos por red: adapta el mensaje del carrusel a cada red social con sus límites."""
+
+import logging
+import re
+
+from pydantic import BaseModel, Field
+
+from fabrica.llm.clientes import ClienteLLM
+from fabrica.marca import WEB
+from fabrica.perfil import PERFIL
+
+log = logging.getLogger("fabrica.textos_redes")
+
+LIMITES = {"instagram": 2000, "facebook": 900, "linkedin": 1400, "x": 270}
+HASHTAGS_MAX = 10
+REDES = tuple(LIMITES)
+
+
+class TextosRedes(BaseModel):
+    instagram: str = Field(description="Pie del carrusel con 5 a 8 hashtags al final")
+    facebook: str = Field(description="Pie del carrusel, cercano y breve")
+    linkedin: str = Field(description="Pie más profesional, con un párrafo de contexto")
+    x: str = Field(description="Un solo mensaje, máximo 270 caracteres, con el gancho")
+
+
+def revisar(t: TextosRedes) -> list[str]:
+    problemas: list[str] = []
+    for red in REDES:
+        texto = getattr(t, red)
+        if not texto.strip():
+            problemas.append(f"{red}: el texto está vacío.")
+        elif len(texto) > LIMITES[red]:
+            problemas.append(f"{red}: {len(texto)} caracteres; máximo {LIMITES[red]}.")
+    if len(re.findall(r"#\w+", t.instagram)) > HASHTAGS_MAX:
+        problemas.append(f"instagram: máximo {HASHTAGS_MAX} hashtags.")
+    for red in ("facebook", "linkedin"):
+        if WEB not in getattr(t, red).lower():
+            problemas.append(f"{red}: debe incluir {WEB}.")
+    return problemas
+
+
+def redactar_textos(
+    llm: ClienteLLM, modelo: str, titulo: str, pie: str, diapositivas: list[str]
+) -> TextosRedes:
+    """Escribe un texto por red; si incumple límites o reglas, reintenta una vez con los motivos."""
+    resumen = "\n".join(f"- {d}" for d in diapositivas)
+    base = (
+        f"{PERFIL}\nTema: {titulo}\n\nPie de post base:\n{pie}\n\nDiapositivas del carrusel:\n{resumen}\n\n"
+        "Escribe el texto que acompaña al carrusel en cada red, con el tono de Paulo y tuteo en "
+        "plural. Respeta los límites de caracteres, usa solo lo que dicen las diapositivas, no "
+        f"prometas material que no exista y no inventes enlaces. Facebook y LinkedIn invitan a {WEB}."
+    )
+    textos = llm.estructurado(base, TextosRedes, modelo)
+    problemas = revisar(textos)
+    if problemas:
+        log.warning("Textos con problemas, se reintenta: %s", problemas)
+        textos = llm.estructurado(
+            base
+            + "\n\nLa versión anterior incumplía esto, corrígelo:\n- "
+            + "\n- ".join(problemas),
+            TextosRedes,
+            modelo,
+        )
+    return textos

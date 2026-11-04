@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     llm_modelo_texto: str = ""
     llm_modelo_simple: str = ""
     brave_api_key: str = ""
+    socialbu_api_key: str = ""
+    # "borrador": los posts se crean como borradores en SocialBu y los lanzas tú.
+    # "programar": se programan a la hora indicada, hora de Madrid.
+    publicacion_modo: str = "borrador"
+    hora_publicacion: str = "09:00"
     telegram_bot_token: str = ""
     telegram_chat_id: int | None = None
     zona_horaria: str = "Europe/Madrid"

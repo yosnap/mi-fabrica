@@ -1,0 +1,87 @@
+"""Publica el carrusel en las cuentas de cada red a través de SocialBu (borrador o programado)."""
+
+import logging
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from fabrica.produccion.carrusel_png import carrusel_a_pdf
+from fabrica.publicacion.destinos import CARRUSEL
+from fabrica.publicacion.socialbu import ErrorSocialBu, SocialBu
+
+log = logging.getLogger("fabrica.publicacion")
+
+X_MAX_IMAGENES = 4  # X admite 4 imágenes por tuit
+
+
+def proxima_publicacion(ahora: datetime, hora: str, zona: str) -> datetime:
+    """Próxima ocurrencia de `hora` (HH:MM, hora local de `zona`) con 30 min de margen, en UTC."""
+    local = ahora.astimezone(ZoneInfo(zona))
+    h, m = (int(x) for x in hora.split(":"))
+    candidata = local.replace(hour=h, minute=m, second=0, microsecond=0)
+    if candidata <= local + timedelta(minutes=30):
+        candidata += timedelta(days=1)
+    return candidata.astimezone(UTC)
+
+
+def ids_de_respuesta(r: object) -> list[int]:
+    """Ids de post de la respuesta de SocialBu, sea una lista, un objeto o un objeto con `posts`."""
+    if isinstance(r, list):
+        return [i for x in r for i in ids_de_respuesta(x)]
+    if isinstance(r, dict):
+        if isinstance(r.get("id"), int):
+            return [r["id"]]
+        for clave in ("posts", "items", "data"):
+            if clave in r:
+                return ids_de_respuesta(r[clave])
+    return []
+
+
+def _opciones(red: str, titulo: str, alts: list[str]) -> dict:
+    if red == "linkedin":
+        return {"document_title": titulo[:100]}
+    return {"media_alt_text": alts[:X_MAX_IMAGENES] if red == "x" else alts}
+
+
+def publicar_carrusel(
+    sb: SocialBu,
+    textos: dict[str, str],
+    rutas: list[Path],
+    alts: list[str],
+    titulo: str,
+    publicar_en: datetime,
+    borrador: bool,
+    carpeta_tmp: Path,
+    destinos: dict[str, list[tuple[str, str]]] = CARRUSEL,
+    registrar: Callable[[dict], None] | None = None,
+) -> list[dict]:
+    """Un post por red. Un fallo en una red no impide las demás. Devuelve el resultado de cada una."""
+    resultados: list[dict] = []
+    for red, cuentas in destinos.items():
+        if red not in textos:  # esa red ya salió en un intento anterior
+            continue
+        try:
+            ids_cuentas = list(sb.resolver_cuentas(cuentas).values())
+            if red == "linkedin":  # el documento PDF es su formato nativo de carrusel
+                pdf = carrusel_a_pdf(rutas, carpeta_tmp / "carrusel.pdf")
+                adjuntos = [sb.subir(pdf)]
+            else:
+                imagenes = rutas[:X_MAX_IMAGENES] if red == "x" else rutas
+                adjuntos = [sb.subir(r) for r in imagenes]
+            r = sb.crear_post(
+                ids_cuentas,
+                textos[red],
+                publicar_en,
+                adjuntos,
+                _opciones(red, titulo, alts),
+                borrador,
+            )
+            resultado = {"red": red, "ok": True, "ids": ids_de_respuesta(r), "respuesta": r}
+        except (ErrorSocialBu, KeyError) as e:
+            log.warning("No se pudo publicar en %s: %s", red, e)
+            resultado = {"red": red, "ok": False, "error": str(e)[:300]}
+        resultados.append(resultado)
+        if registrar:
+            registrar(resultado)
+    return resultados

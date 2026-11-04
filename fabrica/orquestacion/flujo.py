@@ -1,7 +1,7 @@
 """Flujo nocturno. Solo encadena pasos y decide; todo el trabajo real vive en los pasos."""
 
 import logging
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from dbos import DBOS
@@ -13,6 +13,7 @@ from fabrica.estaciones.guia import redactar_guia
 from fabrica.estaciones.guion import producir_guion
 from fabrica.estaciones.investigacion import investigar
 from fabrica.estaciones.miniatura import redactar_miniaturas
+from fabrica.estaciones.textos_redes import redactar_textos
 from fabrica.estado import repositorio as repo
 from fabrica.llm.clientes import crear_cliente
 from fabrica.orquestacion.eventos import TEMA_APROBACION
@@ -21,6 +22,8 @@ from fabrica.produccion.fotos import expresiones_disponibles, foto_para
 from fabrica.produccion.guia_pdf import renderizar as renderizar_guia
 from fabrica.produccion.miniatura_png import ESTILOS
 from fabrica.produccion.miniatura_png import renderizar as renderizar_miniatura
+from fabrica.publicacion.carrusel import proxima_publicacion, publicar_carrusel
+from fabrica.publicacion.socialbu import SocialBu
 from fabrica.settings import cargar, modelo_para
 
 log = logging.getLogger("fabrica.flujo")
@@ -112,12 +115,17 @@ def producir_carrusel(run_id: str) -> dict:
             str(ruta.relative_to(ajustes.artefactos_dir)),
             sha256(ruta),
             ruta.stat().st_size,
-            {"pagina": i + 1, "pie_de_post": carrusel.pie_de_post},
+            {
+                "pagina": i + 1,
+                "pie_de_post": carrusel.pie_de_post,
+                "alt": f"{carrusel.diapositivas[i].titulo}. {carrusel.diapositivas[i].texto}".strip(),
+            },
         )
     return {
         "diapositivas": len(rutas),
         "rutas": [str(r) for r in rutas],
         "pie_de_post": carrusel.pie_de_post,
+        "textos": [f"{d.titulo}. {d.texto}".strip() for d in carrusel.diapositivas],
     }
 
 
@@ -175,6 +183,71 @@ def producir_guia(run_id: str, titulo: str, fuentes: list[str]) -> dict:
     return {"ruta": str(ruta), "titulo": guia.titulo}
 
 
+@DBOS.step(retries_allowed=True, max_attempts=2, interval_seconds=30)
+def producir_textos(run_id: str, titulo: str, pie: str, diapositivas: list[str]) -> dict:
+    """Escribe el texto de cada red social y lo deja pendiente de aprobación."""
+    ajustes = cargar()
+    _, llm = crear_cliente(ajustes)
+    textos = redactar_textos(llm, modelo_para("texto", ajustes), titulo, pie, diapositivas)
+    por_red = textos.model_dump()
+    for red, texto in por_red.items():
+        repo.guardar_texto_publicacion(run_id, red, "carrusel", texto)
+    return por_red
+
+
+@DBOS.step(retries_allowed=True, max_attempts=2, interval_seconds=60)
+def publicar(run_id: str, titulo: str) -> dict:
+    """Envía a SocialBu el carrusel con el texto de cada red: borrador o programado según el modo."""
+    ajustes = cargar()
+    pendientes = repo.publicaciones_pendientes(run_id, "carrusel")
+    if not pendientes:
+        return {"modo": ajustes.publicacion_modo, "ok": [], "fallidas": {}}
+    artefactos = repo.artefactos_de(run_id, "carrusel")
+    rutas = [ajustes.artefactos_dir / ruta for ruta, _ in artefactos]
+    alts = [meta.get("alt", "") for _, meta in artefactos]
+    borrador = ajustes.publicacion_modo != "programar"
+    publicar_en = proxima_publicacion(
+        datetime.now(UTC), ajustes.hora_publicacion, ajustes.zona_horaria
+    )
+
+    def registrar(
+        res: dict,
+    ) -> None:  # se anota cada red al terminar, para no repetir si hay un reintento
+        if res["ok"]:
+            estado = "borrador" if borrador else "programada"
+            ids = ",".join(str(i) for i in res["ids"]) or None
+            repo.marcar_publicacion(run_id, res["red"], "carrusel", estado, ids, publicar_en)
+        else:
+            repo.marcar_publicacion(run_id, res["red"], "carrusel", "fallida", error=res["error"])
+
+    resultados = publicar_carrusel(
+        SocialBu(ajustes.socialbu_api_key),
+        pendientes,
+        rutas,
+        alts,
+        titulo,
+        publicar_en,
+        borrador,
+        ajustes.artefactos_dir / run_id / "publicacion",
+        registrar=registrar,
+    )
+    return {
+        "modo": "borrador" if borrador else "programar",
+        "ok": [r["red"] for r in resultados if r["ok"]],
+        "fallidas": {r["red"]: r["error"] for r in resultados if not r["ok"]},
+    }
+
+
+@DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=5)
+def enviar_mensaje(run_id: str, texto: str) -> bool:
+    """Manda un texto a Telegram."""
+    ajustes = cargar()
+    if not ajustes.telegram_bot_token or ajustes.telegram_chat_id is None:
+        return False
+    Telegram(ajustes.telegram_bot_token, ajustes.telegram_chat_id).enviar_texto(texto[:4000])
+    return True
+
+
 @DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=5)
 def enviar_documento(run_id: str, ruta: str, texto: str) -> bool:
     """Manda un fichero (la guía en PDF) a Telegram para revisarlo."""
@@ -217,6 +290,18 @@ def guardar_aprobacion(run_id: str, decision: str, canal: str, por: str | None) 
     repo.registrar_aprobacion(run_id, decision, canal, por)
 
 
+def _resumen_publicacion(pub: dict) -> str:
+    donde = (
+        "Borradores creados en SocialBu"
+        if pub["modo"] == "borrador"
+        else "Publicaciones programadas"
+    )
+    texto = f"{donde}: {', '.join(pub['ok']) or 'ninguna red'}."
+    if pub["fallidas"]:
+        texto += "\nFallaron: " + "; ".join(f"{r} ({e})" for r, e in pub["fallidas"].items())
+    return texto
+
+
 @DBOS.workflow()
 def corre_la_fabrica(run_id: str, fecha: str) -> str:
     registrar_run(run_id, fecha)
@@ -230,6 +315,12 @@ def corre_la_fabrica(run_id: str, fecha: str) -> str:
         run_id, carrusel["rutas"], f"Pie de post para {run_id}:\n\n{carrusel['pie_de_post']}"
     )
     marcar_estado(run_id, "produciendo")
+    textos = producir_textos(run_id, elegido["titulo"], carrusel["pie_de_post"], carrusel["textos"])
+    enviar_mensaje(
+        run_id,
+        "Textos por red (solo se publican si aprobáis):\n\n"
+        + "\n\n".join(f"{red.upper()}\n{texto}" for red, texto in textos.items()),
+    )
     miniaturas = producir_miniaturas(run_id, elegido["titulo"])
     enviar_vista_previa(run_id, miniaturas["rutas"], miniaturas["resumen"])
     guia = producir_guia(run_id, elegido["titulo"], elegido["fuentes"])
@@ -257,5 +348,9 @@ def corre_la_fabrica(run_id: str, fecha: str) -> str:
     decision = mensaje["decision"]
     guardar_aprobacion(run_id, decision, mensaje.get("canal", "desconocido"), mensaje.get("por"))
     aprobado = decision.startswith("aprobado")
+    if aprobado:
+        marcar_estado(run_id, "publicando")
+        pub = publicar(run_id, elegido["titulo"])
+        enviar_mensaje(run_id, _resumen_publicacion(pub))
     marcar_estado(run_id, "completada" if aprobado else "archivada", terminado=True)
     return decision

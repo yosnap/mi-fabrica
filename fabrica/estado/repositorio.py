@@ -166,6 +166,59 @@ def registrar_artefacto(
         )
 
 
+def guardar_texto_publicacion(run_id: str, red: str, formato: str, texto: str) -> None:
+    """Deja el texto de una red pendiente de aprobación. Repetir actualiza el texto si aún no salió."""
+    with conexion() as con:
+        con.execute(
+            "insert into fabrica.publicaciones (run_id, red, formato, texto, estado, requiere_aprobacion,"
+            " proveedor) values (%s, %s, %s, %s, 'esperando_aprobacion', true, 'socialbu')"
+            " on conflict (run_id, red, formato) do update set texto = excluded.texto"
+            " where fabrica.publicaciones.estado = 'esperando_aprobacion'",
+            (run_id, red, formato, texto),
+        )
+
+
+def publicaciones_pendientes(run_id: str, formato: str) -> dict[str, str]:
+    """red -> texto de las publicaciones que aún no se han enviado a SocialBu."""
+    with conexion() as con:
+        filas = con.execute(
+            "select red, texto from fabrica.publicaciones where run_id = %s and formato = %s"
+            " and estado in ('esperando_aprobacion', 'aprobada', 'fallida')",
+            (run_id, formato),
+        ).fetchall()
+    return dict(filas)
+
+
+def marcar_publicacion(
+    run_id: str,
+    red: str,
+    formato: str,
+    estado: str,
+    id_externo: str | None = None,
+    programado_para=None,
+    error: str | None = None,
+) -> None:
+    with conexion() as con:
+        con.execute(
+            "update fabrica.publicaciones set estado = %s, id_externo = coalesce(%s, id_externo),"
+            " programado_para = coalesce(%s, programado_para), error = %s,"
+            " aprobado_en = coalesce(aprobado_en, now())"
+            " where run_id = %s and red = %s and formato = %s",
+            (estado, id_externo, programado_para, error, run_id, red, formato),
+        )
+
+
+def artefactos_de(run_id: str, tipo: str) -> list[tuple[str, dict]]:
+    """(ruta relativa a la carpeta de artefactos, meta) de un tipo de artefacto, en orden de página."""
+    with conexion() as con:
+        filas = con.execute(
+            "select ruta, meta from fabrica.artefactos where run_id = %s and tipo = %s"
+            " order by coalesce((meta->>'pagina')::int, 0), ruta",
+            (run_id, tipo),
+        ).fetchall()
+    return [(f[0], f[1]) for f in filas]
+
+
 def ultimos_runs(limite: int = 5) -> list[tuple]:
     with conexion() as con:
         return con.execute(

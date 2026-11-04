@@ -53,7 +53,14 @@ def dbos_activo():
     parches.setattr(
         flujo,
         "producir_carrusel",
-        lambda run_id: {"diapositivas": 7, "rutas": [], "pie_de_post": "p"},
+        lambda run_id: {"diapositivas": 7, "rutas": [], "pie_de_post": "p", "textos": ["t"]},
+    )
+    parches.setattr(
+        flujo, "producir_textos", lambda run_id, titulo, pie, diapositivas: {"x": "texto"}
+    )
+    parches.setattr(flujo, "enviar_mensaje", lambda run_id, texto: False)
+    parches.setattr(
+        flujo, "publicar", lambda run_id, titulo: {"modo": "borrador", "ok": [], "fallidas": {}}
     )
     parches.setattr(
         flujo, "producir_miniaturas", lambda run_id, titulo: {"rutas": [], "resumen": "r"}
