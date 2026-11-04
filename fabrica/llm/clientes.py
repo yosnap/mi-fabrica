@@ -14,6 +14,10 @@ from pydantic import BaseModel
 
 from fabrica.settings import Settings, cargar, proveedor_activo
 
+# Los modelos razonan antes de responder y ese razonamiento no se puede desactivar: gasta del mismo
+# límite de salida. Sin reserva, una respuesta larga se corta a medias. El límite es un tope, no un coste.
+RESERVA_RAZONAMIENTO = 10000
+
 T = TypeVar("T", bound=BaseModel)
 
 
@@ -36,14 +40,16 @@ class ClienteAnthropic:
 
     def texto(self, prompt: str, modelo: str, max_tokens: int = 1024) -> str:
         r = self._c.messages.create(
-            model=modelo, max_tokens=max_tokens, messages=[{"role": "user", "content": prompt}]
+            model=modelo,
+            max_tokens=max_tokens + RESERVA_RAZONAMIENTO,
+            messages=[{"role": "user", "content": prompt}],
         )
-        return r.content[0].text
+        return next(b.text for b in r.content if b.type == "text")
 
     def estructurado(self, prompt: str, esquema: type[T], modelo: str, max_tokens: int = 2048) -> T:
         r = self._c.messages.parse(
             model=modelo,
-            max_tokens=max_tokens,
+            max_tokens=max_tokens + RESERVA_RAZONAMIENTO,
             messages=[{"role": "user", "content": prompt}],
             output_format=esquema,
         )

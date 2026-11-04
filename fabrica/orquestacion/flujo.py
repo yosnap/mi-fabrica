@@ -9,6 +9,7 @@ from dbos import DBOS
 from fabrica.busqueda.brave import BuscadorBrave
 from fabrica.canales.telegram import Telegram
 from fabrica.estaciones.carrusel import redactar_carrusel
+from fabrica.estaciones.guia import redactar_guia
 from fabrica.estaciones.guion import producir_guion
 from fabrica.estaciones.investigacion import investigar
 from fabrica.estaciones.miniatura import redactar_miniaturas
@@ -17,6 +18,7 @@ from fabrica.llm.clientes import crear_cliente
 from fabrica.orquestacion.eventos import TEMA_APROBACION
 from fabrica.produccion.carrusel_png import renderizar, sha256
 from fabrica.produccion.fotos import expresiones_disponibles, foto_para
+from fabrica.produccion.guia_pdf import renderizar as renderizar_guia
 from fabrica.produccion.miniatura_png import ESTILOS
 from fabrica.produccion.miniatura_png import renderizar as renderizar_miniatura
 from fabrica.settings import cargar, modelo_para
@@ -153,6 +155,38 @@ def producir_miniaturas(run_id: str, titulo: str) -> dict:
     return {"rutas": rutas, "resumen": "Miniaturas para probar (A/B)\n" + "\n".join(textos)}
 
 
+@DBOS.step(retries_allowed=True, max_attempts=2, interval_seconds=30)
+def producir_guia(run_id: str, titulo: str, fuentes: list[str]) -> dict:
+    """Escribe la guía descargable (con su checklist), la convierte en PDF y la registra."""
+    ajustes = cargar()
+    _, llm = crear_cliente(ajustes)
+    guia = redactar_guia(
+        llm, modelo_para("texto", ajustes), titulo, repo.teleprompter_final(run_id)
+    )
+    ruta = renderizar_guia(guia, fuentes, ajustes.artefactos_dir / run_id / "guia" / "guia.pdf")
+    repo.registrar_artefacto(
+        run_id,
+        "guia_pdf_1",
+        str(ruta.relative_to(ajustes.artefactos_dir)),
+        sha256(ruta),
+        ruta.stat().st_size,
+        {"titulo": guia.titulo, "casillas": len(guia.checklist)},
+    )
+    return {"ruta": str(ruta), "titulo": guia.titulo}
+
+
+@DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=5)
+def enviar_documento(run_id: str, ruta: str, texto: str) -> bool:
+    """Manda un fichero (la guía en PDF) a Telegram para revisarlo."""
+    ajustes = cargar()
+    if not ajustes.telegram_bot_token or ajustes.telegram_chat_id is None:
+        return False
+    Telegram(ajustes.telegram_bot_token, ajustes.telegram_chat_id).enviar_documento(
+        Path(ruta), texto
+    )
+    return True
+
+
 @DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=5)
 def enviar_vista_previa(run_id: str, rutas: list[str], texto: str) -> bool:
     """Manda un álbum de imágenes a Telegram y, aparte, un texto para leer o copiar."""
@@ -198,7 +232,9 @@ def corre_la_fabrica(run_id: str, fecha: str) -> str:
     marcar_estado(run_id, "produciendo")
     miniaturas = producir_miniaturas(run_id, elegido["titulo"])
     enviar_vista_previa(run_id, miniaturas["rutas"], miniaturas["resumen"])
-    # Aquí irá el resto de la producción: guía en PDF y reel.
+    guia = producir_guia(run_id, elegido["titulo"], elegido["fuentes"])
+    enviar_documento(run_id, guia["ruta"], f"Guía en PDF: {guia['titulo']}")
+    # Aquí irá el resto de la producción: el reel.
     marcar_estado(run_id, "esperando_aprobacion")
     media = sum(guion["notas"].values()) / len(guion["notas"])
     sello = "pasó el control de calidad" if guion["aprobado"] else "NO pasó el control de calidad"

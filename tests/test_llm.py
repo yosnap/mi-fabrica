@@ -69,3 +69,21 @@ def test_falta_clave_o_url():
         crear_cliente(
             Settings(_env_file=None, llm_proveedor="openai_compat", openai_compat_api_key="k")
         )
+
+
+def test_cliente_anthropic_reserva_tokens_para_el_razonamiento():
+    from types import SimpleNamespace
+
+    from fabrica.llm.clientes import RESERVA_RAZONAMIENTO, ClienteAnthropic
+
+    vistos = {}
+
+    def crear(**kw):
+        vistos.update(kw)
+        bloques = [SimpleNamespace(type="thinking"), SimpleNamespace(type="text", text="hola")]
+        return SimpleNamespace(content=bloques)
+
+    c = ClienteAnthropic("openrouter", "k", "https://x.test")
+    c._c = SimpleNamespace(messages=SimpleNamespace(create=crear))
+    assert c.texto("di hola", "m", max_tokens=100) == "hola"  # ignora el bloque de razonamiento
+    assert vistos["max_tokens"] == 100 + RESERVA_RAZONAMIENTO

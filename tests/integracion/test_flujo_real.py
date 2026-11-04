@@ -58,6 +58,10 @@ def dbos_activo():
     parches.setattr(
         flujo, "producir_miniaturas", lambda run_id, titulo: {"rutas": [], "resumen": "r"}
     )
+    parches.setattr(
+        flujo, "producir_guia", lambda run_id, titulo, fuentes: {"ruta": "x.pdf", "titulo": "g"}
+    )
+    parches.setattr(flujo, "enviar_documento", lambda run_id, ruta, texto: False)
     parches.setattr(flujo, "enviar_vista_previa", lambda run_id, rutas, texto: False)
     parches.setattr(flujo, "pedir_aprobacion", lambda run_id, resumen: False)
     iniciar_dbos()
