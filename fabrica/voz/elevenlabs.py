@@ -17,12 +17,12 @@ URL = "https://api.elevenlabs.io"
 MODELO = "eleven_multilingual_v2"
 FORMATO = "mp3_44100_128"
 MODELO_REGISTRO = f"elevenlabs/{MODELO}"
-PAUSA_ENTRE_FRAGMENTOS_S = 0.45
+PAUSA_ENTRE_FRAGMENTOS_S = 0.7
 # Algo más lenta que la velocidad por defecto: a 1.0 la locución sale apurada.
 AJUSTES_VOZ = {
-    "stability": 0.5,
+    "stability": 0.35,
     "similarity_boost": 0.75,
-    "style": 0.0,
+    "style": 0.3,
     "use_speaker_boost": True,
     "speed": 0.93,
 }
