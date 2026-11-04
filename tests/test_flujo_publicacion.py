@@ -29,7 +29,9 @@ class RepoEnMemoria:
         }
 
     def publicaciones_en_vuelo(self, run_id, formato):
-        return {r: self.error.get(r) for r, e in self.estado.items() if e == "aprobada"}
+        return {
+            r: self.error.get(r) for r, e in self.estado.items() if e in ("enviando", "incierta")
+        }
 
     def artefactos_de(self, run_id, tipo):
         return [(r.name, {"alt": "alt"}) for r in self.rutas]
@@ -90,7 +92,7 @@ def test_un_timeout_al_crear_el_post_no_se_reenvia_en_el_reintento(entorno):
     primero = flujo.publicar("r1", "Titulo")
     assert primero["ok"] == ["instagram", "linkedin", "x"]
     assert primero["inciertas"] == ["facebook"] and primero["fallidas"] == {}
-    assert entorno.estado["facebook"] == "aprobada"
+    assert entorno.estado["facebook"] == "incierta"
 
     SocialBuFalso.incierto_en = set()
     segundo = flujo.publicar("r1", "Titulo")  # el reintento del paso
@@ -102,7 +104,7 @@ def test_una_excepcion_entre_crear_el_post_y_anotarlo_no_duplica_ni_aborta_las_d
     entorno.falla_al_anotar = {"instagram"}
     primero = flujo.publicar("r1", "Titulo")
     assert primero["ok"] == ["instagram", "facebook", "linkedin", "x"]
-    assert entorno.estado["instagram"] == "aprobada"  # quedó 'enviando': no consta cómo acabó
+    assert entorno.estado["instagram"] == "enviando"  # quedó 'enviando': no consta cómo acabó
 
     flujo.publicar("r1", "Titulo")
     assert SocialBuFalso.posts.count("instagram") == 1

@@ -214,13 +214,14 @@ def publicaciones_pendientes(run_id: str, formato: str) -> dict[str, str]:
 def publicaciones_en_vuelo(run_id: str, formato: str) -> dict[str, str | None]:
     """red -> motivo de las publicaciones cuyo envío empezó y no consta cómo acabó.
 
-    El estado `aprobada` marca "enviando": se anota antes de crear el post en SocialBu y se
-    sustituye al terminar. Si sigue ahí, el post puede existir, así que no se reenvía solo.
+    `enviando` se anota antes de crear el post en SocialBu y se sustituye al terminar; `incierta`
+    se anota si el resultado es dudoso. En ambos casos el post puede existir, así que no se
+    reenvía solo.
     """
     with conexion() as con:
         filas = con.execute(
             "select red, error from fabrica.publicaciones"
-            " where run_id = %s and formato = %s and estado = 'aprobada'",
+            " where run_id = %s and formato = %s and estado in ('enviando', 'incierta')",
             (run_id, formato),
         ).fetchall()
     return dict(filas)

@@ -240,7 +240,7 @@ def publicar(run_id: str, titulo: str) -> dict:
             repo.marcar_publicacion(run_id, res["red"], "carrusel", estado, ids, publicar_en)
         elif res.get("incierta"):  # sigue 'en vuelo': puede existir el post
             repo.marcar_publicacion(
-                run_id, res["red"], "carrusel", "aprobada", error="incierto: " + res["error"]
+                run_id, res["red"], "carrusel", "incierta", error="incierto: " + res["error"]
             )
         else:
             repo.marcar_publicacion(run_id, res["red"], "carrusel", "fallida", error=res["error"])
@@ -255,7 +255,7 @@ def publicar(run_id: str, titulo: str) -> dict:
         borrador,
         ajustes.artefactos_dir / run_id / "publicacion",
         registrar=registrar,
-        antes_de_enviar=lambda red: repo.marcar_publicacion(run_id, red, "carrusel", "aprobada"),
+        antes_de_enviar=lambda red: repo.marcar_publicacion(run_id, red, "carrusel", "enviando"),
     )
     return {
         "modo": "borrador" if borrador else "programar",

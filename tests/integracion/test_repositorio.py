@@ -33,7 +33,7 @@ def test_registrar_la_aprobacion_dos_veces_deja_una_sola_fila(run_id):
 def test_una_publicacion_en_vuelo_no_es_pendiente_y_al_rechazar_se_cancelan_las_demas(run_id):
     for red in ("instagram", "x"):
         repo.guardar_texto_publicacion(run_id, red, "carrusel", f"texto {red}")
-    repo.marcar_publicacion(run_id, "x", "carrusel", "aprobada", error="incierto: timeout")
+    repo.marcar_publicacion(run_id, "x", "carrusel", "incierta", error="incierto: timeout")
     assert set(repo.publicaciones_pendientes(run_id, "carrusel")) == {"instagram"}
     assert repo.publicaciones_en_vuelo(run_id, "carrusel") == {"x": "incierto: timeout"}
     repo.cancelar_publicaciones(run_id)
@@ -44,7 +44,7 @@ def test_una_publicacion_en_vuelo_no_es_pendiente_y_al_rechazar_se_cancelan_las_
                 "select red, estado from fabrica.publicaciones where run_id = %s", (run_id,)
             ).fetchall()
         )
-    assert estados == {"instagram": "cancelada", "x": "aprobada"}  # lo que ya salió no se toca
+    assert estados == {"instagram": "cancelada", "x": "incierta"}  # lo que ya salió no se toca
 
 
 def test_borrar_artefactos_quita_solo_los_tipos_pedidos(run_id):
