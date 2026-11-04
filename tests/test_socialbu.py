@@ -26,6 +26,7 @@ class ApiFalsa:
         self.posts: list[dict] = []
         self.subidos: list[str] = []
         self.auth_a_firmada: list[str | None] = []
+        self.cabeceras_firmada: list[dict] = []
         self.falla_en = falla_en
         self._n = 0
 
@@ -33,7 +34,11 @@ class ApiFalsa:
         ruta = req.url.path
         if req.url.host == "almacen.test":  # URL firmada: no debe llevar autorización
             self.auth_a_firmada.append(req.headers.get("authorization"))
-            return httpx.Response(200)
+            self.cabeceras_firmada.append(
+                {k: req.headers.get(k) for k in ("content-type", "x-amz-acl", "content-length")}
+            )
+            falta = req.headers.get("x-amz-acl") != "private"  # sin ella, el almacén responde 403
+            return httpx.Response(403 if falta else 200)
         if ruta.endswith("/accounts"):
             return httpx.Response(200, json=CUENTAS)
         if ruta.endswith("/upload_media/status"):
@@ -88,6 +93,12 @@ def test_subir_sigue_los_tres_pasos_y_la_url_firmada_no_lleva_el_token(tmp_path)
     token = _sb(api).subir(_pngs(tmp_path, 1)[0])
     assert token == "tok-slide-01.png" and api.subidos == ["slide-01.png"]
     assert api.auth_a_firmada == [None]
+    cab = api.cabeceras_firmada[0]
+    assert (
+        cab["content-type"] == "image/png"
+        and cab["x-amz-acl"] == "private"
+        and int(cab["content-length"]) > 0
+    )
 
 
 def test_crear_post_envia_borrador_fecha_utc_adjuntos_y_opciones():

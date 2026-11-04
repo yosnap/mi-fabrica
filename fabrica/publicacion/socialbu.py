@@ -66,7 +66,10 @@ class SocialBu:
         try:
             # La URL firmada es de otro servidor: no lleva la cabecera de autorización.
             r = httpx.Client(transport=self._transporte, timeout=120).put(
-                permiso["signed_url"], content=ruta.read_bytes(), headers={"Content-Type": mime}
+                permiso["signed_url"],
+                content=ruta.read_bytes(),
+                # Las cabeceras que exige SocialBu para la URL firmada (Content-Length lo pone httpx).
+                headers={"Content-Type": mime, "x-amz-acl": "private"},
             )
         except httpx.HTTPError as e:
             raise ErrorSocialBu(f"subida de {ruta.name}: {type(e).__name__}") from None
