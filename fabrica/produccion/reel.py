@@ -1,7 +1,7 @@
 """Genera el reel de una corrida: texto hablado, voz, subtítulos y montaje."""
 
+import json
 import logging
-import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -13,7 +13,7 @@ from fabrica.produccion.carrusel_png import sha256
 from fabrica.produccion.reel_ass import generar_ass
 from fabrica.produccion.reel_mp4 import COLA_S, duracion_de, montar, tramos_diapositivas
 from fabrica.settings import cargar, modelo_para
-from fabrica.voz.elevenlabs import sintetizar
+from fabrica.voz.elevenlabs import Palabra, Voz, sintetizar
 
 log = logging.getLogger("fabrica.reel")
 
@@ -26,8 +26,31 @@ class ResultadoReel:
     avisos: list[str]
 
 
-def producir_reel(run_id: str) -> ResultadoReel:
-    """Rehace el reel de una corrida existente; repetirlo sustituye el anterior."""
+def _guardar_voz(carpeta: Path, fragmentos: list[str], voz: Voz) -> None:
+    """Guarda la voz y sus tiempos para rehacer el montaje sin volver a gastar voz."""
+    (carpeta / "voz.mp3").write_bytes(voz.audio)
+    datos = {
+        "fragmentos": fragmentos,
+        "caracteres": voz.caracteres,
+        "palabras": [[p.texto, p.inicio, p.fin] for p in voz.palabras],
+    }
+    (carpeta / "voz.json").write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
+
+
+def _voz_guardada(carpeta: Path) -> tuple[list[str], Voz] | None:
+    audio, datos = carpeta / "voz.mp3", carpeta / "voz.json"
+    if not (audio.exists() and datos.exists()):
+        return None
+    d = json.loads(datos.read_text(encoding="utf-8"))
+    palabras = [Palabra(*p) for p in d["palabras"]]
+    return d["fragmentos"], Voz(audio.read_bytes(), palabras, d["caracteres"])
+
+
+def producir_reel(run_id: str, nueva_voz: bool = False) -> ResultadoReel:
+    """Rehace el reel de una corrida existente; repetirlo sustituye el anterior.
+
+    Reutiliza el texto y la voz ya generados (no gasta créditos) salvo que se pida `nueva_voz`.
+    """
     ajustes = cargar()
     carrusel = repo.artefactos_de(run_id, "carrusel")
     if not carrusel:
@@ -38,22 +61,29 @@ def producir_reel(run_id: str) -> ResultadoReel:
         raise RuntimeError(f"Faltan los ficheros de diapositivas: {faltan}")
     descripciones = [meta.get("alt", "") for _, meta in carrusel]
 
-    _, llm = crear_cliente(ajustes)
-    with atribuir(run_id, "reel"):
-        texto = redactar_reel(
-            llm, modelo_para("texto", ajustes), repo.teleprompter_final(run_id), descripciones
-        )
-        locucion = texto_hablado(texto)
-        voz = sintetizar(locucion, ajustes)
-
     carpeta = ajustes.artefactos_dir / run_id / "reel"
+    guardada = None if nueva_voz else _voz_guardada(carpeta)
+    if guardada:
+        fragmentos, voz = guardada
+        gastados = 0
+    else:
+        _, llm = crear_cliente(ajustes)
+        with atribuir(run_id, "reel"):
+            texto = redactar_reel(
+                llm, modelo_para("texto", ajustes), repo.teleprompter_final(run_id), descripciones
+            )
+            fragmentos = texto.fragmentos
+            voz = sintetizar(texto_hablado(texto), ajustes)
+        gastados = voz.caracteres
+    locucion = " ".join(f.strip() for f in fragmentos)
+
     repo.borrar_artefactos(run_id, ["reel"])
-    shutil.rmtree(carpeta, ignore_errors=True)
-    carpeta.mkdir(parents=True)
+    carpeta.mkdir(parents=True, exist_ok=True)
+    if not guardada:
+        _guardar_voz(carpeta, fragmentos, voz)
     audio = carpeta / "voz.mp3"
-    audio.write_bytes(voz.audio)
     total = duracion_de(audio) + COLA_S
-    tramos = tramos_diapositivas(voz.palabras, [len(f.split()) for f in texto.fragmentos], total)
+    tramos = tramos_diapositivas(voz.palabras, [len(f.split()) for f in fragmentos], total)
     ass = carpeta / "reel.ass"
     ass.write_text(generar_ass(voz.palabras, total), encoding="utf-8")
     (carpeta / "texto.txt").write_text(locucion + "\n", encoding="utf-8")
@@ -68,4 +98,4 @@ def producir_reel(run_id: str) -> ResultadoReel:
         mp4.stat().st_size,
         {"duracion": round(verificacion.duracion, 2), "texto": locucion},
     )
-    return ResultadoReel(mp4, verificacion.duracion, voz.caracteres, verificacion.avisos)
+    return ResultadoReel(mp4, verificacion.duracion, gastados, verificacion.avisos)

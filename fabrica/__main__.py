@@ -155,11 +155,16 @@ def aprobar(
 
 
 @app.command()
-def reel(run_id: str) -> None:
-    """Genera el reel con voz de una corrida ya existente (usa los créditos de ElevenLabs)."""
+def reel(
+    run_id: str,
+    nueva_voz: bool = typer.Option(
+        False, "--nueva-voz", help="Vuelve a escribir el texto y a generar la voz (gasta créditos)"
+    ),
+) -> None:
+    """Genera el reel con voz de una corrida existente; reutiliza la voz ya generada si la hay."""
     from fabrica.produccion.reel import producir_reel
 
-    resultado = producir_reel(run_id)
+    resultado = producir_reel(run_id, nueva_voz)
     typer.echo(f"Reel: {resultado.ruta.resolve()} ({resultado.duracion:.1f} s)")
     typer.echo(f"Caracteres de voz gastados: {resultado.caracteres_voz}")
     for aviso in resultado.avisos:
