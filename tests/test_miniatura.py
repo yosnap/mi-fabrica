@@ -79,6 +79,16 @@ def test_recorte_conserva_la_figura_completa_sin_cortar_los_lados(tmp_path):
     assert Image.open(salida).size == (1000, 500)  # ajustada a la figura, brazos incluidos
 
 
+def test_detecta_miembros_cortados_por_el_encuadre_original():
+    dentro = Image.new("RGBA", (500, 500), (0, 0, 0, 0))
+    dentro.paste(Image.new("RGBA", (200, 400), (9, 9, 9, 255)), (150, 50))
+    cortada = dentro.copy()
+    cortada.paste(
+        Image.new("RGBA", (500, 60), (9, 9, 9, 255)), (0, 200)
+    )  # brazos hasta ambos bordes
+    assert not fotos.toca_borde(dentro) and fotos.toca_borde(cortada)
+
+
 def test_ancho_cabeza_ignora_los_brazos_extendidos():
     im = Image.new("RGBA", (1000, 1000), (0, 0, 0, 0))
     im.paste(Image.new("RGBA", (200, 300), (9, 9, 9, 255)), (400, 0))  # cabeza y torso
@@ -92,11 +102,24 @@ def test_la_foto_no_pisa_el_texto_y_se_ve_el_brazo(tmp_path):
 
     img = Image.new("RGBA", (900, 1100), (0, 0, 0, 0))
     img.paste(Image.new("RGBA", (220, 300), (9, 9, 9, 255)), (340, 0))
-    img.paste(Image.new("RGBA", (900, 700), (9, 9, 9, 255)), (0, 300))
+    img.paste(Image.new("RGBA", (800, 700), (9, 9, 9, 255)), (50, 300))  # brazos dentro de la foto
     img.save(tmp_path / "ancha.png")
     g = _geometria_foto(tmp_path / "ancha.png", texto_derecha=640)
     assert g["left"] >= 640 + 30  # empieza a la derecha del texto
-    assert g["left"] + g["w"] == ANCHO  # y llega al borde sin recortarse
+    assert g["tarjeta"] is False and g["left"] + g["w"] == ANCHO  # entera y sin marco
+
+
+def test_foto_con_miembros_cortados_va_enmarcada_y_dentro_del_lienzo(tmp_path):
+    from fabrica.produccion.miniatura_png import ALTO, ANCHO, _geometria_foto
+
+    img = Image.new("RGBA", (900, 1100), (0, 0, 0, 0))
+    img.paste(Image.new("RGBA", (220, 300), (9, 9, 9, 255)), (340, 0))
+    img.paste(Image.new("RGBA", (900, 700), (9, 9, 9, 255)), (0, 300))  # toca ambos bordes
+    img.save(tmp_path / "cortada.png")
+    g = _geometria_foto(tmp_path / "cortada.png", texto_derecha=640)
+    assert g["tarjeta"] is True
+    x, y, w, h = g["caja"]
+    assert x >= 640 and x + w <= ANCHO and y >= 0 and y + h <= ALTO  # el marco no pisa el texto
 
 
 def test_renderiza_los_dos_estilos_y_la_version_de_320(tmp_path):

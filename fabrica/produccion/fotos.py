@@ -40,6 +40,13 @@ def _tiene_transparencia(im: Image.Image) -> bool:
     return im.mode == "RGBA" and im.getchannel("A").getextrema()[0] < 250
 
 
+def toca_borde(im: Image.Image) -> bool:
+    """True si la figura toca el borde de la foto: brazos o manos ya venían cortados por su encuadre."""
+    alfa = im.getchannel("A").point(lambda v: 255 if v > 24 else 0)
+    ancho, alto = im.size
+    return any(alfa.getpixel((x, y)) for y in range(alto) for x in (0, ancho - 1))
+
+
 def recorte(foto: Path, destino: Path) -> Path:
     """PNG con fondo transparente, ajustado a la figura completa. Se cachea en `destino`."""
     if destino.exists():

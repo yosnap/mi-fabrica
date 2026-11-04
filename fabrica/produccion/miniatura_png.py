@@ -15,7 +15,7 @@ from playwright.sync_api import Page, sync_playwright
 
 from fabrica import marca
 from fabrica.estaciones.miniatura import Variante
-from fabrica.produccion.fotos import ancho_cabeza
+from fabrica.produccion.fotos import ancho_cabeza, toca_borde
 
 ANCHO, ALTO = 1280, 720
 FACTOR_320 = 320 / ANCHO
@@ -23,10 +23,14 @@ TEXTO_MIN_A_320 = 24  # px de letra a 320 px de ancho: se lee en el móvil
 TAMANOS = (170, 150, 132, 116, round(TEXTO_MIN_A_320 / FACTOR_320))  # el último es el mínimo
 ANCHOS_TEXTO = (600, 680)  # anchos del bloque de texto que se prueban, de menor a mayor
 ALTO_TEXTO = 520
+CABEZA_TARJETA = 210  # dentro de un marco la cara parece mayor, así que se pide menos
 CABEZA_OBJETIVO = 265  # ancho de la cabeza en la miniatura; evita caras enormes
 FOTO_ANCHO = (420, 700)  # ancho mínimo y máximo que puede ocupar la foto
 MARGEN_TEXTO_FOTO = 34
 MARGEN_SUPERIOR = 40
+TARJETA = (620, 620)  # marco para fotos con miembros cortados por su encuadre original
+BORDE_TARJETA = 8
+MARGEN_TARJETA = 36  # separación entre el marco y el borde derecho del lienzo
 
 ESTILOS = ("oscuro", "color")
 
@@ -45,20 +49,37 @@ def _texto_html(v: Variante) -> str:
 
 
 def _geometria_foto(foto: Path, texto_derecha: float) -> dict:
-    """Tamaño y posición de la foto: cabeza de tamaño fijo y figura completa a la derecha del texto."""
+    """Tamaño y posición de la foto: cabeza de tamaño fijo y a la derecha del texto.
+
+    Si la figura toca el borde de su foto (miembros cortados), se enmarca en una tarjeta: el marco
+    corta los brazos a la vista, como un retrato, en vez de dejar un corte que parece un error.
+    """
     im = Image.open(foto).convert("RGBA")
     ancho_libre = ANCHO - texto_derecha - MARGEN_TEXTO_FOTO
     maximo = min(ancho_libre, FOTO_ANCHO[1])
-    escala = min(CABEZA_OBJETIVO / ancho_cabeza(im), maximo / im.width)
+    cabeza = CABEZA_OBJETIVO / ancho_cabeza(im)
+    if toca_borde(im):
+        tw, th = min(TARJETA[0], round(maximo) - MARGEN_TARJETA), TARJETA[1]
+        en_marco = CABEZA_TARJETA / ancho_cabeza(im)
+        w, h = round(im.width * en_marco), round(im.height * en_marco)
+        return {
+            "tarjeta": True,
+            "caja": (ANCHO - tw - MARGEN_TARJETA, (ALTO - th) // 2, tw, th),
+            "w": w,
+            "h": h,
+            "top": max(
+                90, th - 2 * BORDE_TARJETA - h
+            ),  # aire sobre la cabeza; si es baja, apoyada abajo
+            "im": im.resize((w, h), Image.LANCZOS),
+        }
+    escala = min(cabeza, maximo / im.width)
     w, h = round(im.width * escala), round(im.height * escala)
     return {
+        "tarjeta": False,
         "w": w,
         "h": h,
         "left": ANCHO - w,
-        "top": max(
-            MARGEN_SUPERIOR, ALTO - h
-        ),  # figura baja: apoyada abajo; alta: cabeza arriba y corte abajo
-        "libre": ancho_libre,
+        "top": max(MARGEN_SUPERIOR, ALTO - h),  # figura baja: apoyada abajo; alta: cabeza arriba
         "im": im.resize((w, h), Image.LANCZOS),
     }
 
@@ -68,10 +89,17 @@ def _foto_html(g: dict | None) -> str:
         return ""
     buffer = io.BytesIO()
     g["im"].save(buffer, "PNG")
-    datos = base64.b64encode(buffer.getvalue()).decode()
+    src = "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
+    if not g["tarjeta"]:
+        return (
+            f'<img class="foto" alt="" style="left:{g["left"]}px;top:{g["top"]}px;'
+            f'width:{g["w"]}px;height:{g["h"]}px" src="{src}">'
+        )
+    x, y, w, h = g["caja"]
     return (
-        f'<img class="foto" alt="" style="left:{g["left"]}px;top:{g["top"]}px;'
-        f'width:{g["w"]}px;height:{g["h"]}px" src="data:image/png;base64,{datos}">'
+        f'<div class="tarjeta" style="left:{x}px;top:{y}px;width:{w}px;height:{h}px">'
+        f'<img alt="" style="position:absolute;left:50%;margin-left:{-g["w"] // 2}px;'
+        f'top:{g["top"]}px;width:{g["w"]}px;height:{g["h"]}px" src="{src}"></div>'
     )
 
 
@@ -95,6 +123,8 @@ body{{width:{ANCHO}px;height:{ALTO}px;background:{fondo};font-family:{marca.FUEN
 position:relative;overflow:hidden}}
 img.logo{{position:absolute;left:56px;top:44px;height:54px;{caja_logo}}}
 .foto{{position:absolute;filter:drop-shadow(0 0 28px #0008)}}
+.tarjeta{{position:absolute;overflow:hidden;border-radius:44px;border:{BORDE_TARJETA}px solid {marca.MAGENTA};
+background:linear-gradient(160deg,{marca.VIOLETA},{marca.FONDO});box-shadow:0 0 40px #0008}}
 .texto{{position:absolute;left:56px;top:130px;width:{ancho_texto}px;max-height:{ALTO_TEXTO}px;
 font-size:{px}px;line-height:1.02;font-weight:900;color:#fff;letter-spacing:-2px;
 text-shadow:{sombra}}}
