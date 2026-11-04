@@ -177,7 +177,7 @@ def montar(
         cmd += [
             "-filter_complex", filtro,
             "-map", "[v]", "-map", f"{len(diapositivas)}:a",
-            "-af", "apad", "-t", f"{total:.3f}", "-r", str(FPS),
+            "-af", "loudnorm=I=-16:TP=-1.5:LRA=11,apad", "-ac", "2", "-t", f"{total:.3f}", "-r", str(FPS),
             "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
             str(destino),
