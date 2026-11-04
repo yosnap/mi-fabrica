@@ -1,0 +1,88 @@
+"""Registro del consumo de modelos: precios, atribución a corrida y estación, y persistencia.
+
+Solo se registra y se muestra; no hay ningún tope que corte la producción.
+"""
+
+import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from decimal import Decimal
+
+log = logging.getLogger("fabrica.consumo")
+
+# USD por millón de tokens (entrada, salida). Los tokens de razonamiento cuentan como salida.
+# Revisar con la factura de OpenRouter: son valores razonables, no confirmados.
+# Un modelo que no aparezca aquí se registra con coste null.
+_OPUS = (Decimal(5), Decimal(25))
+_SONNET = (Decimal(3), Decimal(15))
+_HAIKU = (Decimal(1), Decimal(5))
+PRECIOS_USD_POR_MILLON: dict[str, tuple[Decimal, Decimal]] = {
+    "claude-opus-5-5": _OPUS,
+    "anthropic/claude-opus-5.5": _OPUS,
+    "claude-sonnet-5-5": _SONNET,
+    "anthropic/claude-sonnet-5.5": _SONNET,
+    "claude-haiku-5-5": _HAIKU,
+    "anthropic/claude-haiku-5.5": _HAIKU,
+}
+
+_UN_MILLON = Decimal(1_000_000)
+
+# (run_id, estacion) de la llamada en curso. Lo fija el paso del flujo; las estaciones y los
+# clientes no necesitan saber nada de la corrida.
+_contexto: ContextVar[tuple[str, str] | None] = ContextVar("consumo_contexto", default=None)
+
+
+def calcular_coste(
+    modelo: str, tokens_entrada: int | None, tokens_salida: int | None
+) -> Decimal | None:
+    """Coste en USD, o None si falta el precio del modelo o el uso de la llamada."""
+    precio = PRECIOS_USD_POR_MILLON.get(modelo)
+    if precio is None or tokens_entrada is None or tokens_salida is None:
+        return None
+    return (tokens_entrada * precio[0] + tokens_salida * precio[1]) / _UN_MILLON
+
+
+def formatear_usd(importe: Decimal | float) -> str:
+    return f"{Decimal(importe):.4f} USD"
+
+
+@contextmanager
+def atribuir(run_id: str, estacion: str) -> Iterator[None]:
+    """Las llamadas dentro del bloque se anotan en esa corrida y estación."""
+    token = _contexto.set((run_id, estacion))
+    try:
+        yield
+    finally:
+        _contexto.reset(token)
+
+
+@contextmanager
+def subestacion(estacion: str) -> Iterator[None]:
+    """Cambia solo el nombre de la estación (p. ej. el juez del guion) dentro de la corrida actual."""
+    actual = _contexto.get()
+    if actual is None:
+        yield
+        return
+    with atribuir(actual[0], estacion):
+        yield
+
+
+def registrar_uso(modelo: str, tokens_entrada: int | None, tokens_salida: int | None) -> None:
+    """Anota una llamada. Nunca lanza: un fallo al medir no debe tumbar la corrida."""
+    actual = _contexto.get()
+    if actual is None:
+        return
+    try:
+        from fabrica.estado import repositorio as repo
+
+        repo.guardar_consumo(
+            actual[0],
+            actual[1],
+            modelo,
+            tokens_entrada,
+            tokens_salida,
+            calcular_coste(modelo, tokens_entrada, tokens_salida),
+        )
+    except Exception as e:  # noqa: BLE001 - medir el consumo nunca tumba la corrida
+        log.warning("No se pudo registrar el consumo (%s): %s: %s", modelo, type(e).__name__, e)
