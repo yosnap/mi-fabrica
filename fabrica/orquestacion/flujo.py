@@ -2,6 +2,7 @@
 
 import logging
 from datetime import date
+from pathlib import Path
 
 from dbos import DBOS
 
@@ -115,6 +116,18 @@ def producir_carrusel(run_id: str) -> dict:
 
 
 @DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=5)
+def enviar_vista_previa(run_id: str, rutas: list[str], pie_de_post: str) -> bool:
+    """Manda las diapositivas a Telegram y, aparte, el pie de post para copiarlo."""
+    ajustes = cargar()
+    if not ajustes.telegram_bot_token or ajustes.telegram_chat_id is None:
+        return False
+    bot = Telegram(ajustes.telegram_bot_token, ajustes.telegram_chat_id)
+    bot.enviar_album([Path(r) for r in rutas])
+    bot.enviar_texto(f"Pie de post para {run_id}:\n\n{pie_de_post}"[:4000])
+    return True
+
+
+@DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=5)
 def pedir_aprobacion(run_id: str, resumen: str) -> bool:
     """Envía el paquete a Telegram. Devuelve False si Telegram no está configurado."""
     ajustes = cargar()
@@ -141,6 +154,7 @@ def corre_la_fabrica(run_id: str, fecha: str) -> str:
     elegido = angulos[0]
     guion = escribir_guion(run_id, elegido)
     carrusel = producir_carrusel(run_id)
+    enviar_vista_previa(run_id, carrusel["rutas"], carrusel["pie_de_post"])
     # Aquí irá el resto de la producción: guías, reel y miniatura.
     marcar_estado(run_id, "esperando_aprobacion")
     media = sum(guion["notas"].values()) / len(guion["notas"])

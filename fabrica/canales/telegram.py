@@ -3,10 +3,12 @@
 Usa la API HTTP directamente con httpx. Los errores nunca incluyen la URL, porque lleva el token.
 """
 
+import json
 import logging
 import threading
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -60,6 +62,24 @@ class Telegram:
         if not cuerpo.get("ok"):
             raise ErrorTelegram(f"{metodo}: {cuerpo.get('description', r.status_code)}")
         return cuerpo["result"]
+
+    def enviar_album(self, fotos: list[Path]) -> None:
+        """Envía hasta 10 imágenes como un álbum, en el orden dado."""
+        if not 2 <= len(fotos) <= 10:
+            raise ErrorTelegram("enviar_album: Telegram admite entre 2 y 10 imágenes por álbum")
+        media = [{"type": "photo", "media": f"attach://foto{i}"} for i in range(len(fotos))]
+        archivos = {f"foto{i}": (f.name, f.read_bytes(), "image/png") for i, f in enumerate(fotos)}
+        try:
+            r = self._http.post(
+                f"{self._base}/sendMediaGroup",
+                data={"chat_id": str(self._chat_id), "media": json.dumps(media)},
+                files=archivos,
+            )
+            cuerpo = r.json()
+        except (httpx.HTTPError, ValueError) as e:
+            raise ErrorTelegram(f"sendMediaGroup: {type(e).__name__}") from None
+        if not cuerpo.get("ok"):
+            raise ErrorTelegram(f"sendMediaGroup: {cuerpo.get('description', r.status_code)}")
 
     def enviar_aprobacion(self, run_id: str, texto: str, con_video: bool = False) -> int:
         decisiones = ["aprobado", "rechazado"] if not con_video else list(DECISIONES)

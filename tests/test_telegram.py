@@ -85,3 +85,44 @@ def test_el_error_no_filtra_el_token():
     with pytest.raises(ErrorTelegram) as e:
         bot.enviar_texto("hola")
     assert TOKEN not in str(e.value)
+
+
+def test_enviar_album_envia_las_imagenes_en_orden_sin_filtrar_el_token(tmp_path):
+    import httpx
+    import pytest
+
+    from fabrica.canales.telegram import ErrorTelegram, Telegram
+
+    fotos = []
+    for i in range(3):
+        f = tmp_path / f"slide-{i}.png"
+        f.write_bytes(b"PNG" + bytes([i]))
+        fotos.append(f)
+    vistos = {}
+
+    def manejador(req: httpx.Request) -> httpx.Response:
+        vistos["ruta"] = req.url.path
+        vistos["cuerpo"] = req.content
+        return httpx.Response(200, json={"ok": True, "result": []})
+
+    bot = Telegram("TOKEN-SECRETO", 42, httpx.Client(transport=httpx.MockTransport(manejador)))
+    bot.enviar_album(fotos)
+    assert vistos["ruta"].endswith("/sendMediaGroup")
+    for i in range(3):
+        assert f"attach://foto{i}".encode() in vistos["cuerpo"]
+        assert f'filename="slide-{i}.png"'.encode() in vistos["cuerpo"]
+    with pytest.raises(ErrorTelegram, match="entre 2 y 10"):
+        bot.enviar_album(fotos[:1])
+
+    malo = Telegram(
+        "TOKEN-SECRETO",
+        42,
+        httpx.Client(
+            transport=httpx.MockTransport(
+                lambda r: httpx.Response(400, json={"ok": False, "description": "bad"})
+            )
+        ),
+    )
+    with pytest.raises(ErrorTelegram) as e:
+        malo.enviar_album(fotos)
+    assert "TOKEN-SECRETO" not in str(e.value)
