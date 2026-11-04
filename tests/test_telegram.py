@@ -111,8 +111,6 @@ def test_enviar_album_envia_las_imagenes_en_orden_sin_filtrar_el_token(tmp_path)
     for i in range(3):
         assert f"attach://foto{i}".encode() in vistos["cuerpo"]
         assert f'filename="slide-{i}.png"'.encode() in vistos["cuerpo"]
-    with pytest.raises(ErrorTelegram, match="entre 2 y 10"):
-        bot.enviar_album(fotos[:1])
 
     malo = Telegram(
         "TOKEN-SECRETO",
@@ -126,3 +124,50 @@ def test_enviar_album_envia_las_imagenes_en_orden_sin_filtrar_el_token(tmp_path)
     with pytest.raises(ErrorTelegram) as e:
         malo.enviar_album(fotos)
     assert "TOKEN-SECRETO" not in str(e.value)
+
+
+def test_el_album_se_adapta_al_numero_de_imagenes(tmp_path):
+    fotos = []
+    for i in range(11):
+        f = tmp_path / f"f{i}.png"
+        f.write_bytes(b"PNG")
+        fotos.append(f)
+    llamadas: list[str] = []
+
+    def manejador(req: httpx.Request) -> httpx.Response:
+        llamadas.append(req.url.path.rsplit("/", 1)[-1])
+        return httpx.Response(200, json={"ok": True, "result": []})
+
+    bot = Telegram(TOKEN, CHAT, httpx.Client(transport=httpx.MockTransport(manejador)))
+    bot.enviar_album(fotos[:1])
+    bot.enviar_album(fotos[:10])
+    bot.enviar_album(fotos)  # 11 -> dos álbumes de 6 y 5, nunca uno de una sola foto
+    assert llamadas == ["sendPhoto", "sendMediaGroup", "sendMediaGroup", "sendMediaGroup"]
+
+
+def test_escuchar_sobrevive_a_una_respuesta_inesperada():
+    import threading
+
+    class EventoSinEspera(threading.Event):
+        def wait(self, timeout=None):  # no esperar de verdad entre reintentos
+            return self.is_set()
+
+    parar = EventoSinEspera()
+    respuestas = [
+        {"ok": True, "result": [{"sin_update_id": 1}]},  # provoca un KeyError dentro del bucle
+        {"ok": True, "result": [{"update_id": 5, "callback_query": callback()}]},
+    ]
+    vistas: list[tuple] = []
+
+    def manejador(req: httpx.Request) -> httpx.Response:
+        metodo = req.url.path.rsplit("/", 1)[-1]
+        if metodo != "getUpdates":
+            return httpx.Response(200, json={"ok": True, "result": True})
+        if not respuestas:
+            parar.set()
+            return httpx.Response(200, json={"ok": True, "result": []})
+        return httpx.Response(200, json=respuestas.pop(0))
+
+    bot = Telegram(TOKEN, CHAT, httpx.Client(transport=httpx.MockTransport(manejador)))
+    bot.escuchar(lambda *a: vistas.append(a), parar)  # no debe lanzar ni quedarse colgado
+    assert vistas == [("r1", "aprobado", "Paulo")]
