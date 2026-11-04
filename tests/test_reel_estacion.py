@@ -43,7 +43,7 @@ def test_reintenta_una_vez_con_los_motivos():
     llm = LLM(_texto(3, 40), _texto())
     t = redactar_reel(llm, "m", "guion", ["a", "b", "c", "d"])
     assert len(t.fragmentos) == 4 and len(llm.prompts) == 2
-    assert "entre 85 y 115" in llm.prompts[1]
+    assert "entre 75 y 100" in llm.prompts[1]
 
 
 def test_si_sigue_mal_tras_el_reintento_falla():

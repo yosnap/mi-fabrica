@@ -15,8 +15,8 @@ from fabrica.perfil import PERFIL
 
 log = logging.getLogger("fabrica.reel")
 
-PALABRAS_MIN = 85
-PALABRAS_MAX = 115
+PALABRAS_MIN = 75
+PALABRAS_MAX = 100
 
 
 class TextoReel(BaseModel):
