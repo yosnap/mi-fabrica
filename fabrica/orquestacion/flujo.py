@@ -11,7 +11,7 @@ from dbos._error import DBOSAwaitedWorkflowCancelledError, DBOSWorkflowCancelled
 
 from fabrica.busqueda.brave import BuscadorBrave
 from fabrica.canales.telegram import Telegram
-from fabrica.estaciones.carrusel import redactar_carrusel
+from fabrica.estaciones.carrusel import Carrusel, redactar_carrusel
 from fabrica.estaciones.guia import redactar_guia
 from fabrica.estaciones.guion import producir_guion
 from fabrica.estaciones.investigacion import investigar
@@ -26,7 +26,9 @@ from fabrica.produccion.fotos import expresiones_disponibles, foto_para
 from fabrica.produccion.guia_pdf import renderizar as renderizar_guia
 from fabrica.produccion.miniatura_png import ESTILOS
 from fabrica.produccion.miniatura_png import renderizar as renderizar_miniatura
+from fabrica.produccion.reel import producir_reel as montar_reel
 from fabrica.publicacion.carrusel import proxima_publicacion, publicar_carrusel
+from fabrica.publicacion.etiquetado import linea_voz_ia
 from fabrica.publicacion.socialbu import SocialBu
 from fabrica.settings import cargar, modelo_para
 
@@ -113,11 +115,37 @@ def escribir_guion(run_id: str, angulo: dict) -> dict:
     }
 
 
+def _renderizar_para_reel(run_id: str, carrusel: Carrusel) -> None:
+    """Variante sin interfaz de carrusel (contador y pista) para el vídeo. Es opcional: si falla,
+    el reel usará las diapositivas normales."""
+    ajustes = cargar()
+    try:
+        rutas = renderizar(carrusel, ajustes.artefactos_dir / run_id / "carrusel_reel", True)
+        for i, ruta in enumerate(rutas):
+            repo.registrar_artefacto(
+                run_id,
+                "carrusel_reel",
+                str(ruta.relative_to(ajustes.artefactos_dir)),
+                sha256(ruta),
+                ruta.stat().st_size,
+                {
+                    "pagina": i + 1,
+                    "alt": f"{carrusel.diapositivas[i].titulo}. {carrusel.diapositivas[i].texto}".strip(),
+                },
+            )
+    except Exception as e:  # noqa: BLE001 - las diapositivas del vídeo nunca tumban el carrusel
+        log.warning(
+            "No se pudieron renderizar las diapositivas del reel: %s: %s", type(e).__name__, e
+        )
+        _limpiar(ajustes, run_id, "carrusel_reel", "carrusel_reel")
+
+
 @DBOS.step(retries_allowed=True, max_attempts=2, interval_seconds=30)
 def producir_carrusel(run_id: str) -> dict:
     """Condensa el guion en un carrusel, lo renderiza a PNG y registra los ficheros."""
     ajustes = cargar()
     _limpiar(ajustes, run_id, "carrusel", "carrusel")
+    _limpiar(ajustes, run_id, "carrusel_reel", "carrusel_reel")
     _, llm = crear_cliente(ajustes)
     with atribuir(run_id, "carrusel"):
         carrusel = redactar_carrusel(
@@ -138,6 +166,7 @@ def producir_carrusel(run_id: str) -> dict:
                 "alt": f"{carrusel.diapositivas[i].titulo}. {carrusel.diapositivas[i].texto}".strip(),
             },
         )
+    _renderizar_para_reel(run_id, carrusel)
     return {
         "diapositivas": len(rutas),
         "rutas": [str(r) for r in rutas],
@@ -272,6 +301,19 @@ def publicar(run_id: str, titulo: str) -> dict:
     }
 
 
+@DBOS.step(retries_allowed=True, max_attempts=2, interval_seconds=30)
+def producir_reel(run_id: str) -> dict:
+    """Locución, voz, subtítulos y montaje del reel. Reutiliza la voz ya guardada si un intento
+    anterior llegó a generarla, así que un reintento no vuelve a gastar créditos de ElevenLabs."""
+    r = montar_reel(run_id)
+    return {
+        "ruta": str(r.ruta),
+        "duracion": round(r.duracion, 1),
+        "caracteres_voz": r.caracteres_voz,
+        "avisos": r.avisos,
+    }
+
+
 @DBOS.step()
 def linea_coste(run_id: str) -> str:
     """Línea de resumen con el coste de la corrida; vacía si no se puede consultar."""
@@ -312,6 +354,16 @@ def enviar_documento(run_id: str, ruta: str, texto: str) -> bool:
 
 
 @DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=5)
+def enviar_video(run_id: str, ruta: str, texto: str) -> bool:
+    """Manda el vídeo del reel a Telegram para verlo antes de aprobar."""
+    bot = _bot()
+    if bot is None:
+        return False
+    bot.enviar_video(Path(ruta), texto)
+    return True
+
+
+@DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=5)
 def enviar_album(run_id: str, rutas: list[str]) -> bool:
     """Manda unas imágenes a Telegram como álbum."""
     bot = _bot()
@@ -344,6 +396,32 @@ def _aviso(paso: Callable[..., bool], *args: object) -> bool:
             "No se pudo avisar por Telegram (%s): %s: %s", paso.__name__, type(e).__name__, e
         )
         return False
+
+
+def _reel_no_fatal(run_id: str) -> dict | None:
+    """Produce el reel. Si falla se anota y se avisa; la corrida sigue sin reel."""
+    try:
+        return producir_reel(run_id)
+    except CANCELACIONES:
+        raise
+    except Exception as e:  # noqa: BLE001 - el reel es opcional: nunca tumba un paquete ya producido
+        log.warning("No se pudo producir el reel de %s: %s: %s", run_id, type(e).__name__, e)
+        _aviso(
+            enviar_mensaje,
+            run_id,
+            f"El reel no se ha podido producir ({type(e).__name__}); el resto del paquete sigue "
+            "adelante. Para rehacerlo: fabrica reel " + run_id,
+        )
+        return None
+
+
+def _linea_reel(reel: dict) -> str:
+    voz = f", voz: {reel['caracteres_voz']} caracteres" if reel["caracteres_voz"] else ""
+    return f"Reel de {_minutos_segundos(reel['duracion'])} listo{voz}."
+
+
+def _minutos_segundos(segundos: float) -> str:
+    return f"{int(segundos) // 60}:{int(segundos) % 60:02d}"
 
 
 @DBOS.step(retries_allowed=True, max_attempts=5, interval_seconds=5, backoff_rate=2)
@@ -410,18 +488,27 @@ def _corrida(run_id: str, fecha: str) -> str:
     _aviso(enviar_mensaje, run_id, f"Pie de post para {run_id}:\n\n{carrusel['pie_de_post']}")
     marcar_estado(run_id, "produciendo")
     textos = producir_textos(run_id, elegido["titulo"], carrusel["pie_de_post"], carrusel["textos"])
-    _aviso(
-        enviar_mensaje,
-        run_id,
-        "Textos por red (solo se publican si aprobáis):\n\n"
-        + "\n\n".join(f"{red.upper()}\n{texto}" for red, texto in textos.items()),
-    )
     miniaturas = producir_miniaturas(run_id, elegido["titulo"])
     _aviso(enviar_album, run_id, miniaturas["rutas"])
     _aviso(enviar_mensaje, run_id, miniaturas["resumen"])
     guia = producir_guia(run_id, elegido["titulo"], elegido["fuentes"])
     _aviso(enviar_documento, run_id, guia["ruta"], f"Guía en PDF: {guia['titulo']}")
-    # Aquí irá el resto de la producción: el reel.
+    reel = _reel_no_fatal(run_id)
+    if reel:
+        _aviso(
+            enviar_video,
+            run_id,
+            reel["ruta"],
+            f"Vista previa del reel ({_minutos_segundos(reel['duracion'])}). Aún sin publicar.",
+        )
+    secciones = [f"{red.upper()}\n{texto}" for red, texto in textos.items()]
+    if reel:
+        secciones.append(f"Reel (aún sin publicar)\n{carrusel['pie_de_post']}\n\n{linea_voz_ia()}")
+    _aviso(
+        enviar_mensaje,
+        run_id,
+        "Textos por red (solo se publican si aprobáis):\n\n" + "\n\n".join(secciones),
+    )
     marcar_estado(run_id, "esperando_aprobacion")
     media = sum(guion["notas"].values()) / len(guion["notas"])
     sello = "pasó el control de calidad" if guion["aprobado"] else "NO pasó el control de calidad"
@@ -434,6 +521,7 @@ def _corrida(run_id: str, fecha: str) -> str:
         f"Gancho: {guion['hook']}\n\n"
         f"Guion v{guion['version']} {sello} (nota media {media:.1f}/10).\n"
         f"Carrusel de {carrusel['diapositivas']} diapositivas listo."
+        + (f"\n{_linea_reel(reel)}" if reel else "")
         + (f"\n{coste}" if coste else "")
         + (f"\nPendiente: {'; '.join(guion['problemas'])}" if guion["problemas"] else ""),
     )

@@ -16,6 +16,7 @@ class Registro:
         self.mensajes: list[str] = []
         self.descartadas: list[str] = []
         self.resumenes: list[str] = []
+        self.videos: list[tuple[str, str]] = []
         self.decision = decision
         poner = monkeypatch.setattr
         poner(flujo, "registrar_run", lambda *a: None)
@@ -25,6 +26,7 @@ class Registro:
             lambda r, e, terminado=False: self.estados.append((e, terminado)),
         )
         poner(flujo, "enviar_mensaje", self._mensaje)
+        poner(flujo, "enviar_video", self._video)
         poner(flujo, "linea_coste", lambda r: "Coste de la corrida: 0.1234 USD")
         poner(flujo, "descartar_publicaciones", self.descartadas.append)
         poner(flujo, "guardar_aprobacion", lambda *a: None)
@@ -33,6 +35,10 @@ class Registro:
 
     def _mensaje(self, run_id: str, texto: str) -> bool:
         self.mensajes.append(texto)
+        return True
+
+    def _video(self, run_id: str, ruta: str, texto: str) -> bool:
+        self.videos.append((ruta, texto))
         return True
 
     def produccion_normal(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -58,6 +64,11 @@ class Registro:
         poner(flujo, "producir_textos", lambda *a: {"x": "texto"})
         poner(flujo, "producir_miniaturas", lambda *a: {"rutas": [], "resumen": "r"})
         poner(flujo, "producir_guia", lambda *a: {"ruta": "g.pdf", "titulo": "G"})
+        poner(
+            flujo,
+            "producir_reel",
+            lambda r: {"ruta": "reel.mp4", "duracion": 41.4, "caracteres_voz": 500, "avisos": []},
+        )
         poner(flujo, "pedir_aprobacion", lambda r, resumen: self.resumenes.append(resumen) or True)
 
 
@@ -101,7 +112,13 @@ def test_los_avisos_de_telegram_que_fallan_no_tumban_la_corrida(monkeypatch):
     def telegram_caido(*a):
         raise ErrorTelegram("sendMessage: timeout")
 
-    for paso in ("enviar_mensaje", "enviar_album", "enviar_documento", "pedir_aprobacion"):
+    for paso in (
+        "enviar_mensaje",
+        "enviar_album",
+        "enviar_documento",
+        "enviar_video",
+        "pedir_aprobacion",
+    ):
         monkeypatch.setattr(flujo, paso, telegram_caido)
     assert _corrida() == "rechazado"
     assert reg.estados[-1] == ("archivada", True)
