@@ -28,8 +28,8 @@ CABEZA_OBJETIVO = 265  # ancho de la cabeza en la miniatura; evita caras enormes
 FOTO_ANCHO = (420, 700)  # ancho mínimo y máximo que puede ocupar la foto
 MARGEN_TEXTO_FOTO = 34
 MARGEN_SUPERIOR = 40
-TARJETA = (620, 620)  # marco para fotos con miembros cortados por su encuadre original
-BORDE_TARJETA = 8
+TARJETA = (620, 690)  # marco para fotos con miembros cortados por su encuadre original
+DIFUMINADO_LATERAL = 22  # % del ancho que se difumina a cada lado: el panel no tiene contorno duro
 MARGEN_TARJETA = 36  # separación entre el marco y el borde derecho del lienzo
 
 ESTILOS = ("oscuro", "color")
@@ -64,12 +64,15 @@ def _geometria_foto(foto: Path, texto_derecha: float) -> dict:
         w, h = round(im.width * en_marco), round(im.height * en_marco)
         return {
             "tarjeta": True,
-            "caja": (ANCHO - tw - MARGEN_TARJETA, (ALTO - th) // 2, tw, th),
+            "caja": (
+                ANCHO - tw - MARGEN_TARJETA,
+                ALTO - th,
+                tw,
+                th,
+            ),  # pegado abajo: el corte lo hace el lienzo
             "w": w,
             "h": h,
-            "top": max(
-                90, th - 2 * BORDE_TARJETA - h
-            ),  # aire sobre la cabeza; si es baja, apoyada abajo
+            "top": max(60, th - h),  # aire sobre la cabeza; si es baja, apoyada abajo
             "im": im.resize((w, h), Image.LANCZOS),
         }
     escala = min(cabeza, maximo / im.width)
@@ -123,8 +126,10 @@ body{{width:{ANCHO}px;height:{ALTO}px;background:{fondo};font-family:{marca.FUEN
 position:relative;overflow:hidden}}
 img.logo{{position:absolute;left:56px;top:44px;height:54px;{caja_logo}}}
 .foto{{position:absolute;filter:drop-shadow(0 0 28px #0008)}}
-.tarjeta{{position:absolute;overflow:hidden;border-radius:44px;border:{BORDE_TARJETA}px solid {marca.MAGENTA};
-background:linear-gradient(160deg,{marca.VIOLETA},{marca.FONDO});box-shadow:0 0 40px #0008}}
+.tarjeta{{position:absolute;overflow:hidden;
+background:radial-gradient(ellipse closest-side at 50% 50%,{marca.VIOLETA}cc,{marca.VIOLETA}00 100%);
+-webkit-mask-image:linear-gradient(to right,transparent,#000 {DIFUMINADO_LATERAL}%,#000 {100 - DIFUMINADO_LATERAL}%,transparent);
+mask-image:linear-gradient(to right,transparent,#000 {DIFUMINADO_LATERAL}%,#000 {100 - DIFUMINADO_LATERAL}%,transparent)}}
 .texto{{position:absolute;left:56px;top:130px;width:{ancho_texto}px;max-height:{ALTO_TEXTO}px;
 font-size:{px}px;line-height:1.02;font-weight:900;color:#fff;letter-spacing:-2px;
 text-shadow:{sombra}}}
