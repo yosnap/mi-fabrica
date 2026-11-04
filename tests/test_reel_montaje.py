@@ -1,5 +1,6 @@
 import itertools
 import subprocess
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -39,13 +40,14 @@ def _ffprobe(ruta, entradas):
     ).stdout
 
 
-def test_monta_el_mp4_con_ffmpeg_real(tmp_path):
+def test_monta_el_mp4_con_ffmpeg_real(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)  # rutas relativas, como las de los artefactos
     diapositivas = []
     for i, color in enumerate(("#ae00ff", "#ff008c", "#222266")):
-        ruta = tmp_path / f"s{i}.png"
+        ruta = Path(f"s{i}.png")
         Image.new("RGB", (1080, 1350), color).save(ruta)
         diapositivas.append(ruta)
-    audio = tmp_path / "voz.mp3"
+    audio = Path("voz.mp3")
     subprocess.run(
         [reel_mp4._FFMPEG, "-y", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=300:duration=4",
          str(audio)],
@@ -54,9 +56,9 @@ def test_monta_el_mp4_con_ffmpeg_real(tmp_path):
     palabras = _palabras(8)
     total = reel_mp4.duracion_de(audio) + reel_mp4.COLA_S
     tramos = tramos_diapositivas(palabras, [3, 3, 2], total)
-    ass = tmp_path / "reel.ass"
+    ass = Path("reel.ass")
     ass.write_text(generar_ass(palabras, total), encoding="utf-8")
-    destino = tmp_path / "salida" / "reel.mp4"
+    destino = Path("salida") / "reel.mp4"
 
     res = montar(diapositivas, tramos, audio, ass, destino)
 

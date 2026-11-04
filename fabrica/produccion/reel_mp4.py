@@ -154,6 +154,9 @@ def montar(
     """Compone el MP4 (H.264 + AAC, 1080x1920, 30 fps) y lo verifica con ffprobe."""
     if len(diapositivas) != len(tramos) or not diapositivas:
         raise ErrorMontaje("Debe haber un tramo por diapositiva")
+    # ffmpeg se ejecuta junto al .ass: con rutas relativas no encontraría el resto de ficheros.
+    diapositivas = [d.resolve() for d in diapositivas]
+    audio, ass, destino = audio.resolve(), ass.resolve(), destino.resolve()
     destino.parent.mkdir(parents=True, exist_ok=True)
     duraciones = [fin - ini for ini, fin in tramos]
     total = tramos[-1][1]
@@ -177,7 +180,7 @@ def montar(
             "-af", "apad", "-t", f"{total:.3f}", "-r", str(FPS),
             "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
-            str(destino.resolve()),
+            str(destino),
         ]  # fmt: skip
         r = subprocess.run(cmd, capture_output=True, text=True, check=False, cwd=ass.parent)
     if r.returncode != 0:
