@@ -98,3 +98,14 @@ def test_enviar_documento_sube_el_fichero_sin_filtrar_el_token(tmp_path):
     with pytest.raises(ErrorTelegram) as e:
         malo.enviar_documento(f)
     assert "TOKEN-SECRETO" not in str(e.value)
+
+
+def test_guia_que_sigue_mal_tras_el_reintento_falla_con_los_motivos():
+    from fabrica.calidad.exigencia import ErrorCalidad
+
+    class LLM:
+        def estructurado(self, prompt, esquema, modelo, max_tokens=2048):
+            return _guia(secciones=1)
+
+    with pytest.raises(ErrorCalidad, match="secciones"):
+        redactar_guia(LLM(), "m", "tema", "guion")

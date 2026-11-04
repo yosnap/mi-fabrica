@@ -53,6 +53,8 @@ class ClienteAnthropic:
             messages=[{"role": "user", "content": prompt}],
             output_format=esquema,
         )
+        if r.parsed_output is None:  # respuesta cortada por max_tokens o rechazada por el modelo
+            raise RuntimeError(f"Respuesta sin estructura (stop_reason={r.stop_reason})")
         return r.parsed_output
 
 

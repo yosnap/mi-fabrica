@@ -87,3 +87,18 @@ def test_cliente_anthropic_reserva_tokens_para_el_razonamiento():
     c._c = SimpleNamespace(messages=SimpleNamespace(create=crear))
     assert c.texto("di hola", "m", max_tokens=100) == "hola"  # ignora el bloque de razonamiento
     assert vistos["max_tokens"] == 100 + RESERVA_RAZONAMIENTO
+
+
+def test_anthropic_sin_estructura_da_un_error_claro():
+    from types import SimpleNamespace
+
+    from fabrica.llm.clientes import ClienteAnthropic
+
+    c = ClienteAnthropic("anthropic", "clave", "https://api.test")
+    c._c = SimpleNamespace(
+        messages=SimpleNamespace(
+            parse=lambda **kw: SimpleNamespace(parsed_output=None, stop_reason="max_tokens")
+        )
+    )
+    with pytest.raises(RuntimeError, match="stop_reason=max_tokens"):
+        c.estructurado("p", Angulo, "m")

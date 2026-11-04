@@ -15,7 +15,14 @@ CABEZA_DESDE, CABEZA_HASTA = 0.10, 0.25  # franja vertical de la figura donde se
 
 
 def _catalogo(carpeta: Path) -> list[dict]:
-    return [f for f in json.loads((carpeta / "catalogo.json").read_text())["fotos"] if f["usar"]]
+    """Fotos permitidas del catálogo. Falla con un mensaje claro si falta o no permite ninguna."""
+    ruta = carpeta / "catalogo.json"
+    if not ruta.exists():
+        raise RuntimeError(f"Falta el catálogo de fotos: {ruta}")
+    permitidas = [f for f in json.loads(ruta.read_text())["fotos"] if f["usar"]]
+    if not permitidas:
+        raise RuntimeError(f"El catálogo {ruta} no tiene ninguna foto con usar: true")
+    return permitidas
 
 
 def expresiones_disponibles(carpeta: Path | None = None) -> list[str]:

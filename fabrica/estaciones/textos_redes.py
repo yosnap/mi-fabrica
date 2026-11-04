@@ -5,6 +5,7 @@ import re
 
 from pydantic import BaseModel, Field
 
+from fabrica.calidad.exigencia import exigir
 from fabrica.llm.clientes import ClienteLLM
 from fabrica.marca import WEB
 from fabrica.perfil import PERFIL
@@ -39,6 +40,17 @@ def revisar(t: TextosRedes) -> list[str]:
     return problemas
 
 
+def _recortar(t: TextosRedes) -> TextosRedes:
+    """Corta lo que pasa del límite de cada red, por una palabra entera y con puntos suspensivos."""
+    nuevos = {}
+    for red in REDES:
+        texto = getattr(t, red)
+        if len(texto) > LIMITES[red]:
+            texto = texto[: LIMITES[red] - 1].rsplit(None, 1)[0].rstrip() + "…"
+        nuevos[red] = texto
+    return t.model_copy(update=nuevos)
+
+
 def redactar_textos(
     llm: ClienteLLM, modelo: str, titulo: str, pie: str, diapositivas: list[str]
 ) -> TextosRedes:
@@ -61,4 +73,6 @@ def redactar_textos(
             TextosRedes,
             modelo,
         )
+        textos = _recortar(textos)
+        exigir("Los textos por red", revisar(textos))
     return textos

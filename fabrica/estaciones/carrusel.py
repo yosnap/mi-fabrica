@@ -7,6 +7,7 @@ import logging
 
 from pydantic import BaseModel, Field
 
+from fabrica.calidad.exigencia import exigir
 from fabrica.llm.clientes import ClienteLLM
 from fabrica.marca import WEB
 from fabrica.perfil import PERFIL
@@ -51,6 +52,15 @@ def revisar(c: Carrusel) -> list[str]:
     return problemas
 
 
+def _acotar(c: Carrusel) -> Carrusel:
+    """Si sobran diapositivas, quita las de en medio y conserva el gancho y la invitación final."""
+    if len(c.diapositivas) <= DIAPOSITIVAS_MAX:
+        return c
+    return c.model_copy(
+        update={"diapositivas": [*c.diapositivas[: DIAPOSITIVAS_MAX - 1], c.diapositivas[-1]]}
+    )
+
+
 def redactar_carrusel(llm: ClienteLLM, modelo: str, teleprompter: str) -> Carrusel:
     """Resume el guion en un carrusel; si incumple las reglas, lo reintenta una vez con los motivos."""
     base = (
@@ -74,4 +84,6 @@ def redactar_carrusel(llm: ClienteLLM, modelo: str, teleprompter: str) -> Carrus
             modelo,
             max_tokens=3000,
         )
+        carrusel = _acotar(carrusel)
+        exigir("El carrusel", revisar(carrusel))
     return carrusel
