@@ -25,7 +25,7 @@ app.add_typer(telegram_app, name="telegram")
 app.add_typer(servicio_app, name="servicio")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 # httpx escribe la URL de cada petición y la de Telegram lleva el token del bot: nunca debe llegar a un log.
-for _nombre in ("httpx", "httpcore"):
+for _nombre in ("httpx", "httpx2", "httpcore"):
     logging.getLogger(_nombre).setLevel(logging.WARNING)
 
 
