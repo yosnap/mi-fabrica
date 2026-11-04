@@ -43,3 +43,26 @@ def test_renderiza_png_con_las_dimensiones_de_marca(tmp_path):
     assert len(rutas) == 6 and rutas[0].name == "slide-01.png"
     assert rutas[0].read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
     assert rutas[0].stat().st_size > 5_000
+
+
+def test_si_sigue_incumpliendo_tras_el_reintento_falla_con_los_motivos():
+    import pytest
+
+    from fabrica.calidad.exigencia import ErrorCalidad
+
+    class LLM:
+        def estructurado(self, prompt, esquema, modelo, max_tokens=2048):
+            return _carrusel(1)
+
+    with pytest.raises(ErrorCalidad, match="entre 6 y 9"):
+        redactar_carrusel(LLM(), "m", "guion")
+
+
+def test_si_sobran_diapositivas_tras_el_reintento_se_conservan_el_gancho_y_el_cierre():
+    class LLM:
+        def estructurado(self, prompt, esquema, modelo, max_tokens=2048):
+            return _carrusel(12)
+
+    c = redactar_carrusel(LLM(), "m", "guion")
+    assert len(c.diapositivas) == 9
+    assert c.diapositivas[0].titulo == "Idea 0" and "codeia.dev" in c.diapositivas[-1].titulo

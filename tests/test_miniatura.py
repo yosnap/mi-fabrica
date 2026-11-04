@@ -129,3 +129,26 @@ def test_renderiza_los_dos_estilos_y_la_version_de_320(tmp_path):
         ruta = renderizar(_v(), foto, estilo, tmp_path / f"{estilo}.png")
         assert Image.open(ruta).size == (1280, 720)
         assert Image.open(version_320(ruta)).size == (320, 180)
+
+
+def test_miniaturas_que_siguen_mal_tras_el_reintento_fallan_con_los_motivos():
+    import pytest
+
+    from fabrica.calidad.exigencia import ErrorCalidad
+
+    class LLM:
+        def estructurado(self, prompt, esquema, modelo, max_tokens=2048):
+            return Miniaturas(a=_v("x " * 9, "x", "serio"), b=_v("y", "y", "serio"))
+
+    with pytest.raises(ErrorCalidad, match="máximo"):
+        redactar_miniaturas(LLM(), "m", "titulo", "guion", EXPRESIONES)
+
+
+def test_catalogo_ausente_o_vacio_da_un_error_claro(tmp_path):
+    import pytest
+
+    with pytest.raises(RuntimeError, match="Falta el catálogo"):
+        fotos.expresiones_disponibles(tmp_path)
+    (tmp_path / "catalogo.json").write_text(json.dumps({"fotos": [{"usar": False}]}))
+    with pytest.raises(RuntimeError, match="ninguna foto"):
+        fotos.elegir("serio", "semilla", tmp_path)

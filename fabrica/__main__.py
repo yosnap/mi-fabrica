@@ -59,12 +59,20 @@ def estado() -> None:
         "Chromium para imágenes: "
         + ("instalado" if navegador_instalado() else "FALTA: uv run playwright install chromium")
     )
+    from fabrica.produccion.fotos import expresiones_disponibles
+
+    try:
+        typer.echo(f"Catálogo de fotos: {len(expresiones_disponibles(a.fotos_dir))} expresiones")
+    except RuntimeError as e:
+        typer.echo(f"Catálogo de fotos: FALTA ({e})")
     if a.database_url:
         from fabrica.estado.repositorio import ultimos_runs
 
         for run_id, est, inicio in ultimos_runs():
+            nota = "  (para repetirla: fabrica correr --forzar)" if est == "fallida" else ""
             typer.echo(
                 f"  {run_id}  {est}  {inicio.astimezone(ZoneInfo(a.zona_horaria)):%Y-%m-%d %H:%M}"
+                f"{nota}"
             )
 
 
@@ -81,28 +89,38 @@ def servir() -> None:
     aplicar_programacion()
     parar = threading.Event()
     a = cargar()
+    hilo_bot: threading.Thread | None = None
     if a.telegram_bot_token and a.telegram_chat_id is not None:
         bot = Telegram(a.telegram_bot_token, a.telegram_chat_id)
 
         def reenviar(run_id: str, decision: str, nombre: str) -> None:
             DBOS.send(run_id, mensaje_aprobacion(decision, nombre, "telegram"), TEMA_APROBACION)
 
-        threading.Thread(target=bot.escuchar, args=(reenviar, parar), daemon=True).start()
+        hilo_bot = threading.Thread(target=bot.escuchar, args=(reenviar, parar), daemon=True)
+        hilo_bot.start()
         typer.echo("Bot de Telegram escuchando")
     else:
         typer.echo("Telegram sin configurar: aprueba con `fabrica aprobar <run_id>`")
     for senal in (signal.SIGINT, signal.SIGTERM):
         signal.signal(senal, lambda *_: parar.set())
     typer.echo("Fábrica en marcha")
-    parar.wait()
+    while not parar.wait(30):
+        if hilo_bot is not None and not hilo_bot.is_alive():
+            # Sin el bot nadie recibe los clics de aprobación: salir hace que launchd reinicie el servicio.
+            typer.echo("El hilo del bot de Telegram se ha parado; salgo para que me reinicien")
+            DBOS.destroy()
+            raise typer.Exit(1)
     DBOS.destroy()
 
 
 @app.command()
 def correr(
-    forzar: bool = typer.Option(False, help="Crea otra corrida aunque ya exista la de hoy."),
+    forzar: bool = typer.Option(
+        False,
+        help="Crea otra corrida aunque ya exista la de hoy (hace falta también para repetir una fallida).",
+    ),
 ) -> None:
-    """Encarga una corrida ahora al proceso `servir`."""
+    """Encarga una corrida ahora al proceso `servir`. Sin --forzar no repite el día de hoy."""
     from dbos import EnqueueOptions
 
     hoy: date = datetime.now(ZoneInfo(cargar().zona_horaria)).date()
@@ -139,6 +157,10 @@ def telegram_vincular() -> None:
     typer.echo("Escribe cualquier mensaje a tu bot en Telegram (espero 2 minutos)...")
     bot = Telegram(a.telegram_bot_token, None)
     chat_id, nombre = bot.vincular()
+    # Quien escriba primero queda autorizado a aprobar: se confirma que es la persona esperada.
+    if not typer.confirm(f"Ha escrito {nombre or 'alguien'} (chat {chat_id}). ¿Es tu cuenta?"):
+        typer.echo("No se ha vinculado nada. Vuelve a ejecutarlo y escribe solo tú al bot.")
+        raise typer.Exit(1)
     ruta = Path(FICHERO_USUARIO)
     lineas = [l for l in ruta.read_text().splitlines() if not l.startswith("TELEGRAM_CHAT_ID=")]
     ruta.write_text("\n".join([*lineas, f"TELEGRAM_CHAT_ID={chat_id}"]) + "\n")

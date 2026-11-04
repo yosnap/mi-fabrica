@@ -52,11 +52,13 @@ def actualizar_estado(run_id: str, estado: str, terminado: bool = False) -> None
 def registrar_aprobacion(
     run_id: str, decision: str, canal: str, por: str | None, motivo: str | None = None
 ) -> None:
+    """Una decisión por corrida: repetir (un reintento del paso) no duplica la fila."""
     with conexion() as con:
         con.execute(
             "insert into fabrica.aprobaciones (run_id, canal, decision, motivo, decidido_por)"
-            " values (%s, %s, %s, %s, %s)",
-            (run_id, canal, decision, motivo, por),
+            " select %s, %s, %s, %s, %s"
+            " where not exists (select 1 from fabrica.aprobaciones where run_id = %s)",
+            (run_id, canal, decision, motivo, por, run_id),
         )
 
 
@@ -164,6 +166,14 @@ def teleprompter_final(run_id: str) -> str:
     return fila[0]
 
 
+def borrar_artefactos(run_id: str, tipos: list[str]) -> None:
+    """Olvida los ficheros registrados de esos tipos, para rehacerlos sin restos de un intento previo."""
+    with conexion() as con:
+        con.execute(
+            "delete from fabrica.artefactos where run_id = %s and tipo = any(%s)", (run_id, tipos)
+        )
+
+
 def registrar_artefacto(
     run_id: str, tipo: str, ruta: str, sha256: str, tamano: int, meta: dict | None = None
 ) -> None:
@@ -195,10 +205,36 @@ def publicaciones_pendientes(run_id: str, formato: str) -> dict[str, str]:
     with conexion() as con:
         filas = con.execute(
             "select red, texto from fabrica.publicaciones where run_id = %s and formato = %s"
-            " and estado in ('esperando_aprobacion', 'aprobada', 'fallida')",
+            " and estado in ('esperando_aprobacion', 'fallida')",
             (run_id, formato),
         ).fetchall()
     return dict(filas)
+
+
+def publicaciones_en_vuelo(run_id: str, formato: str) -> dict[str, str | None]:
+    """red -> motivo de las publicaciones cuyo envío empezó y no consta cómo acabó.
+
+    `enviando` se anota antes de crear el post en SocialBu y se sustituye al terminar; `incierta`
+    se anota si el resultado es dudoso. En ambos casos el post puede existir, así que no se
+    reenvía solo.
+    """
+    with conexion() as con:
+        filas = con.execute(
+            "select red, error from fabrica.publicaciones"
+            " where run_id = %s and formato = %s and estado in ('enviando', 'incierta')",
+            (run_id, formato),
+        ).fetchall()
+    return dict(filas)
+
+
+def cancelar_publicaciones(run_id: str) -> None:
+    """Descarta las publicaciones que esperaban aprobación (el paquete se rechazó)."""
+    with conexion() as con:
+        con.execute(
+            "update fabrica.publicaciones set estado = 'cancelada'"
+            " where run_id = %s and estado = 'esperando_aprobacion'",
+            (run_id,),
+        )
 
 
 def marcar_publicacion(

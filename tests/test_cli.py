@@ -1,0 +1,36 @@
+from typer.testing import CliRunner
+
+from fabrica import __main__ as cli
+
+
+class BotFalso:
+    def __init__(self, token, chat_id, *a, **k):
+        self.chat_id = chat_id
+
+    def vincular(self):
+        return 777, "Intruso"
+
+    def enviar_texto(self, texto):
+        pass
+
+
+def _preparar(monkeypatch, tmp_path):
+    env = tmp_path / "env"
+    env.write_text("TELEGRAM_BOT_TOKEN=x\n")
+    monkeypatch.setattr(cli, "FICHERO_USUARIO", env)
+    monkeypatch.setattr(cli, "cargar", lambda: type("A", (), {"telegram_bot_token": "x"})())
+    monkeypatch.setattr("fabrica.canales.telegram.Telegram", BotFalso)
+    return env
+
+
+def test_vincular_pide_confirmar_quien_ha_escrito_y_no_guarda_si_se_rechaza(monkeypatch, tmp_path):
+    env = _preparar(monkeypatch, tmp_path)
+    res = CliRunner().invoke(cli.app, ["telegram", "vincular"], input="n\n")
+    assert res.exit_code == 1 and "Intruso" in res.output and "777" in res.output
+    assert "TELEGRAM_CHAT_ID" not in env.read_text()
+
+
+def test_vincular_guarda_el_chat_cuando_se_confirma(monkeypatch, tmp_path):
+    env = _preparar(monkeypatch, tmp_path)
+    res = CliRunner().invoke(cli.app, ["telegram", "vincular"], input="y\n")
+    assert res.exit_code == 0 and "TELEGRAM_CHAT_ID=777" in env.read_text()

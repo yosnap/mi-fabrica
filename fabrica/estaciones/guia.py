@@ -9,6 +9,7 @@ import re
 
 from pydantic import BaseModel, Field
 
+from fabrica.calidad.exigencia import exigir
 from fabrica.llm.clientes import ClienteLLM
 from fabrica.marca import WEB
 from fabrica.perfil import PERFIL
@@ -99,4 +100,5 @@ def redactar_guia(llm: ClienteLLM, modelo: str, titulo: str, teleprompter: str) 
             modelo,
             max_tokens=6000,
         )
+        exigir("La guía", revisar(guia))
     return guia
