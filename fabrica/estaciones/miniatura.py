@@ -4,6 +4,7 @@ import logging
 
 from pydantic import BaseModel, Field
 
+from fabrica.calidad.exigencia import exigir
 from fabrica.llm.clientes import ClienteLLM
 from fabrica.perfil import PERFIL
 
@@ -66,4 +67,5 @@ def redactar_miniaturas(
             Miniaturas,
             modelo,
         )
+        exigir("Las miniaturas", revisar(m, expresiones))
     return m

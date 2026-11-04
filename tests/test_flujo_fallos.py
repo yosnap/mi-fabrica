@@ -1,0 +1,136 @@
+"""El flujo ante fallos: marca la corrida como fallida, avisa y no cae por un aviso que no llega."""
+
+from types import SimpleNamespace
+
+import pytest
+
+from fabrica.canales.telegram import ErrorTelegram
+from fabrica.orquestacion import flujo
+
+
+class Registro:
+    """Sustituye los pasos del flujo y apunta lo que reciben."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, decision: str | None = "rechazado"):
+        self.estados: list[tuple] = []
+        self.mensajes: list[str] = []
+        self.descartadas: list[str] = []
+        self.decision = decision
+        poner = monkeypatch.setattr
+        poner(flujo, "registrar_run", lambda *a: None)
+        poner(
+            flujo,
+            "marcar_estado",
+            lambda r, e, terminado=False: self.estados.append((e, terminado)),
+        )
+        poner(flujo, "enviar_mensaje", self._mensaje)
+        poner(flujo, "descartar_publicaciones", self.descartadas.append)
+        poner(flujo, "guardar_aprobacion", lambda *a: None)
+        poner(flujo, "cargar", lambda: SimpleNamespace(dias_caducidad_aprobacion=1))
+        poner(flujo.DBOS, "recv", lambda *a, **k: {"decision": self.decision})
+
+    def _mensaje(self, run_id: str, texto: str) -> bool:
+        self.mensajes.append(texto)
+        return True
+
+    def produccion_normal(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        poner = monkeypatch.setattr
+        poner(flujo, "investigar_nicho", lambda r: [{"titulo": "T", "fuentes": []}])
+        poner(
+            flujo,
+            "escribir_guion",
+            lambda r, a: {
+                "notas": {"a": 8},
+                "aprobado": True,
+                "enfoque": "e",
+                "hook": "h",
+                "version": 1,
+                "problemas": [],
+            },
+        )
+        poner(
+            flujo,
+            "producir_carrusel",
+            lambda r: {"rutas": ["a.png"], "pie_de_post": "p", "diapositivas": 1, "textos": []},
+        )
+        poner(flujo, "producir_textos", lambda *a: {"x": "texto"})
+        poner(flujo, "producir_miniaturas", lambda *a: {"rutas": [], "resumen": "r"})
+        poner(flujo, "producir_guia", lambda *a: {"ruta": "g.pdf", "titulo": "G"})
+        poner(flujo, "pedir_aprobacion", lambda *a: True)
+
+
+def _corrida():
+    return flujo.corre_la_fabrica.__wrapped__("fabrica-2026-11-04", "2026-11-04")
+
+
+def test_si_un_paso_falla_la_corrida_queda_fallida_y_se_avisa(monkeypatch):
+    reg = Registro(monkeypatch)
+
+    def investigar_roto(run_id):
+        raise RuntimeError("Brave no responde")
+
+    monkeypatch.setattr(flujo, "investigar_nicho", investigar_roto)
+    with pytest.raises(RuntimeError, match="Brave no responde"):
+        _corrida()
+    assert reg.estados[-1] == ("fallida", True)
+    assert len(reg.mensajes) == 1
+    assert "falló" in reg.mensajes[0] and "Brave no responde" in reg.mensajes[0]
+    assert "--forzar" in reg.mensajes[0]
+
+
+def test_un_fallo_al_anotar_el_estado_no_oculta_el_error_original(monkeypatch):
+    reg = Registro(monkeypatch)
+    monkeypatch.setattr(flujo, "investigar_nicho", lambda r: 1 / 0)
+
+    def marcar_roto(run_id, estado, terminado=False):
+        if estado == "fallida":
+            raise OSError("base de datos caída")
+
+    monkeypatch.setattr(flujo, "marcar_estado", marcar_roto)
+    with pytest.raises(ZeroDivisionError):
+        _corrida()
+    assert len(reg.mensajes) == 1
+
+
+def test_los_avisos_de_telegram_que_fallan_no_tumban_la_corrida(monkeypatch):
+    reg = Registro(monkeypatch, decision="rechazado")
+    reg.produccion_normal(monkeypatch)
+
+    def telegram_caido(*a):
+        raise ErrorTelegram("sendMessage: timeout")
+
+    for paso in ("enviar_mensaje", "enviar_album", "enviar_documento", "pedir_aprobacion"):
+        monkeypatch.setattr(flujo, paso, telegram_caido)
+    assert _corrida() == "rechazado"
+    assert reg.estados[-1] == ("archivada", True)
+    assert ("fallida", True) not in reg.estados
+
+
+def test_al_rechazar_se_descartan_las_publicaciones_pendientes(monkeypatch):
+    reg = Registro(monkeypatch, decision="rechazado")
+    reg.produccion_normal(monkeypatch)
+    assert _corrida() == "rechazado"
+    assert reg.descartadas == ["fabrica-2026-11-04"]
+
+
+@pytest.mark.parametrize(
+    ("pub", "estado_final"),
+    [
+        ({"modo": "borrador", "ok": ["x"], "fallidas": {"ig": "e"}, "inciertas": []}, "completada"),
+        ({"modo": "borrador", "ok": [], "fallidas": {"ig": "e"}, "inciertas": []}, "fallida"),
+        ({"modo": "borrador", "ok": [], "fallidas": {}, "inciertas": ["ig"]}, "fallida"),
+    ],
+)
+def test_el_estado_final_refleja_lo_que_salio(monkeypatch, pub, estado_final):
+    reg = Registro(monkeypatch, decision="aprobado")
+    reg.produccion_normal(monkeypatch)
+    monkeypatch.setattr(flujo, "publicar", lambda *a: pub)
+    assert _corrida() == "aprobado"
+    assert reg.estados[-1] == (estado_final, True)
+    assert "Borradores creados" in reg.mensajes[-1]
+
+
+def test_el_resumen_pide_revisar_las_redes_inciertas():
+    pub = {"modo": "borrador", "ok": ["x"], "fallidas": {}, "inciertas": ["instagram"]}
+    assert "instagram" in flujo._resumen_publicacion(pub)
+    assert "incierto" in flujo._resumen_publicacion(pub)

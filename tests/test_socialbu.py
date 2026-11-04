@@ -246,3 +246,23 @@ def test_redactar_textos_reintenta_una_vez():
     llm = LLM()
     assert redactar_textos(llm, "m", "tema", "pie", ["d1"]).x == "tuit corto"
     assert len(llm.prompts) == 2 and "máximo 270" in llm.prompts[1]
+
+
+def test_redactar_textos_recorta_lo_que_pasa_del_limite_tras_el_reintento():
+    class LLM:
+        def estructurado(self, prompt, esquema, modelo, max_tokens=2048):
+            return _t(x="palabra " * 60)
+
+    t = redactar_textos(LLM(), "m", "tema", "pie", ["d1"])
+    assert len(t.x) <= 270 and t.x.endswith("…")
+
+
+def test_redactar_textos_falla_si_tras_el_reintento_falta_lo_que_no_se_puede_recortar():
+    from fabrica.calidad.exigencia import ErrorCalidad
+
+    class LLM:
+        def estructurado(self, prompt, esquema, modelo, max_tokens=2048):
+            return _t(facebook="sin enlace")
+
+    with pytest.raises(ErrorCalidad, match="facebook"):
+        redactar_textos(LLM(), "m", "tema", "pie", ["d1"])

@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 from fabrica.produccion.carrusel_png import carrusel_a_pdf
 from fabrica.publicacion.destinos import CARRUSEL
-from fabrica.publicacion.socialbu import ErrorSocialBu, SocialBu
+from fabrica.publicacion.socialbu import ErrorIncierto, SocialBu
 
 log = logging.getLogger("fabrica.publicacion")
 
@@ -44,6 +44,16 @@ def _opciones(red: str, titulo: str, alts: list[str]) -> dict:
     return {"media_alt_text": alts[:X_MAX_IMAGENES] if red == "x" else alts}
 
 
+def _anotar(registrar: Callable[[dict], None] | None, resultado: dict) -> None:
+    """Un fallo al anotar no debe abortar las demás redes: la red queda como 'en vuelo'."""
+    if registrar is None:
+        return
+    try:
+        registrar(resultado)
+    except Exception:
+        log.exception("No se pudo anotar el resultado de %s", resultado["red"])
+
+
 def publicar_carrusel(
     sb: SocialBu,
     textos: dict[str, str],
@@ -55,12 +65,19 @@ def publicar_carrusel(
     carpeta_tmp: Path,
     destinos: dict[str, list[tuple[str, str]]] = CARRUSEL,
     registrar: Callable[[dict], None] | None = None,
+    antes_de_enviar: Callable[[str], None] | None = None,
 ) -> list[dict]:
-    """Un post por red. Un fallo en una red no impide las demás. Devuelve el resultado de cada una."""
+    """Un post por red. Un fallo en una red no impide las demás. Devuelve el resultado de cada una.
+
+    `antes_de_enviar(red)` se llama justo antes de crear el post: si algo se corta después, la red
+    queda marcada como en vuelo y no se reenvía a ciegas. Si el resultado de crear el post es
+    dudoso (corte, timeout, respuesta ilegible) el resultado lleva `incierta: True`.
+    """
     resultados: list[dict] = []
     for red, cuentas in destinos.items():
-        if red not in textos:  # esa red ya salió en un intento anterior
+        if red not in textos:  # esa red ya salió (o está en vuelo) en un intento anterior
             continue
+        creando = False
         try:
             ids_cuentas = list(sb.resolver_cuentas(cuentas).values())
             if red == "linkedin":  # el documento PDF es su formato nativo de carrusel
@@ -69,6 +86,9 @@ def publicar_carrusel(
             else:
                 imagenes = rutas[:X_MAX_IMAGENES] if red == "x" else rutas
                 adjuntos = [sb.subir(r) for r in imagenes]
+            if antes_de_enviar:
+                antes_de_enviar(red)
+            creando = True
             r = sb.crear_post(
                 ids_cuentas,
                 textos[red],
@@ -78,10 +98,10 @@ def publicar_carrusel(
                 borrador,
             )
             resultado = {"red": red, "ok": True, "ids": ids_de_respuesta(r), "respuesta": r}
-        except (ErrorSocialBu, KeyError) as e:
+        except Exception as e:  # noqa: BLE001 - una red no tumba a las demás
+            incierta = creando and isinstance(e, ErrorIncierto)
             log.warning("No se pudo publicar en %s: %s", red, e)
-            resultado = {"red": red, "ok": False, "error": str(e)[:300]}
+            resultado = {"red": red, "ok": False, "error": str(e)[:300], "incierta": incierta}
         resultados.append(resultado)
-        if registrar:
-            registrar(resultado)
+        _anotar(registrar, resultado)
     return resultados

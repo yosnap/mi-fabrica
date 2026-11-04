@@ -142,7 +142,8 @@ def juzgar(llm: ClienteLLM, modelo: str, angulo: dict, guion: Guion) -> Veredict
         f"{PERFIL}\n{bloque_estilo()}\nÁngulo y evidencia disponibles:\n{_ficha(angulo)}\n\n"
         f"Guion a evaluar:\n{guion.teleprompter()}\n\n"
         "Puntúa de 1 a 10 con criterio exigente: gancho, claridad, voz (¿suena a Paulo?), sin_humo "
-        "(¿afirma algo que no está en la evidencia?) y accionable. Si algo flojea, da mejoras "
+        "(¿afirma algo que no está en la evidencia?) y accionable. Pon sin_humo 3 o menos si "
+        "aparece alguna URL o cifra que no conste en la evidencia. Si algo flojea, da mejoras "
         "concretas y breves."
     )
     return llm.estructurado(prompt, Veredicto, modelo)

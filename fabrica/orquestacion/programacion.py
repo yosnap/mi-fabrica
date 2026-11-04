@@ -11,6 +11,7 @@ from fabrica.orquestacion.flujo import corre_la_fabrica
 from fabrica.settings import cargar
 
 NOMBRE_PROGRAMACION = "fabrica-nocturna"
+ESPACIO_ENTRE_CORRIDAS_S = 1800
 
 
 @DBOS.workflow()
@@ -24,12 +25,15 @@ def disparador(hora: datetime, contexto: Any) -> None:
 def aplicar_programacion() -> None:
     """Registra la cola y la programación nocturna. Es idempotente: se puede llamar en cada arranque."""
     ajustes = cargar()
-    DBOS.register_queue(COLA)
+    # Una corrida espera aprobación hasta 7 días y ocuparía una plaza de concurrencia todo ese tiempo,
+    # así que no se limita lo que corre a la vez sino cuántas empiezan por periodo: si se lanzan
+    # varias corridas seguidas a mano, arrancan escalonadas y no todas a la vez.
+    DBOS.register_queue(COLA, limiter={"limit": 1, "period": ESPACIO_ENTRE_CORRIDAS_S})
     entrada: ScheduleInput = {
         "schedule_name": NOMBRE_PROGRAMACION,
         "workflow_fn": disparador,
         "schedule": ajustes.cron_nocturno,
         "cron_timezone": ajustes.zona_horaria,
-        "automatic_backfill": True,
+        "automatic_backfill": False,  # los días en que el servicio estuvo parado no se recuperan,
     }
     DBOS.apply_schedules([entrada])

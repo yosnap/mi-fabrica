@@ -17,6 +17,7 @@ from fabrica.orquestacion.eventos import DECISIONES
 
 API = "https://api.telegram.org"
 PREFIJO = "ap"
+ALBUM_MAX = 10  # imágenes por álbum que admite Telegram
 log = logging.getLogger("fabrica.telegram")
 
 ROTULOS = {
@@ -63,37 +64,49 @@ class Telegram:
             raise ErrorTelegram(f"{metodo}: {cuerpo.get('description', r.status_code)}")
         return cuerpo["result"]
 
-    def enviar_album(self, fotos: list[Path]) -> None:
-        """Envía hasta 10 imágenes como un álbum, en el orden dado."""
-        if not 2 <= len(fotos) <= 10:
-            raise ErrorTelegram("enviar_album: Telegram admite entre 2 y 10 imágenes por álbum")
-        media = [{"type": "photo", "media": f"attach://foto{i}"} for i in range(len(fotos))]
-        archivos = {f"foto{i}": (f.name, f.read_bytes(), "image/png") for i, f in enumerate(fotos)}
+    def _multipart(self, metodo: str, data: dict[str, str], files: dict) -> None:
         try:
-            r = self._http.post(
-                f"{self._base}/sendMediaGroup",
-                data={"chat_id": str(self._chat_id), "media": json.dumps(media)},
-                files=archivos,
-            )
+            r = self._http.post(f"{self._base}/{metodo}", data=data, files=files)
             cuerpo = r.json()
         except (httpx.HTTPError, ValueError) as e:
-            raise ErrorTelegram(f"sendMediaGroup: {type(e).__name__}") from None
+            raise ErrorTelegram(f"{metodo}: {type(e).__name__}") from None
         if not cuerpo.get("ok"):
-            raise ErrorTelegram(f"sendMediaGroup: {cuerpo.get('description', r.status_code)}")
+            raise ErrorTelegram(f"{metodo}: {cuerpo.get('description', r.status_code)}")
+
+    def enviar_album(self, fotos: list[Path]) -> None:
+        """Envía imágenes en orden: una sola como foto, hasta 10 como álbum y más en varios álbumes."""
+        if not fotos:
+            return
+        if len(fotos) == 1:
+            self._multipart(
+                "sendPhoto",
+                {"chat_id": str(self._chat_id)},
+                {"photo": (fotos[0].name, fotos[0].read_bytes(), "image/png")},
+            )
+            return
+        tandas = -(
+            -len(fotos) // ALBUM_MAX
+        )  # reparto parejo: nunca queda una tanda de una sola foto
+        tamano = -(-len(fotos) // tandas)
+        for i in range(0, len(fotos), tamano):
+            grupo = fotos[i : i + tamano]
+            media = [{"type": "photo", "media": f"attach://foto{n}"} for n in range(len(grupo))]
+            archivos = {
+                f"foto{n}": (f.name, f.read_bytes(), "image/png") for n, f in enumerate(grupo)
+            }
+            self._multipart(
+                "sendMediaGroup",
+                {"chat_id": str(self._chat_id), "media": json.dumps(media)},
+                archivos,
+            )
 
     def enviar_documento(self, ruta: Path, texto: str = "") -> None:
         """Envía un fichero (por ejemplo, un PDF) con un texto opcional."""
-        try:
-            r = self._http.post(
-                f"{self._base}/sendDocument",
-                data={"chat_id": str(self._chat_id), "caption": texto[:1000]},
-                files={"document": (ruta.name, ruta.read_bytes())},
-            )
-            cuerpo = r.json()
-        except (httpx.HTTPError, ValueError) as e:
-            raise ErrorTelegram(f"sendDocument: {type(e).__name__}") from None
-        if not cuerpo.get("ok"):
-            raise ErrorTelegram(f"sendDocument: {cuerpo.get('description', r.status_code)}")
+        self._multipart(
+            "sendDocument",
+            {"chat_id": str(self._chat_id), "caption": texto[:1000]},
+            {"document": (ruta.name, ruta.read_bytes())},
+        )
 
     def enviar_aprobacion(self, run_id: str, texto: str, con_video: bool = False) -> int:
         decisiones = ["aprobado", "rechazado"] if not con_video else list(DECISIONES)
@@ -133,13 +146,15 @@ class Telegram:
                 novedades = self._llamar(
                     "getUpdates", offset=offset, timeout=50, allowed_updates=["callback_query"]
                 )
+                for u in novedades:
+                    offset = u["update_id"] + 1
+                    self._procesar(u.get("callback_query"), al_decidir)
             except ErrorTelegram as e:
                 log.warning("Telegram no responde (%s); reintento en 5 s", e)
                 parar.wait(5)
-                continue
-            for u in novedades:
-                offset = u["update_id"] + 1
-                self._procesar(u.get("callback_query"), al_decidir)
+            except Exception:  # una respuesta inesperada no debe matar el hilo del bot
+                log.exception("Fallo inesperado al escuchar Telegram; reintento en 5 s")
+                parar.wait(5)
 
     def _procesar(self, cb: dict | None, al_decidir: Callable[[str, str, str], None]) -> None:
         if not cb:

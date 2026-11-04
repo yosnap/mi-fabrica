@@ -1,10 +1,13 @@
 """Flujo nocturno. Solo encadena pasos y decide; todo el trabajo real vive en los pasos."""
 
 import logging
+import shutil
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from pathlib import Path
 
 from dbos import DBOS
+from dbos._error import DBOSAwaitedWorkflowCancelledError, DBOSWorkflowCancelledError
 
 from fabrica.busqueda.brave import BuscadorBrave
 from fabrica.canales.telegram import Telegram
@@ -27,6 +30,15 @@ from fabrica.publicacion.socialbu import SocialBu
 from fabrica.settings import cargar, modelo_para
 
 log = logging.getLogger("fabrica.flujo")
+
+# Cancelar un flujo desde fuera no es un fallo de la corrida: se deja pasar tal cual.
+CANCELACIONES = (DBOSWorkflowCancelledError, DBOSAwaitedWorkflowCancelledError)
+
+
+def _limpiar(ajustes, run_id: str, carpeta: str, *tipos: str) -> None:
+    """Borra lo producido por un intento anterior (filas y ficheros) para no mezclar versiones."""
+    repo.borrar_artefactos(run_id, list(tipos))
+    shutil.rmtree(ajustes.artefactos_dir / run_id / carpeta, ignore_errors=True)
 
 
 @DBOS.step(retries_allowed=True, max_attempts=5, interval_seconds=5, backoff_rate=2)
@@ -102,6 +114,7 @@ def escribir_guion(run_id: str, angulo: dict) -> dict:
 def producir_carrusel(run_id: str) -> dict:
     """Condensa el guion en un carrusel, lo renderiza a PNG y registra los ficheros."""
     ajustes = cargar()
+    _limpiar(ajustes, run_id, "carrusel", "carrusel")
     _, llm = crear_cliente(ajustes)
     carrusel = redactar_carrusel(
         llm, modelo_para("texto", ajustes), repo.teleprompter_final(run_id)
@@ -133,6 +146,7 @@ def producir_carrusel(run_id: str) -> dict:
 def producir_miniaturas(run_id: str, titulo: str) -> dict:
     """Propone dos miniaturas A/B, las renderiza con la foto adecuada y registra los ficheros."""
     ajustes = cargar()
+    _limpiar(ajustes, run_id, "miniaturas", "miniatura_A", "miniatura_B")
     _, llm = crear_cliente(ajustes)
     miniaturas = redactar_miniaturas(
         llm,
@@ -167,6 +181,7 @@ def producir_miniaturas(run_id: str, titulo: str) -> dict:
 def producir_guia(run_id: str, titulo: str, fuentes: list[str]) -> dict:
     """Escribe la guía descargable (con su checklist), la convierte en PDF y la registra."""
     ajustes = cargar()
+    _limpiar(ajustes, run_id, "guia", "guia_pdf_1")
     _, llm = crear_cliente(ajustes)
     guia = redactar_guia(
         llm, modelo_para("texto", ajustes), titulo, repo.teleprompter_final(run_id)
@@ -197,26 +212,36 @@ def producir_textos(run_id: str, titulo: str, pie: str, diapositivas: list[str])
 
 @DBOS.step(retries_allowed=True, max_attempts=2, interval_seconds=60)
 def publicar(run_id: str, titulo: str) -> dict:
-    """Envía a SocialBu el carrusel con el texto de cada red: borrador o programado según el modo."""
+    """Envía a SocialBu el carrusel con el texto de cada red: borrador o programado según el modo.
+
+    Una red cuyo envío empezó y no consta cómo acabó no se reenvía: se devuelve en `inciertas`
+    para revisarla a mano en SocialBu.
+    """
     ajustes = cargar()
+    modo = ajustes.publicacion_modo
+    en_vuelo = list(repo.publicaciones_en_vuelo(run_id, "carrusel"))
     pendientes = repo.publicaciones_pendientes(run_id, "carrusel")
     if not pendientes:
-        return {"modo": ajustes.publicacion_modo, "ok": [], "fallidas": {}}
+        return {"modo": modo, "ok": [], "fallidas": {}, "inciertas": en_vuelo}
     artefactos = repo.artefactos_de(run_id, "carrusel")
     rutas = [ajustes.artefactos_dir / ruta for ruta, _ in artefactos]
     alts = [meta.get("alt", "") for _, meta in artefactos]
-    borrador = ajustes.publicacion_modo != "programar"
+    borrador = modo != "programar"
     publicar_en = proxima_publicacion(
         datetime.now(UTC), ajustes.hora_publicacion, ajustes.zona_horaria
     )
 
     def registrar(
         res: dict,
-    ) -> None:  # se anota cada red al terminar, para no repetir si hay un reintento
+    ) -> None:  # se anota cada red al terminar, para no repetir en un reintento
         if res["ok"]:
             estado = "borrador" if borrador else "programada"
             ids = ",".join(str(i) for i in res["ids"]) or None
             repo.marcar_publicacion(run_id, res["red"], "carrusel", estado, ids, publicar_en)
+        elif res.get("incierta"):  # sigue 'en vuelo': puede existir el post
+            repo.marcar_publicacion(
+                run_id, res["red"], "carrusel", "incierta", error="incierto: " + res["error"]
+            )
         else:
             repo.marcar_publicacion(run_id, res["red"], "carrusel", "fallida", error=res["error"])
 
@@ -230,64 +255,86 @@ def publicar(run_id: str, titulo: str) -> dict:
         borrador,
         ajustes.artefactos_dir / run_id / "publicacion",
         registrar=registrar,
+        antes_de_enviar=lambda red: repo.marcar_publicacion(run_id, red, "carrusel", "enviando"),
     )
     return {
         "modo": "borrador" if borrador else "programar",
         "ok": [r["red"] for r in resultados if r["ok"]],
-        "fallidas": {r["red"]: r["error"] for r in resultados if not r["ok"]},
+        "fallidas": {r["red"]: r["error"] for r in resultados if not r["ok"] and not r["incierta"]},
+        "inciertas": [*en_vuelo, *(r["red"] for r in resultados if r.get("incierta"))],
     }
+
+
+def _bot() -> Telegram | None:
+    ajustes = cargar()
+    if not ajustes.telegram_bot_token or ajustes.telegram_chat_id is None:
+        return None
+    return Telegram(ajustes.telegram_bot_token, ajustes.telegram_chat_id)
 
 
 @DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=5)
 def enviar_mensaje(run_id: str, texto: str) -> bool:
     """Manda un texto a Telegram."""
-    ajustes = cargar()
-    if not ajustes.telegram_bot_token or ajustes.telegram_chat_id is None:
+    bot = _bot()
+    if bot is None:
         return False
-    Telegram(ajustes.telegram_bot_token, ajustes.telegram_chat_id).enviar_texto(texto[:4000])
+    bot.enviar_texto(texto[:4000])
     return True
 
 
 @DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=5)
 def enviar_documento(run_id: str, ruta: str, texto: str) -> bool:
     """Manda un fichero (la guía en PDF) a Telegram para revisarlo."""
-    ajustes = cargar()
-    if not ajustes.telegram_bot_token or ajustes.telegram_chat_id is None:
+    bot = _bot()
+    if bot is None:
         return False
-    Telegram(ajustes.telegram_bot_token, ajustes.telegram_chat_id).enviar_documento(
-        Path(ruta), texto
-    )
+    bot.enviar_documento(Path(ruta), texto)
     return True
 
 
 @DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=5)
-def enviar_vista_previa(run_id: str, rutas: list[str], texto: str) -> bool:
-    """Manda un álbum de imágenes a Telegram y, aparte, un texto para leer o copiar."""
-    ajustes = cargar()
-    if not ajustes.telegram_bot_token or ajustes.telegram_chat_id is None:
+def enviar_album(run_id: str, rutas: list[str]) -> bool:
+    """Manda unas imágenes a Telegram como álbum."""
+    bot = _bot()
+    if bot is None:
         return False
-    bot = Telegram(ajustes.telegram_bot_token, ajustes.telegram_chat_id)
     bot.enviar_album([Path(r) for r in rutas])
-    bot.enviar_texto(texto[:4000])
     return True
 
 
 @DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=5)
 def pedir_aprobacion(run_id: str, resumen: str) -> bool:
     """Envía el paquete a Telegram. Devuelve False si Telegram no está configurado."""
-    ajustes = cargar()
-    if not ajustes.telegram_bot_token or ajustes.telegram_chat_id is None:
+    bot = _bot()
+    if bot is None:
         log.warning("Telegram sin configurar; aprueba con: fabrica aprobar %s", run_id)
         return False
-    Telegram(ajustes.telegram_bot_token, ajustes.telegram_chat_id).enviar_aprobacion(
-        run_id, resumen
-    )
+    bot.enviar_aprobacion(run_id, resumen)
     return True
+
+
+def _aviso(paso: Callable[..., bool], *args: object) -> bool:
+    """Ejecuta un paso de aviso. Si agota sus reintentos, se anota y la corrida sigue: un mensaje
+    que no llega no debe tirar un paquete ya producido."""
+    try:
+        return paso(*args)
+    except CANCELACIONES:
+        raise
+    except Exception as e:  # noqa: BLE001 - un aviso fallido nunca tumba la corrida
+        log.warning(
+            "No se pudo avisar por Telegram (%s): %s: %s", paso.__name__, type(e).__name__, e
+        )
+        return False
 
 
 @DBOS.step(retries_allowed=True, max_attempts=5, interval_seconds=5, backoff_rate=2)
 def guardar_aprobacion(run_id: str, decision: str, canal: str, por: str | None) -> None:
     repo.registrar_aprobacion(run_id, decision, canal, por)
+
+
+@DBOS.step(retries_allowed=True, max_attempts=5, interval_seconds=5, backoff_rate=2)
+def descartar_publicaciones(run_id: str) -> None:
+    repo.cancelar_publicaciones(run_id)
 
 
 def _resumen_publicacion(pub: dict) -> str:
@@ -299,11 +346,40 @@ def _resumen_publicacion(pub: dict) -> str:
     texto = f"{donde}: {', '.join(pub['ok']) or 'ninguna red'}."
     if pub["fallidas"]:
         texto += "\nFallaron: " + "; ".join(f"{r} ({e})" for r, e in pub["fallidas"].items())
+    if pub["inciertas"]:
+        texto += "\nResultado incierto, revisadlo en SocialBu antes de reenviar: " + ", ".join(
+            pub["inciertas"]
+        )
     return texto
+
+
+def _publicacion_fallida(pub: dict) -> bool:
+    """No salió ninguna red y hubo al menos un fallo o una duda."""
+    return not pub["ok"] and bool(pub["fallidas"] or pub["inciertas"])
 
 
 @DBOS.workflow()
 def corre_la_fabrica(run_id: str, fecha: str) -> str:
+    try:
+        return _corrida(run_id, fecha)
+    except CANCELACIONES:
+        raise
+    except Exception as e:
+        log.error("La corrida %s falló: %s: %s", run_id, type(e).__name__, e)
+        try:
+            marcar_estado(run_id, "fallida", terminado=True)
+        except Exception:  # no se pierde el error original por no poder anotarlo
+            log.exception("No se pudo marcar %s como fallida", run_id)
+        _aviso(
+            enviar_mensaje,
+            run_id,
+            f"La corrida {run_id} falló: {type(e).__name__}: {str(e)[:300]}\n"
+            "Para repetir el día: fabrica correr --forzar",
+        )
+        raise
+
+
+def _corrida(run_id: str, fecha: str) -> str:
     registrar_run(run_id, fecha)
     marcar_estado(run_id, "investigando")
     angulos = investigar_nicho(run_id)
@@ -311,25 +387,28 @@ def corre_la_fabrica(run_id: str, fecha: str) -> str:
     elegido = angulos[0]
     guion = escribir_guion(run_id, elegido)
     carrusel = producir_carrusel(run_id)
-    enviar_vista_previa(
-        run_id, carrusel["rutas"], f"Pie de post para {run_id}:\n\n{carrusel['pie_de_post']}"
-    )
+    _aviso(enviar_album, run_id, carrusel["rutas"])
+    _aviso(enviar_mensaje, run_id, f"Pie de post para {run_id}:\n\n{carrusel['pie_de_post']}")
     marcar_estado(run_id, "produciendo")
     textos = producir_textos(run_id, elegido["titulo"], carrusel["pie_de_post"], carrusel["textos"])
-    enviar_mensaje(
+    _aviso(
+        enviar_mensaje,
         run_id,
         "Textos por red (solo se publican si aprobáis):\n\n"
         + "\n\n".join(f"{red.upper()}\n{texto}" for red, texto in textos.items()),
     )
     miniaturas = producir_miniaturas(run_id, elegido["titulo"])
-    enviar_vista_previa(run_id, miniaturas["rutas"], miniaturas["resumen"])
+    _aviso(enviar_album, run_id, miniaturas["rutas"])
+    _aviso(enviar_mensaje, run_id, miniaturas["resumen"])
     guia = producir_guia(run_id, elegido["titulo"], elegido["fuentes"])
-    enviar_documento(run_id, guia["ruta"], f"Guía en PDF: {guia['titulo']}")
+    _aviso(enviar_documento, run_id, guia["ruta"], f"Guía en PDF: {guia['titulo']}")
     # Aquí irá el resto de la producción: el reel.
     marcar_estado(run_id, "esperando_aprobacion")
     media = sum(guion["notas"].values()) / len(guion["notas"])
     sello = "pasó el control de calidad" if guion["aprobado"] else "NO pasó el control de calidad"
-    pedir_aprobacion(
+    # Si el aviso no llega, la corrida espera igualmente: se puede aprobar con `fabrica aprobar`.
+    _aviso(
+        pedir_aprobacion,
         run_id,
         f"Ángulo: {elegido['titulo']}\nEnfoque: {guion['enfoque']}\n\n"
         f"Gancho: {guion['hook']}\n\n"
@@ -347,10 +426,12 @@ def corre_la_fabrica(run_id: str, fecha: str) -> str:
 
     decision = mensaje["decision"]
     guardar_aprobacion(run_id, decision, mensaje.get("canal", "desconocido"), mensaje.get("por"))
-    aprobado = decision.startswith("aprobado")
-    if aprobado:
-        marcar_estado(run_id, "publicando")
-        pub = publicar(run_id, elegido["titulo"])
-        enviar_mensaje(run_id, _resumen_publicacion(pub))
-    marcar_estado(run_id, "completada" if aprobado else "archivada", terminado=True)
+    if not decision.startswith("aprobado"):
+        descartar_publicaciones(run_id)
+        marcar_estado(run_id, "archivada", terminado=True)
+        return decision
+    marcar_estado(run_id, "publicando")
+    pub = publicar(run_id, elegido["titulo"])
+    _aviso(enviar_mensaje, run_id, _resumen_publicacion(pub))
+    marcar_estado(run_id, "fallida" if _publicacion_fallida(pub) else "completada", terminado=True)
     return decision
