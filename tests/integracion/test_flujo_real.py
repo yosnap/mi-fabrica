@@ -16,14 +16,45 @@ from fabrica.settings import cargar
 pytestmark = pytest.mark.skipif(not cargar().database_url, reason="sin DATABASE_URL")
 
 
+ANGULO = {
+    "titulo": "Ángulo de prueba",
+    "por_que_ahora": "motivo",
+    "publico": "principiantes",
+    "evidencia": ["dato"],
+    "fuentes": ["https://a.test/1"],
+    "puntuacion": 8,
+}
+
+
 @pytest.fixture(scope="module")
 def dbos_activo():
-    from fabrica.orquestacion.arranque import iniciar_dbos
-    from fabrica.orquestacion.flujo import corre_la_fabrica  # noqa: F401  (registra el flujo)
+    """Activa DBOS y sustituye por valores fijos los pasos que gastan dinero o escriben a Telegram.
 
+    La base de datos y la orquestación son reales; el contenido de las estaciones se prueba en los
+    tests unitarios.
+    """
+    from fabrica.orquestacion import flujo
+    from fabrica.orquestacion.arranque import iniciar_dbos
+
+    parches = pytest.MonkeyPatch()
+    parches.setattr(flujo, "investigar_nicho", lambda run_id: [ANGULO])
+    parches.setattr(
+        flujo,
+        "escribir_guion",
+        lambda run_id, angulo: {
+            "hook": "h",
+            "aprobado": True,
+            "version": 1,
+            "notas": {"gancho": 8},
+            "problemas": [],
+            "enfoque": "e",
+        },
+    )
+    parches.setattr(flujo, "pedir_aprobacion", lambda run_id, resumen: False)
     iniciar_dbos()
     yield
     DBOS.destroy()
+    parches.undo()
 
 
 @pytest.fixture
@@ -70,3 +101,33 @@ def test_lanzar_dos_veces_el_mismo_run_no_duplica(dbos_activo, run_id):
     DBOS.send(run_id, mensaje_aprobacion("aprobado", "Paulo", "cli"), TEMA_APROBACION)
     assert h1.get_result() == h2.get_result() == "aprobado"
     assert len(estado_y_decisiones(run_id)[1]) == 1
+
+
+def test_persistencia_de_angulos_enfoques_y_guiones(run_id):
+    from fabrica.estado import repositorio as repo
+
+    repo.crear_run(run_id, date.today())
+    repo.guardar_angulos(run_id, [ANGULO, {**ANGULO, "titulo": "Otro", "puntuacion": 5}])
+    enfoques = [{"titulo": f"E{i}", "resumen": "r"} for i in range(3)]
+    for _ in range(2):  # repetir el paso no debe duplicar nada
+        id_hoy = repo.guardar_enfoques(run_id, ANGULO["titulo"], enfoques, 1)
+        repo.guardar_guion(
+            run_id, id_hoy, 1, "gancho", [{"titulo": "b", "texto": "t"}], "tp", {}, False
+        )
+        repo.guardar_guion(run_id, id_hoy, 2, "gancho2", [], "tp2", {"notas": {}}, True)
+    with conexion() as con:
+        elegidos = con.execute(
+            "select titulo from fabrica.angulos where run_id = %s and elegido", (run_id,)
+        ).fetchall()
+        estados = con.execute(
+            "select estado, count(*) from fabrica.enfoques where run_id = %s group by estado order by 1",
+            (run_id,),
+        ).fetchall()
+        guiones = con.execute(
+            "select version, aprobado_qc from fabrica.guiones where run_id = %s order by version",
+            (run_id,),
+        ).fetchall()
+    assert elegidos == [("Ángulo de prueba",)]
+    assert estados == [("banco", 2), ("hoy", 1)]
+    assert guiones == [(1, False), (2, True)]
+    assert {"Ángulo de prueba", "Otro"} <= set(repo.titulos_recientes())

@@ -1,0 +1,103 @@
+from fabrica.calidad import reglas_guion as reglas
+from fabrica.estaciones.guion import (
+    Bloque,
+    Enfoque,
+    Guion,
+    PropuestaEnfoques,
+    Veredicto,
+    producir_guion,
+)
+
+ANGULO = {
+    "titulo": "A",
+    "por_que_ahora": "p",
+    "publico": "x",
+    "evidencia": ["d"],
+    "fuentes": ["https://a.test"],
+}
+
+
+def _texto(palabras: int) -> str:
+    return " ".join(["palabra"] * palabras)
+
+
+def _guion(palabras_bloque: int = 250, cierre: str = "Pasaros por codeia.dev y gracias.") -> Guion:
+    return Guion(
+        hook="Esta semana ha pasado algo que afecta a tu editor.",
+        bloques=[Bloque(titulo=f"b{i}", texto=_texto(palabras_bloque)) for i in range(4)],
+        cierre=cierre,
+    )
+
+
+def _veredicto(nota: int, mejoras=()) -> Veredicto:
+    return Veredicto(
+        gancho=nota, claridad=nota, voz=nota, sin_humo=nota, accionable=nota, mejoras=list(mejoras)
+    )
+
+
+class LLMGuion:
+    """Devuelve guiones y veredictos en el orden dado; guarda los prompts recibidos."""
+
+    def __init__(self, guiones: list[Guion], veredictos: list[Veredicto]) -> None:
+        self.guiones, self.veredictos, self.prompts = list(guiones), list(veredictos), []
+
+    def estructurado(self, prompt, esquema, modelo, max_tokens=2048):
+        self.prompts.append(prompt)
+        if esquema is PropuestaEnfoques:
+            return PropuestaEnfoques(
+                enfoques=[
+                    Enfoque(titulo=f"E{i}", resumen="r", por_que_funciona="w") for i in range(3)
+                ],
+                elegido=7,  # fuera de rango: debe caer al primero
+            )
+        if esquema is Guion:
+            return self.guiones.pop(0)
+        return self.veredictos.pop(0)
+
+
+def test_reglas_detectan_problemas():
+    ok = reglas.revisar("Gancho corto.", [_texto(250)] * 4, "codeia.dev")
+    assert ok == []
+    malo = reglas.revisar(
+        _texto(30), [_texto(10)] * 2, "adiós. Es un truco revolucionario, eh, increíble"
+    )
+    assert len(malo) == 6  # gancho largo, pocos bloques, corto, sin codeia, prohibidas, muletilla
+    assert any("muletillas" in m for m in malo) and any("exageradas" in m for m in malo)
+
+
+def test_aprobado_a_la_primera():
+    llm = LLMGuion([_guion()], [_veredicto(9)])
+    r = producir_guion(llm, "razona", "texto", ANGULO)
+    assert r.final.aprobado and len(r.versiones) == 1
+    assert r.enfoques.elegido == 0  # el índice inválido se corrige
+
+
+def test_rechazo_reescribe_sobre_la_version_anterior_con_el_motivo():
+    llm = LLMGuion([_guion(), _guion()], [_veredicto(5, ["Gancho flojo"]), _veredicto(9)])
+    r = producir_guion(llm, "razona", "texto", ANGULO)
+    assert [v.aprobado for v in r.versiones] == [False, True]
+    reescritura = [p for p in llm.prompts if "Versión anterior" in p]
+    assert len(reescritura) == 1 and "Gancho flojo" in reescritura[0]
+
+
+def test_tras_tres_intentos_devuelve_el_ultimo_sin_aprobar():
+    llm = LLMGuion([_guion()] * 3, [_veredicto(5)] * 3)
+    r = producir_guion(llm, "razona", "texto", ANGULO)
+    assert len(r.versiones) == 3 and not r.final.aprobado
+
+
+def test_regla_incumplida_impide_aprobar_aunque_el_juez_puntue_alto():
+    llm = LLMGuion([_guion(cierre="Hasta luego.")] * 3, [_veredicto(10)] * 3)
+    r = producir_guion(llm, "razona", "texto", ANGULO)
+    assert not r.final.aprobado and "codeia" in r.final.problemas[0]
+
+
+def test_muletilla_distingue_la_coletilla_interrogativa():
+    base = [_texto(250)] * 4
+
+    def problemas(frase: str) -> list[str]:
+        return reglas.revisar(frase, base, "codeia.dev")
+
+    assert problemas("Y lo leo, ¿eh? Vamos.") == []
+    assert any("muletillas" in m for m in problemas("Eh, vamos a ver esto."))
+    assert any("muletillas" in m for m in problemas("Pues eh, esto es así."))

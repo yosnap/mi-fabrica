@@ -86,6 +86,60 @@ def guardar_angulos(run_id: str, angulos: list[dict]) -> None:
             )
 
 
+def guardar_enfoques(run_id: str, titulo_angulo: str, enfoques: list[dict], elegido: int) -> int:
+    """Guarda los enfoques del ángulo elegido (el de hoy y los del banco). Devuelve el id del de hoy."""
+    with conexion() as con:
+        fila = con.execute(
+            "select id from fabrica.angulos where run_id = %s and titulo = %s",
+            (run_id, titulo_angulo),
+        ).fetchone()
+        if fila is None:
+            raise RuntimeError(f"El ángulo {titulo_angulo!r} no está guardado en {run_id}")
+        # Idempotente ante reintentos: los guiones dependen de los enfoques, se borran primero.
+        con.execute("delete from fabrica.guiones where run_id = %s", (run_id,))
+        con.execute("delete from fabrica.enfoques where run_id = %s", (run_id,))
+        id_hoy = 0
+        for i, e in enumerate(enfoques):
+            nuevo = con.execute(
+                "insert into fabrica.enfoques (run_id, angulo_id, titulo, resumen, estado)"
+                " values (%s, %s, %s, %s, %s) returning id",
+                (run_id, fila[0], e["titulo"], e["resumen"], "hoy" if i == elegido else "banco"),
+            ).fetchone()[0]
+            if i == elegido:
+                id_hoy = nuevo
+        return id_hoy
+
+
+def guardar_guion(
+    run_id: str,
+    enfoque_id: int,
+    version: int,
+    hook: str,
+    bloques: list[dict],
+    teleprompter: str,
+    qc: dict,
+    aprobado_qc: bool,
+) -> None:
+    with conexion() as con:
+        con.execute(
+            "insert into fabrica.guiones (run_id, enfoque_id, version, hook, bloques, teleprompter,"
+            " qc, aprobado_qc) values (%s, %s, %s, %s, %s::jsonb, %s, %s::jsonb, %s)"
+            " on conflict (run_id, version) do update set hook = excluded.hook,"
+            " bloques = excluded.bloques, teleprompter = excluded.teleprompter,"
+            " qc = excluded.qc, aprobado_qc = excluded.aprobado_qc",
+            (
+                run_id,
+                enfoque_id,
+                version,
+                hook,
+                json.dumps(bloques, ensure_ascii=False),
+                teleprompter,
+                json.dumps(qc, ensure_ascii=False),
+                aprobado_qc,
+            ),
+        )
+
+
 def ultimos_runs(limite: int = 5) -> list[tuple]:
     with conexion() as con:
         return con.execute(

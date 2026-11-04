@@ -7,6 +7,7 @@ from dbos import DBOS
 
 from fabrica.busqueda.brave import BuscadorBrave
 from fabrica.canales.telegram import Telegram
+from fabrica.estaciones.guion import producir_guion
 from fabrica.estaciones.investigacion import investigar
 from fabrica.estado import repositorio as repo
 from fabrica.llm.clientes import crear_cliente
@@ -45,6 +46,46 @@ def investigar_nicho(run_id: str) -> list[dict]:
     return datos
 
 
+@DBOS.step(retries_allowed=True, max_attempts=2, interval_seconds=30)
+def escribir_guion(run_id: str, angulo: dict) -> dict:
+    """Elige el enfoque, escribe el guion con la voz de Paulo y lo pasa por calidad. Guarda todo."""
+    ajustes = cargar()
+    _, llm = crear_cliente(ajustes)
+    r = producir_guion(
+        llm, modelo_para("razonamiento", ajustes), modelo_para("texto", ajustes), angulo
+    )
+    id_enfoque = repo.guardar_enfoques(
+        run_id,
+        angulo["titulo"],
+        [e.model_dump() for e in r.enfoques.enfoques],
+        r.enfoques.elegido,
+    )
+    for v in r.versiones:
+        repo.guardar_guion(
+            run_id,
+            id_enfoque,
+            v.numero,
+            v.guion.hook,
+            [b.model_dump() for b in v.guion.bloques],
+            v.guion.teleprompter(),
+            {
+                "problemas": v.problemas,
+                "notas": v.veredicto.notas(),
+                "mejoras": v.veredicto.mejoras,
+            },
+            v.aprobado,
+        )
+    final = r.final
+    return {
+        "hook": final.guion.hook,
+        "aprobado": final.aprobado,
+        "version": final.numero,
+        "notas": final.veredicto.notas(),
+        "problemas": final.problemas,
+        "enfoque": r.enfoque_elegido.titulo,
+    }
+
+
 @DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=5)
 def pedir_aprobacion(run_id: str, resumen: str) -> bool:
     """Envía el paquete a Telegram. Devuelve False si Telegram no está configurado."""
@@ -68,14 +109,19 @@ def corre_la_fabrica(run_id: str, fecha: str) -> str:
     registrar_run(run_id, fecha)
     marcar_estado(run_id, "investigando")
     angulos = investigar_nicho(run_id)
-    # Aquí irán las demás estaciones: enfoques, guion, calidad y producción.
-    marcar_estado(run_id, "esperando_aprobacion")
+    marcar_estado(run_id, "produciendo")
     elegido = angulos[0]
+    guion = escribir_guion(run_id, elegido)
+    # Aquí irá la producción: carrusel, guías, reel y miniatura.
+    marcar_estado(run_id, "esperando_aprobacion")
+    media = sum(guion["notas"].values()) / len(guion["notas"])
+    sello = "pasó el control de calidad" if guion["aprobado"] else "NO pasó el control de calidad"
     pedir_aprobacion(
         run_id,
-        f"Ángulo elegido para {run_id}:\n{elegido['titulo']}\n\n"
-        f"Por qué ahora: {elegido['por_que_ahora']}\n\n"
-        f"Otros {len(angulos) - 1} ángulos guardados.",
+        f"Ángulo: {elegido['titulo']}\nEnfoque: {guion['enfoque']}\n\n"
+        f"Gancho: {guion['hook']}\n\n"
+        f"Guion v{guion['version']} {sello} (nota media {media:.1f}/10)."
+        + (f"\nPendiente: {'; '.join(guion['problemas'])}" if guion["problemas"] else ""),
     )
 
     plazo = cargar().dias_caducidad_aprobacion * 86400

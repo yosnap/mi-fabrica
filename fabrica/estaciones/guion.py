@@ -1,0 +1,169 @@
+"""Estación de guion: elige el enfoque del día, escribe el guion con la voz de Paulo y lo somete a calidad.
+
+Escribe el modelo de texto; el de razonamiento propone enfoques y hace de juez. Si el guion no
+pasa las reglas ni el juez, se reescribe sobre la versión anterior con el motivo del rechazo (hasta tres intentos).
+"""
+
+import json
+import logging
+from dataclasses import dataclass
+
+from pydantic import BaseModel, Field
+
+from fabrica.calidad import reglas_guion as reglas
+from fabrica.estilo import bloque_estilo
+from fabrica.llm.clientes import ClienteLLM
+from fabrica.perfil import PERFIL
+
+log = logging.getLogger("fabrica.guion")
+
+MAX_INTENTOS = 3
+NOTA_MEDIA_MINIMA = 7.5
+NOTA_MINIMA_POR_CRITERIO = 6
+
+
+class Enfoque(BaseModel):
+    titulo: str
+    resumen: str
+    por_que_funciona: str
+
+
+class PropuestaEnfoques(BaseModel):
+    enfoques: list[Enfoque] = Field(description="Tres enfoques distintos para el mismo ángulo")
+    elegido: int = Field(description="Posición (desde 0) del enfoque que se usa hoy")
+
+
+class Bloque(BaseModel):
+    titulo: str
+    texto: str
+
+
+class Guion(BaseModel):
+    hook: str
+    bloques: list[Bloque]
+    cierre: str
+
+    def teleprompter(self) -> str:
+        return "\n\n".join([self.hook, *(b.texto for b in self.bloques), self.cierre])
+
+
+class Veredicto(BaseModel):
+    gancho: int = Field(ge=1, le=10)
+    claridad: int = Field(ge=1, le=10)
+    voz: int = Field(ge=1, le=10, description="Suena a Paulo explicando, no a texto leído")
+    sin_humo: int = Field(ge=1, le=10, description="Honesto, sin promesas ni datos inventados")
+    accionable: int = Field(ge=1, le=10, description="El espectador sabe qué hacer después")
+    mejoras: list[str] = Field(description="Cambios concretos si algo flojea")
+
+    def notas(self) -> dict[str, int]:
+        return {k: v for k, v in self.model_dump().items() if k != "mejoras"}
+
+    def pasa(self) -> bool:
+        n = list(self.notas().values())
+        return sum(n) / len(n) >= NOTA_MEDIA_MINIMA and min(n) >= NOTA_MINIMA_POR_CRITERIO
+
+
+@dataclass
+class Version:
+    numero: int
+    guion: Guion
+    problemas: list[str]
+    veredicto: Veredicto
+    aprobado: bool
+
+
+@dataclass
+class ResultadoGuion:
+    enfoques: PropuestaEnfoques
+    versiones: list[Version]
+
+    @property
+    def enfoque_elegido(self) -> Enfoque:
+        return self.enfoques.enfoques[self.enfoques.elegido]
+
+    @property
+    def final(self) -> Version:
+        return self.versiones[-1]
+
+
+def _ficha(angulo: dict) -> str:
+    return (
+        f"Título: {angulo['titulo']}\nPor qué ahora: {angulo['por_que_ahora']}\n"
+        f"Público: {angulo['publico']}\nEvidencia: {json.dumps(angulo['evidencia'], ensure_ascii=False)}\n"
+        f"Fuentes: {', '.join(angulo['fuentes'])}"
+    )
+
+
+def proponer_enfoques(llm: ClienteLLM, modelo: str, angulo: dict) -> PropuestaEnfoques:
+    prompt = (
+        f"{PERFIL}\nÁngulo elegido para hoy:\n{_ficha(angulo)}\n\n"
+        "Propón 3 enfoques distintos para tratarlo en un vídeo de unos 6 a 8 minutos (por ejemplo "
+        "tutorial paso a paso, mito frente a realidad, caso real con demostración). Indica por qué "
+        "funciona cada uno para este público y cuál usar hoy. Los otros quedan guardados para "
+        "otros días."
+    )
+    p = llm.estructurado(prompt, PropuestaEnfoques, modelo)
+    if not 0 <= p.elegido < len(p.enfoques):
+        p.elegido = 0
+    return p
+
+
+def escribir(
+    llm: ClienteLLM,
+    modelo: str,
+    angulo: dict,
+    enfoque: Enfoque,
+    anterior: Guion | None = None,
+    rechazo: list[str] | None = None,
+) -> Guion:
+    correccion = ""
+    if anterior and rechazo:
+        correccion = (
+            f"\n\nVersión anterior:\n{anterior.teleprompter()}\n\nSe rechazó. Corrígela "
+            "manteniendo lo que ya funciona y aplicando estos cambios:\n"
+            + "\n".join(f"- {r}" for r in rechazo)
+        )
+    prompt = (
+        f"{PERFIL}\n{bloque_estilo()}\nÁngulo:\n{_ficha(angulo)}\n\n"
+        f"Enfoque: {enfoque.titulo}. {enfoque.resumen}\n\n"
+        "Escribe el guion de un vídeo largo para que Paulo lo grabe. El gancho va primero y es la "
+        "promesa o el dato más fuerte, sin saludo; el saludo a la comunidad va justo después, "
+        f"dentro del primer bloque. Gancho de máximo {reglas.HOOK_MAX_PALABRAS} palabras, entre {reglas.BLOQUES_MIN} y {reglas.BLOQUES_MAX} "
+        f"bloques y un cierre que invite a la comunidad (codeia.dev). En total entre "
+        f"{reglas.PALABRAS_MIN} y {reglas.PALABRAS_MAX} palabras. Usa solo los datos de la "
+        "evidencia y nombra la fuente al decirlos; si algo no consta, no lo afirmes. Todo en "
+        "texto hablado, listo para leer en voz alta." + correccion
+    )
+    return llm.estructurado(prompt, Guion, modelo, max_tokens=6000)
+
+
+def juzgar(llm: ClienteLLM, modelo: str, angulo: dict, guion: Guion) -> Veredicto:
+    prompt = (
+        f"{PERFIL}\n{bloque_estilo()}\nÁngulo y evidencia disponibles:\n{_ficha(angulo)}\n\n"
+        f"Guion a evaluar:\n{guion.teleprompter()}\n\n"
+        "Puntúa de 1 a 10 con criterio exigente: gancho, claridad, voz (¿suena a Paulo?), sin_humo "
+        "(¿afirma algo que no está en la evidencia?) y accionable. Si algo flojea, da mejoras "
+        "concretas y breves."
+    )
+    return llm.estructurado(prompt, Veredicto, modelo)
+
+
+def producir_guion(
+    llm: ClienteLLM, modelo_razonamiento: str, modelo_texto: str, angulo: dict
+) -> ResultadoGuion:
+    enfoques = proponer_enfoques(llm, modelo_razonamiento, angulo)
+    enfoque = enfoques.enfoques[enfoques.elegido]
+    versiones: list[Version] = []
+    rechazo: list[str] | None = None
+    guion: Guion | None = None
+    for n in range(1, MAX_INTENTOS + 1):
+        guion = escribir(llm, modelo_texto, angulo, enfoque, guion, rechazo)
+        problemas = reglas.revisar(guion.hook, [b.texto for b in guion.bloques], guion.cierre)
+        veredicto = juzgar(llm, modelo_razonamiento, angulo, guion)
+        aprobado = not problemas and veredicto.pasa()
+        versiones.append(Version(n, guion, problemas, veredicto, aprobado))
+        if aprobado:
+            break
+        log.warning("Guion v%d rechazado: %s | %s", n, problemas, veredicto.mejoras)
+        rechazo = [*problemas, *veredicto.mejoras]
+    return ResultadoGuion(enfoques, versiones)
