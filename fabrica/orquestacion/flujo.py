@@ -7,11 +7,13 @@ from dbos import DBOS
 
 from fabrica.busqueda.brave import BuscadorBrave
 from fabrica.canales.telegram import Telegram
+from fabrica.estaciones.carrusel import redactar_carrusel
 from fabrica.estaciones.guion import producir_guion
 from fabrica.estaciones.investigacion import investigar
 from fabrica.estado import repositorio as repo
 from fabrica.llm.clientes import crear_cliente
 from fabrica.orquestacion.eventos import TEMA_APROBACION
+from fabrica.produccion.carrusel_png import renderizar, sha256
 from fabrica.settings import cargar, modelo_para
 
 log = logging.getLogger("fabrica.flujo")
@@ -86,6 +88,32 @@ def escribir_guion(run_id: str, angulo: dict) -> dict:
     }
 
 
+@DBOS.step(retries_allowed=True, max_attempts=2, interval_seconds=30)
+def producir_carrusel(run_id: str) -> dict:
+    """Condensa el guion en un carrusel, lo renderiza a PNG y registra los ficheros."""
+    ajustes = cargar()
+    _, llm = crear_cliente(ajustes)
+    carrusel = redactar_carrusel(
+        llm, modelo_para("texto", ajustes), repo.teleprompter_final(run_id)
+    )
+    carpeta = ajustes.artefactos_dir / run_id / "carrusel"
+    rutas = renderizar(carrusel, carpeta)
+    for i, ruta in enumerate(rutas):
+        repo.registrar_artefacto(
+            run_id,
+            "carrusel",
+            str(ruta.relative_to(ajustes.artefactos_dir)),
+            sha256(ruta),
+            ruta.stat().st_size,
+            {"pagina": i + 1, "pie_de_post": carrusel.pie_de_post},
+        )
+    return {
+        "diapositivas": len(rutas),
+        "carpeta": str(carpeta),
+        "pie_de_post": carrusel.pie_de_post,
+    }
+
+
 @DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=5)
 def pedir_aprobacion(run_id: str, resumen: str) -> bool:
     """Envía el paquete a Telegram. Devuelve False si Telegram no está configurado."""
@@ -112,7 +140,8 @@ def corre_la_fabrica(run_id: str, fecha: str) -> str:
     marcar_estado(run_id, "produciendo")
     elegido = angulos[0]
     guion = escribir_guion(run_id, elegido)
-    # Aquí irá la producción: carrusel, guías, reel y miniatura.
+    carrusel = producir_carrusel(run_id)
+    # Aquí irá el resto de la producción: guías, reel y miniatura.
     marcar_estado(run_id, "esperando_aprobacion")
     media = sum(guion["notas"].values()) / len(guion["notas"])
     sello = "pasó el control de calidad" if guion["aprobado"] else "NO pasó el control de calidad"
@@ -120,7 +149,8 @@ def corre_la_fabrica(run_id: str, fecha: str) -> str:
         run_id,
         f"Ángulo: {elegido['titulo']}\nEnfoque: {guion['enfoque']}\n\n"
         f"Gancho: {guion['hook']}\n\n"
-        f"Guion v{guion['version']} {sello} (nota media {media:.1f}/10)."
+        f"Guion v{guion['version']} {sello} (nota media {media:.1f}/10).\n"
+        f"Carrusel de {carrusel['diapositivas']} diapositivas listo."
         + (f"\nPendiente: {'; '.join(guion['problemas'])}" if guion["problemas"] else ""),
     )
 

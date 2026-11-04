@@ -50,6 +50,11 @@ def dbos_activo():
             "enfoque": "e",
         },
     )
+    parches.setattr(
+        flujo,
+        "producir_carrusel",
+        lambda run_id: {"diapositivas": 7, "carpeta": "x", "pie_de_post": "p"},
+    )
     parches.setattr(flujo, "pedir_aprobacion", lambda run_id, resumen: False)
     iniciar_dbos()
     yield

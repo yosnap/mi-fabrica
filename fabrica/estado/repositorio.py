@@ -140,6 +140,32 @@ def guardar_guion(
         )
 
 
+def teleprompter_final(run_id: str) -> str:
+    """Texto del guion más reciente de la corrida."""
+    with conexion() as con:
+        fila = con.execute(
+            "select teleprompter from fabrica.guiones where run_id = %s order by version desc limit 1",
+            (run_id,),
+        ).fetchone()
+    if fila is None:
+        raise RuntimeError(f"La corrida {run_id} no tiene guion")
+    return fila[0]
+
+
+def registrar_artefacto(
+    run_id: str, tipo: str, ruta: str, sha256: str, tamano: int, meta: dict | None = None
+) -> None:
+    """Registra un fichero producido. Idempotente: repetir actualiza el hash y el tamaño."""
+    with conexion() as con:
+        con.execute(
+            "insert into fabrica.artefactos (run_id, tipo, ruta, sha256, bytes, meta)"
+            " values (%s, %s, %s, %s, %s, %s::jsonb)"
+            " on conflict (run_id, tipo, ruta) do update set sha256 = excluded.sha256,"
+            " bytes = excluded.bytes, meta = excluded.meta",
+            (run_id, tipo, ruta, sha256, tamano, json.dumps(meta or {}, ensure_ascii=False)),
+        )
+
+
 def ultimos_runs(limite: int = 5) -> list[tuple]:
     with conexion() as con:
         return con.execute(
