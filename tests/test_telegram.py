@@ -171,3 +171,46 @@ def test_escuchar_sobrevive_a_una_respuesta_inesperada():
     bot = Telegram(TOKEN, CHAT, httpx.Client(transport=httpx.MockTransport(manejador)))
     bot.escuchar(lambda *a: vistas.append(a), parar)  # no debe lanzar ni quedarse colgado
     assert vistas == [("r1", "aprobado", "Paulo")]
+
+
+def _cliente_multipart(peticiones: list) -> httpx.Client:
+    def manejar(req: httpx.Request) -> httpx.Response:
+        peticiones.append((req.url.path.rsplit("/", 1)[-1], req.content))
+        return httpx.Response(200, json={"ok": True, "result": True})
+
+    return httpx.Client(transport=httpx.MockTransport(manejar))
+
+
+def test_enviar_video_con_streaming_y_texto(tmp_path):
+    pet: list = []
+    video = tmp_path / "reel.mp4"
+    video.write_bytes(b"mp4")
+    Telegram(TOKEN, CHAT, _cliente_multipart(pet)).enviar_video(video, "Reel (0:41)")
+    metodo, cuerpo = pet[0]
+    assert metodo == "sendVideo"
+    assert b'name="supports_streaming"' in cuerpo and b"true" in cuerpo
+    assert b"Reel (0:41)" in cuerpo and b"mp4" in cuerpo
+
+
+def test_enviar_video_rechaza_el_que_supera_50_mb_sin_filtrar_el_token(tmp_path, monkeypatch):
+    from fabrica.canales import telegram
+
+    video = tmp_path / "reel.mp4"
+    video.write_bytes(b"mp4")
+    monkeypatch.setattr(telegram, "VIDEO_MAX_BYTES", 1)
+    pet: list = []
+    with pytest.raises(ErrorTelegram, match="50 MB") as e:
+        Telegram(TOKEN, CHAT, _cliente_multipart(pet)).enviar_video(video)
+    assert TOKEN not in str(e.value) and pet == []
+
+
+def test_enviar_video_no_filtra_el_token_si_falla_el_transporte(tmp_path):
+    def roto(req: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(f"fallo en {req.url}")
+
+    video = tmp_path / "reel.mp4"
+    video.write_bytes(b"mp4")
+    bot = Telegram(TOKEN, CHAT, httpx.Client(transport=httpx.MockTransport(roto)))
+    with pytest.raises(ErrorTelegram) as e:
+        bot.enviar_video(video)
+    assert TOKEN not in str(e.value)

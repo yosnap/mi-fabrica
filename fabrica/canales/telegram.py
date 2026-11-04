@@ -17,6 +17,7 @@ from fabrica.orquestacion.eventos import DECISIONES
 
 API = "https://api.telegram.org"
 PREFIJO = "ap"
+VIDEO_MAX_BYTES = 50 * 1024 * 1024  # límite de Telegram para vídeos enviados por un bot
 ALBUM_MAX = 10  # imágenes por álbum que admite Telegram
 log = logging.getLogger("fabrica.telegram")
 
@@ -106,6 +107,23 @@ class Telegram:
             "sendDocument",
             {"chat_id": str(self._chat_id), "caption": texto[:1000]},
             {"document": (ruta.name, ruta.read_bytes())},
+        )
+
+    def enviar_video(self, ruta: Path, texto: str = "") -> None:
+        """Envía un vídeo reproducible en el propio chat. Falla si supera el límite de Telegram."""
+        tamano = ruta.stat().st_size
+        if tamano > VIDEO_MAX_BYTES:
+            raise ErrorTelegram(
+                f"sendVideo: el vídeo pesa {tamano / 1_048_576:.1f} MB y el límite es 50 MB"
+            )
+        self._multipart(
+            "sendVideo",
+            {
+                "chat_id": str(self._chat_id),
+                "caption": texto[:1000],
+                "supports_streaming": "true",
+            },
+            {"video": (ruta.name, ruta.read_bytes(), "video/mp4")},
         )
 
     def enviar_aprobacion(self, run_id: str, texto: str, con_video: bool = False) -> int:
