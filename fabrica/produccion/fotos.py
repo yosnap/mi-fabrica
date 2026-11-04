@@ -1,4 +1,4 @@
-"""Fotos de Paulo para las miniaturas: catálogo con permisos, recorte de fondo y encuadre de busto.
+"""Fotos de Paulo para las miniaturas: catálogo con permisos y recorte de fondo (sin retoques).
 
 Solo se usan las fotos con `usar: true` en `catalogo.json`; las demás nunca se tocan.
 """
@@ -11,10 +11,7 @@ from PIL import Image
 
 from fabrica.settings import cargar
 
-BUSTO = 0.70  # fracción superior de la figura que se conserva: cabeza y pecho
-PROPORCION_MAX = (
-    1.1  # ancho máximo respecto al alto: evita fotos anchas donde la cara queda pequeña
-)
+CABEZA_DESDE, CABEZA_HASTA = 0.10, 0.25  # franja vertical de la figura donde se mide la cabeza
 
 
 def _catalogo(carpeta: Path) -> list[dict]:
@@ -43,8 +40,8 @@ def _tiene_transparencia(im: Image.Image) -> bool:
     return im.mode == "RGBA" and im.getchannel("A").getextrema()[0] < 250
 
 
-def recorte_busto(foto: Path, destino: Path) -> Path:
-    """PNG con fondo transparente y encuadre de busto. Se cachea en `destino`."""
+def recorte(foto: Path, destino: Path) -> Path:
+    """PNG con fondo transparente, ajustado a la figura completa. Se cachea en `destino`."""
     if destino.exists():
         return destino
     im = Image.open(foto)
@@ -55,22 +52,26 @@ def recorte_busto(foto: Path, destino: Path) -> Path:
     caja = im.getchannel("A").point(lambda v: 255 if v > 24 else 0).getbbox()
     if caja is None:
         raise RuntimeError(f"No se detectó ninguna figura en {foto.name}")
-    izq, arriba, der, abajo = caja
-    alto = int((abajo - arriba) * BUSTO)
-    ancho_max = int(alto * PROPORCION_MAX)
-    if der - izq > ancho_max:  # se recorta por los lados, centrado en la figura
-        centro = (izq + der) // 2
-        izq = centro - ancho_max // 2
-        der = izq + ancho_max
-    im = im.crop((izq, arriba, der, arriba + alto))
     destino.parent.mkdir(parents=True, exist_ok=True)
-    im.save(destino)
+    im.crop(caja).save(destino)
     return destino
 
 
+def ancho_cabeza(im: Image.Image) -> int:
+    """Ancho de la cabeza: el máximo de la figura en la franja alta, donde aún no hay hombros ni manos."""
+    alfa = im.getchannel("A").point(lambda v: 255 if v > 24 else 0)
+    alto = im.height
+    mejor = 1
+    for y in range(int(alto * CABEZA_DESDE), int(alto * CABEZA_HASTA), 4):
+        fila = alfa.crop((0, y, im.width, y + 1)).getbbox()
+        if fila:
+            mejor = max(mejor, fila[2] - fila[0])
+    return mejor
+
+
 def foto_para(expresion: str, semilla: str, carpeta: Path | None = None) -> Path:
-    """Recorte de busto listo para componer con la expresión pedida."""
+    """Recorte de la figura completa, listo para componer con la expresión pedida."""
     carpeta = carpeta or cargar().fotos_dir
     f = elegir(expresion, semilla, carpeta)
     origen = carpeta / f["archivo"]
-    return recorte_busto(origen, carpeta / "recortes" / f"{origen.stem}.png")
+    return recorte(origen, carpeta / "recortes" / f"{origen.stem}.png")

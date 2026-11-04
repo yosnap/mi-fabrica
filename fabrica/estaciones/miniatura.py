@@ -11,6 +11,7 @@ log = logging.getLogger("fabrica.miniatura")
 
 PALABRAS_MAX = 4
 CARACTERES_MAX = 28
+PALABRA_MAX = 11  # una palabra más larga no cabe con letra legible
 
 
 class Variante(BaseModel):
@@ -30,6 +31,10 @@ def revisar(m: Miniaturas, expresiones: list[str]) -> list[str]:
         if len(v.texto.split()) > PALABRAS_MAX or len(v.texto) > CARACTERES_MAX:
             problemas.append(
                 f"Variante {nombre}: el texto debe tener máximo {PALABRAS_MAX} palabras y {CARACTERES_MAX} caracteres."
+            )
+        if any(len(w) > PALABRA_MAX for w in v.texto.split()):
+            problemas.append(
+                f"Variante {nombre}: ninguna palabra puede pasar de {PALABRA_MAX} letras."
             )
         if v.resaltar.lower() not in v.texto.lower().split():
             problemas.append(f"Variante {nombre}: la palabra a resaltar debe estar en el texto.")

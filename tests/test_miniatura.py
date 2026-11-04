@@ -70,13 +70,33 @@ def test_catalogo_nunca_ofrece_fotos_no_permitidas(tmp_path):
     assert fotos.elegir("inexistente", "x", c)["usar"] is True  # sin coincidencia, otra permitida
 
 
-def test_recorte_busto_conserva_la_parte_alta_y_limita_la_proporcion(tmp_path):
-    img = Image.new("RGBA", (1000, 500), (0, 0, 0, 0))
-    img.paste(Image.new("RGBA", (1000, 500), (9, 9, 9, 255)))  # figura ancha opaca
+def test_recorte_conserva_la_figura_completa_sin_cortar_los_lados(tmp_path):
+    img = Image.new("RGBA", (1000, 800), (0, 0, 0, 0))
+    img.paste(Image.new("RGBA", (400, 500), (9, 9, 9, 255)), (300, 100))  # cuerpo
+    img.paste(Image.new("RGBA", (1000, 60), (9, 9, 9, 255)), (0, 400))  # brazos extendidos
+    img.save(tmp_path / "figura.png")
+    salida = fotos.recorte(tmp_path / "figura.png", tmp_path / "recortes" / "figura.png")
+    assert Image.open(salida).size == (1000, 500)  # ajustada a la figura, brazos incluidos
+
+
+def test_ancho_cabeza_ignora_los_brazos_extendidos():
+    im = Image.new("RGBA", (1000, 1000), (0, 0, 0, 0))
+    im.paste(Image.new("RGBA", (200, 300), (9, 9, 9, 255)), (400, 0))  # cabeza y torso
+    im.paste(Image.new("RGBA", (1000, 50), (9, 9, 9, 255)), (0, 500))  # brazos más abajo
+    assert fotos.ancho_cabeza(im) == 200
+
+
+def test_la_foto_no_pisa_el_texto_y_se_ve_el_brazo(tmp_path):
+    """La foto ancha (brazos abiertos) se escala para caber a la derecha del texto, sin cortarla."""
+    from fabrica.produccion.miniatura_png import ANCHO, _geometria_foto
+
+    img = Image.new("RGBA", (900, 1100), (0, 0, 0, 0))
+    img.paste(Image.new("RGBA", (220, 300), (9, 9, 9, 255)), (340, 0))
+    img.paste(Image.new("RGBA", (900, 700), (9, 9, 9, 255)), (0, 300))
     img.save(tmp_path / "ancha.png")
-    salida = fotos.recorte_busto(tmp_path / "ancha.png", tmp_path / "recortes" / "ancha.png")
-    ancho, alto = Image.open(salida).size
-    assert alto == 350 and ancho == int(350 * fotos.PROPORCION_MAX)
+    g = _geometria_foto(tmp_path / "ancha.png", texto_derecha=640)
+    assert g["left"] >= 640 + 30  # empieza a la derecha del texto
+    assert g["left"] + g["w"] == ANCHO  # y llega al borde sin recortarse
 
 
 def test_renderiza_los_dos_estilos_y_la_version_de_320(tmp_path):

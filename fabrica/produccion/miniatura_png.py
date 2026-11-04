@@ -1,7 +1,8 @@
 """Renderiza miniaturas de YouTube (1280x720) con dos estilos y comprueba que se leen a 320 px de ancho.
 
-La comprobación es objetiva: el texto se ajusta al hueco y, a 320 px de ancho, la letra debe medir al
-menos TEXTO_MIN_A_320 px; si no cabe con ese tamaño, falla en vez de entregar una miniatura ilegible.
+Composición: primero se ajusta el texto a su hueco; después la foto se escala para que la cabeza tenga
+siempre un tamaño parecido y para que la figura entera (brazos incluidos) quepa a la derecha del texto.
+Texto y foto no se solapan. Si la letra no llega a TEXTO_MIN_A_320 px a 320 px de ancho, falla.
 """
 
 import base64
@@ -14,23 +15,20 @@ from playwright.sync_api import Page, sync_playwright
 
 from fabrica import marca
 from fabrica.estaciones.miniatura import Variante
+from fabrica.produccion.fotos import ancho_cabeza
 
 ANCHO, ALTO = 1280, 720
 FACTOR_320 = 320 / ANCHO
 TEXTO_MIN_A_320 = 24  # px de letra a 320 px de ancho: se lee en el móvil
 TAMANOS = (170, 150, 132, 116, round(TEXTO_MIN_A_320 / FACTOR_320))  # el último es el mínimo
-HUECO = (600, 520)  # ancho y alto máximos del bloque de texto
-FOTO_MAX = (600, 700)  # la foto ocupa la derecha; texto y foto no pueden solaparse
+ANCHOS_TEXTO = (600, 680)  # anchos del bloque de texto que se prueban, de menor a mayor
+ALTO_TEXTO = 520
+CABEZA_OBJETIVO = 265  # ancho de la cabeza en la miniatura; evita caras enormes
+FOTO_ANCHO = (420, 700)  # ancho mínimo y máximo que puede ocupar la foto
+MARGEN_TEXTO_FOTO = 34
+MARGEN_SUPERIOR = 40
 
 ESTILOS = ("oscuro", "color")
-
-
-def _foto_base64(ruta: Path) -> str:
-    im = Image.open(ruta).convert("RGBA")
-    im.thumbnail((900, 760))
-    buffer = io.BytesIO()
-    im.save(buffer, "PNG")
-    return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
 
 
 def _logo() -> str:
@@ -46,50 +44,77 @@ def _texto_html(v: Variante) -> str:
     return " ".join(palabras)
 
 
-def html_miniatura(v: Variante, foto: Path, estilo: str, px: int) -> str:
+def _geometria_foto(foto: Path, texto_derecha: float) -> dict:
+    """Tamaño y posición de la foto: cabeza de tamaño fijo y figura completa a la derecha del texto."""
+    im = Image.open(foto).convert("RGBA")
+    ancho_libre = ANCHO - texto_derecha - MARGEN_TEXTO_FOTO
+    maximo = min(ancho_libre, FOTO_ANCHO[1])
+    escala = min(CABEZA_OBJETIVO / ancho_cabeza(im), maximo / im.width)
+    w, h = round(im.width * escala), round(im.height * escala)
+    return {
+        "w": w,
+        "h": h,
+        "left": ANCHO - w,
+        "top": max(
+            MARGEN_SUPERIOR, ALTO - h
+        ),  # figura baja: apoyada abajo; alta: cabeza arriba y corte abajo
+        "libre": ancho_libre,
+        "im": im.resize((w, h), Image.LANCZOS),
+    }
+
+
+def _foto_html(g: dict | None) -> str:
+    if g is None:
+        return ""
+    buffer = io.BytesIO()
+    g["im"].save(buffer, "PNG")
+    datos = base64.b64encode(buffer.getvalue()).decode()
+    return (
+        f'<img class="foto" alt="" style="left:{g["left"]}px;top:{g["top"]}px;'
+        f'width:{g["w"]}px;height:{g["h"]}px" src="data:image/png;base64,{datos}">'
+    )
+
+
+def html_miniatura(
+    v: Variante, estilo: str, px: int, foto: dict | None = None, ancho_texto: int = ANCHOS_TEXTO[0]
+) -> str:
     if estilo == "oscuro":
         fondo = (
             f"radial-gradient(circle at 85% 30%,{marca.VIOLETA}88,transparent 55%),"
             f"radial-gradient(circle at 10% 100%,{marca.MAGENTA}44,transparent 50%),{marca.FONDO}"
         )
-        acento, sombra = marca.MAGENTA, "none"
+        acento, sombra, caja_logo = marca.MAGENTA, "none", ""
     else:
         fondo = f"linear-gradient(120deg,{marca.VIOLETA},{marca.MAGENTA})"
         acento, sombra = "#fff04a", "0 6px 0 #0006"
-    # Sobre el degradado el logo no se ve: va en una pastilla oscura.
-    caja_logo = (
-        "background:#0a0614;padding:10px 18px;border-radius:14px;height:74px"
-        if estilo == "color"
-        else ""
-    )
+        # Sobre el degradado el logo no se ve: va en una pastilla oscura.
+        caja_logo = "background:#0a0614;padding:10px 18px;border-radius:14px;height:74px"
     return f"""<!doctype html><html lang="es"><meta charset="utf-8"><style>
 *{{box-sizing:border-box;margin:0}}
 body{{width:{ANCHO}px;height:{ALTO}px;background:{fondo};font-family:{marca.FUENTE};
 position:relative;overflow:hidden}}
 img.logo{{position:absolute;left:56px;top:44px;height:54px;{caja_logo}}}
-.foto{{position:absolute;right:0;bottom:0;max-width:{FOTO_MAX[0]}px;max-height:{FOTO_MAX[1]}px;
-filter:drop-shadow(0 0 28px #0008)}}
-.texto{{position:absolute;left:56px;top:130px;width:{HUECO[0]}px;max-height:{HUECO[1]}px;
+.foto{{position:absolute;filter:drop-shadow(0 0 28px #0008)}}
+.texto{{position:absolute;left:56px;top:130px;width:{ancho_texto}px;max-height:{ALTO_TEXTO}px;
 font-size:{px}px;line-height:1.02;font-weight:900;color:#fff;letter-spacing:-2px;
-text-shadow:{sombra};overflow:visible}}
+text-shadow:{sombra}}}
 .acento{{color:{acento}}}
 </style><body>
 <img class="logo" src="{_logo()}" alt="">
 <div class="texto" id="texto">{_texto_html(v)}</div>
-<img class="foto" src="{_foto_base64(foto)}" alt="">
+{_foto_html(foto)}
 </body></html>"""
 
 
-def _cabe(page: Page) -> bool:
-    """El texto cabe en su hueco y no pisa a la foto."""
-    return page.evaluate(
+def _medir_texto(page: Page, ancho_texto: int) -> tuple[bool, float]:
+    """(cabe en su hueco, borde derecho real del texto)."""
+    cabe, derecha = page.evaluate(
         "([w, h]) => { const t = document.getElementById('texto');"
-        " const f = document.querySelector('.foto').getBoundingClientRect();"
         " const r = document.createRange(); r.selectNodeContents(t);"
-        " const caja = r.getBoundingClientRect();"
-        " return t.scrollWidth <= w + 1 && t.scrollHeight <= h + 1 && caja.right <= f.left; }",
-        list(HUECO),
+        " return [t.scrollWidth <= w + 1 && t.scrollHeight <= h + 1, r.getBoundingClientRect().right]; }",
+        [ancho_texto, ALTO_TEXTO],
     )
+    return cabe, derecha
 
 
 def renderizar(v: Variante, foto: Path, estilo: str, destino: Path) -> Path:
@@ -100,15 +125,21 @@ def renderizar(v: Variante, foto: Path, estilo: str, destino: Path) -> Path:
     with sync_playwright() as p:
         navegador = p.chromium.launch()
         page = navegador.new_page(viewport={"width": ANCHO, "height": ALTO})
-        for px in TAMANOS:
-            page.set_content(html_miniatura(v, foto, estilo, px))
-            if _cabe(page):
-                break
-        else:
-            raise RuntimeError(f"El texto {v.texto!r} no cabe con letra legible a 320 px")
-        page.screenshot(path=destino)
+        for ancho_texto in ANCHOS_TEXTO:
+            for px in TAMANOS:
+                page.set_content(html_miniatura(v, estilo, px, None, ancho_texto))
+                cabe, derecha = _medir_texto(page, ancho_texto)
+                if not cabe or ANCHO - derecha - MARGEN_TEXTO_FOTO < FOTO_ANCHO[0]:
+                    continue  # no cabe, o no deja sitio a la foto: se prueba con letra menor
+                geometria = _geometria_foto(foto, derecha)
+                page.set_content(html_miniatura(v, estilo, px, geometria, ancho_texto))
+                page.screenshot(path=destino)
+                navegador.close()
+                return destino
         navegador.close()
-    return destino
+    raise RuntimeError(
+        f"El texto {v.texto!r} no cabe con letra legible a 320 px dejando sitio a la foto"
+    )
 
 
 def version_320(ruta: Path) -> Path:
