@@ -4,6 +4,7 @@ import logging
 import signal
 import threading
 from datetime import date, datetime
+from importlib.metadata import version
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -44,7 +45,7 @@ def principal() -> None:
 def estado() -> None:
     """Muestra qué configuración falta y las últimas corridas."""
     a = cargar()
-    typer.echo("mi-fabrica 0.1.0")
+    typer.echo(f"mi-fabrica {version('mi-fabrica')}")
     for nombre, ok in (
         ("DATABASE_URL", bool(a.database_url)),
         (f"clave del proveedor activo ({a.llm_proveedor})", bool(proveedor_activo(a)[1])),
