@@ -1,5 +1,6 @@
 import base64
 import json
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -80,3 +81,36 @@ def test_un_fallo_de_red_no_filtra_la_clave():
 def test_sin_credenciales_falla_sin_llamar():
     with pytest.raises(ErrorVoz):
         sintetizar("Hola", Settings(_env_file=None))
+
+
+def test_los_fragmentos_se_unen_con_pausa_y_los_tiempos_se_desplazan(tmp_path):
+    import subprocess
+
+    from fabrica.voz.elevenlabs import sintetizar_fragmentos
+
+    mp3 = tmp_path / "t.mp3"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=d=1", str(mp3)], check=True
+    )
+    contenido = base64.b64encode(mp3.read_bytes()).decode()
+    pedidos = []
+
+    def responder(request: httpx.Request) -> httpx.Response:
+        cuerpo = json.loads(request.content)
+        pedidos.append(cuerpo)
+        letras = list(cuerpo["text"])
+        alineacion = {
+            "characters": letras,
+            "character_start_times_seconds": [0.0] * len(letras),
+            "character_end_times_seconds": [0.5] * len(letras),
+        }
+        return httpx.Response(200, json={"audio_base64": contenido, "alignment": alineacion})
+
+    ajustes = SimpleNamespace(elevenlabs_api_key="clave", elevenlabs_voice_id="v")
+    voz = sintetizar_fragmentos(["uno", "dos"], ajustes, httpx.MockTransport(responder), pausa=0.5)
+    assert [p["text"] for p in pedidos] == ["uno", "dos"]
+    assert pedidos[1]["previous_text"] == "uno" and pedidos[0]["next_text"] == "dos"
+    assert pedidos[0]["voice_settings"]["speed"] < 1
+    assert voz.palabras[0].inicio == pytest.approx(0.0)
+    assert voz.palabras[1].inicio > 1.4  # 1 s del primer trozo + 0,5 s de pausa
+    assert voz.caracteres == 6

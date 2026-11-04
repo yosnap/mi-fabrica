@@ -5,7 +5,7 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 
-from fabrica.estaciones.reel import redactar_reel, texto_hablado
+from fabrica.estaciones.reel import redactar_reel
 from fabrica.estado import repositorio as repo
 from fabrica.llm.clientes import crear_cliente
 from fabrica.llm.consumo import atribuir
@@ -13,7 +13,7 @@ from fabrica.produccion.carrusel_png import sha256
 from fabrica.produccion.reel_ass import generar_ass
 from fabrica.produccion.reel_mp4 import COLA_S, duracion_de, montar, tramos_diapositivas
 from fabrica.settings import cargar, modelo_para
-from fabrica.voz.elevenlabs import Palabra, Voz, sintetizar
+from fabrica.voz.elevenlabs import Palabra, Voz, sintetizar_fragmentos
 
 log = logging.getLogger("fabrica.reel")
 
@@ -73,7 +73,7 @@ def producir_reel(run_id: str, nueva_voz: bool = False) -> ResultadoReel:
                 llm, modelo_para("texto", ajustes), repo.teleprompter_final(run_id), descripciones
             )
             fragmentos = texto.fragmentos
-            voz = sintetizar(texto_hablado(texto), ajustes)
+            voz = sintetizar_fragmentos(fragmentos, ajustes)
         gastados = voz.caracteres
     locucion = " ".join(f.strip() for f in fragmentos)
 
