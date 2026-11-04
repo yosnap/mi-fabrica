@@ -11,10 +11,14 @@ from fabrica.canales.telegram import Telegram
 from fabrica.estaciones.carrusel import redactar_carrusel
 from fabrica.estaciones.guion import producir_guion
 from fabrica.estaciones.investigacion import investigar
+from fabrica.estaciones.miniatura import redactar_miniaturas
 from fabrica.estado import repositorio as repo
 from fabrica.llm.clientes import crear_cliente
 from fabrica.orquestacion.eventos import TEMA_APROBACION
 from fabrica.produccion.carrusel_png import renderizar, sha256
+from fabrica.produccion.fotos import expresiones_disponibles, foto_para
+from fabrica.produccion.miniatura_png import ESTILOS
+from fabrica.produccion.miniatura_png import renderizar as renderizar_miniatura
 from fabrica.settings import cargar, modelo_para
 
 log = logging.getLogger("fabrica.flujo")
@@ -115,15 +119,49 @@ def producir_carrusel(run_id: str) -> dict:
     }
 
 
+@DBOS.step(retries_allowed=True, max_attempts=2, interval_seconds=30)
+def producir_miniaturas(run_id: str, titulo: str) -> dict:
+    """Propone dos miniaturas A/B, las renderiza con la foto adecuada y registra los ficheros."""
+    ajustes = cargar()
+    _, llm = crear_cliente(ajustes)
+    miniaturas = redactar_miniaturas(
+        llm,
+        modelo_para("texto", ajustes),
+        titulo,
+        repo.teleprompter_final(run_id),
+        expresiones_disponibles(ajustes.fotos_dir),
+    )
+    rutas: list[str] = []
+    textos: list[str] = []
+    for nombre, variante, estilo in (
+        ("A", miniaturas.a, ESTILOS[0]),
+        ("B", miniaturas.b, ESTILOS[1]),
+    ):
+        foto = foto_para(variante.expresion, f"{run_id}-{nombre}", ajustes.fotos_dir)
+        destino = ajustes.artefactos_dir / run_id / "miniaturas" / f"miniatura-{nombre}.png"
+        ruta = renderizar_miniatura(variante, foto, estilo, destino)
+        repo.registrar_artefacto(
+            run_id,
+            f"miniatura_{nombre}",
+            str(ruta.relative_to(ajustes.artefactos_dir)),
+            sha256(ruta),
+            ruta.stat().st_size,
+            {"texto": variante.texto, "expresion": variante.expresion, "estilo": estilo},
+        )
+        rutas.append(str(ruta))
+        textos.append(f"{nombre}: {variante.texto}")
+    return {"rutas": rutas, "resumen": "Miniaturas para probar (A/B)\n" + "\n".join(textos)}
+
+
 @DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=5)
-def enviar_vista_previa(run_id: str, rutas: list[str], pie_de_post: str) -> bool:
-    """Manda las diapositivas a Telegram y, aparte, el pie de post para copiarlo."""
+def enviar_vista_previa(run_id: str, rutas: list[str], texto: str) -> bool:
+    """Manda un álbum de imágenes a Telegram y, aparte, un texto para leer o copiar."""
     ajustes = cargar()
     if not ajustes.telegram_bot_token or ajustes.telegram_chat_id is None:
         return False
     bot = Telegram(ajustes.telegram_bot_token, ajustes.telegram_chat_id)
     bot.enviar_album([Path(r) for r in rutas])
-    bot.enviar_texto(f"Pie de post para {run_id}:\n\n{pie_de_post}"[:4000])
+    bot.enviar_texto(texto[:4000])
     return True
 
 
@@ -154,8 +192,13 @@ def corre_la_fabrica(run_id: str, fecha: str) -> str:
     elegido = angulos[0]
     guion = escribir_guion(run_id, elegido)
     carrusel = producir_carrusel(run_id)
-    enviar_vista_previa(run_id, carrusel["rutas"], carrusel["pie_de_post"])
-    # Aquí irá el resto de la producción: guías, reel y miniatura.
+    enviar_vista_previa(
+        run_id, carrusel["rutas"], f"Pie de post para {run_id}:\n\n{carrusel['pie_de_post']}"
+    )
+    marcar_estado(run_id, "produciendo")
+    miniaturas = producir_miniaturas(run_id, elegido["titulo"])
+    enviar_vista_previa(run_id, miniaturas["rutas"], miniaturas["resumen"])
+    # Aquí irá el resto de la producción: guía en PDF y reel.
     marcar_estado(run_id, "esperando_aprobacion")
     media = sum(guion["notas"].values()) / len(guion["notas"])
     sello = "pasó el control de calidad" if guion["aprobado"] else "NO pasó el control de calidad"

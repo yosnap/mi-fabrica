@@ -18,6 +18,12 @@ ANCHO, ALTO = 1080, 1350
 TAMANO_CUERPO = (48, 44, 40, 36)  # de mayor a menor; 36 px sigue leyéndose en un móvil
 
 
+def navegador_instalado() -> bool:
+    """True si Playwright encuentra su Chromium; si no, hay que instalarlo."""
+    with sync_playwright() as p:
+        return Path(p.chromium.executable_path).exists()
+
+
 def _logo() -> str:
     return "data:image/png;base64," + base64.b64encode(marca.LOGO.read_bytes()).decode()
 

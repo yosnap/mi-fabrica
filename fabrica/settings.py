@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     cron_nocturno: str = "0 1 * * *"
     dias_caducidad_aprobacion: int = 7
     artefactos_dir: Path = Path("artefactos")
+    fotos_dir: Path = FICHERO_USUARIO.parent / "fotos"
 
 
 PROVEEDORES = ("anthropic", "openrouter", "openai_compat")

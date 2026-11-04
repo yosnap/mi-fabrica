@@ -49,6 +49,12 @@ def estado() -> None:
         ("TELEGRAM_CHAT_ID", a.telegram_chat_id is not None),
     ):
         typer.echo(f"{nombre}: {'definida' if ok else 'falta'}")
+    from fabrica.produccion.carrusel_png import navegador_instalado
+
+    typer.echo(
+        "Chromium para imágenes: "
+        + ("instalado" if navegador_instalado() else "FALTA: uv run playwright install chromium")
+    )
     if a.database_url:
         from fabrica.estado.repositorio import ultimos_runs
 
