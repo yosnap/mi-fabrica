@@ -1,0 +1,202 @@
+"""Flujo completo con las estaciones reales y la base de datos real.
+
+Solo se sustituyen las fronteras externas (modelo, Brave y Telegram), que cuestan dinero o escriben
+a un chat. Así se comprueba que los pasos encajan entre sí: lo que un paso devuelve es lo que el
+siguiente espera. Se salta si no hay base de datos ni fotos de Paulo.
+"""
+
+import uuid
+from datetime import date
+
+import pytest
+from dbos import DBOS, SetWorkflowID
+
+from fabrica.busqueda import Resultado
+from fabrica.estaciones.carrusel import Carrusel, Diapositiva
+from fabrica.estaciones.guia import Guia, Paso, Seccion
+from fabrica.estaciones.guion import Bloque, Enfoque, Guion, PropuestaEnfoques, Veredicto
+from fabrica.estaciones.investigacion import AnguloPropuesto, Consultas, Propuesta
+from fabrica.estaciones.miniatura import Miniaturas, Variante
+from fabrica.estado.repositorio import conexion
+from fabrica.orquestacion.eventos import TEMA_APROBACION, mensaje_aprobacion
+from fabrica.produccion.fotos import expresiones_disponibles
+from fabrica.settings import cargar
+
+AJUSTES = cargar()
+pytestmark = pytest.mark.skipif(
+    not AJUSTES.database_url or not (AJUSTES.fotos_dir / "catalogo.json").exists(),
+    reason="sin DATABASE_URL o sin fotos de Paulo",
+)
+
+TITULO = "Ángulo de prueba del flujo"
+URL = "https://a.test/1"
+
+
+class LLMFalso:
+    """Responde según el esquema pedido, con contenido válido para las reglas de cada estación."""
+
+    def estructurado(self, prompt, esquema, modelo, max_tokens=2048):
+        nombre = esquema.__name__
+        if nombre == "Consultas":
+            return Consultas(consultas=["novedades ia", "ai agents"])
+        if nombre == "Propuesta":
+            return Propuesta(
+                angulos=[
+                    AnguloPropuesto(
+                        titulo=TITULO,
+                        por_que_ahora="motivo",
+                        publico="principiantes",
+                        evidencia=["dato"],
+                        fuentes=[URL, "https://inventada.test/x"],
+                        puntuacion=9,
+                    )
+                ]
+            )
+        if nombre == "PropuestaEnfoques":
+            return PropuestaEnfoques(
+                enfoques=[
+                    Enfoque(titulo=f"E{i}", resumen="r", por_que_funciona="w") for i in range(3)
+                ],
+                elegido=0,
+            )
+        if nombre == "Guion":
+            palabra = " ".join(["palabra"] * 250)
+            return Guion(
+                hook="Esta semana ha pasado algo importante.",
+                bloques=[Bloque(titulo=f"b{i}", texto=palabra) for i in range(4)],
+                cierre="Pasaros por codeia.dev y nada más, gracias.",
+            )
+        if nombre == "Veredicto":
+            return Veredicto(gancho=9, claridad=9, voz=9, sin_humo=9, accionable=9, mejoras=[])
+        if nombre == "Carrusel":
+            ds = [Diapositiva(titulo=f"Idea {i}", texto="Apoyo breve.") for i in range(5)]
+            ds.append(Diapositiva(titulo="Súmate en codeia.dev", texto=""))
+            return Carrusel(diapositivas=ds, pie_de_post="Pie de post de prueba")
+        if nombre == "Miniaturas":
+            exp = expresiones_disponibles(AJUSTES.fotos_dir)
+            return Miniaturas(
+                a=Variante(texto="El test mintió", resaltar="mintió", expresion=exp[0]),
+                b=Variante(texto="Revisa tu agente", resaltar="Revisa", expresion=exp[-1]),
+            )
+        if nombre == "Guia":
+            secciones = [
+                Seccion(
+                    titulo=f"Sección {i}",
+                    intro="Intro.",
+                    pasos=[
+                        Paso(titulo=f"Paso {j}", detalle="Detalle práctico. " * 5) for j in range(3)
+                    ],
+                )
+                for i in range(3)
+            ]
+            return Guia(
+                titulo="Guía de prueba",
+                subtitulo="Para comprobar el flujo",
+                introduccion="Introducción " * 40,
+                secciones=secciones,
+                checklist=[f"Casilla {i}" for i in range(8)],
+                cierre="Os esperamos en codeia.dev",
+            )
+        raise AssertionError(f"Esquema no previsto: {nombre}")
+
+
+class BuscadorFalso:
+    def __init__(self, clave: str) -> None:
+        pass
+
+    def buscar(self, consulta: str, cuantos: int = 8):
+        return [Resultado("Novedad", URL, "resumen", "1 day ago")]
+
+
+ENVIADO: list[tuple] = []
+
+
+class TelegramFalso:
+    def __init__(self, token, chat_id, *args, **kwargs) -> None:
+        pass
+
+    def enviar_album(self, fotos):
+        ENVIADO.append(("album", len(fotos)))
+
+    def enviar_texto(self, texto):
+        ENVIADO.append(("texto", texto))
+
+    def enviar_documento(self, ruta, texto=""):
+        ENVIADO.append(("documento", ruta.name))
+
+    def enviar_aprobacion(self, run_id, texto, con_video=False):
+        ENVIADO.append(("aprobacion", texto))
+        return 1
+
+
+@pytest.fixture(scope="module")
+def dbos_activo(tmp_path_factory):
+    from fabrica.orquestacion import flujo
+    from fabrica.orquestacion.arranque import iniciar_dbos
+
+    ajustes = AJUSTES.model_copy(
+        update={
+            "telegram_bot_token": "falso",
+            "telegram_chat_id": 1,
+            "brave_api_key": "falsa",
+            "artefactos_dir": tmp_path_factory.mktemp("artefactos"),
+        }
+    )
+    parches = pytest.MonkeyPatch()
+    parches.setattr(flujo, "cargar", lambda: ajustes)
+    parches.setattr(flujo, "crear_cliente", lambda a=None: ("falso", LLMFalso()))
+    parches.setattr(flujo, "BuscadorBrave", BuscadorFalso)
+    parches.setattr(flujo, "Telegram", TelegramFalso)
+    iniciar_dbos()
+    yield ajustes
+    DBOS.destroy()
+    parches.undo()
+
+
+@pytest.fixture
+def run_id():
+    rid = f"prueba-{uuid.uuid4().hex[:8]}"
+    ENVIADO.clear()
+    yield rid
+    with conexion() as con:
+        con.execute("delete from fabrica.runs where run_id = %s", (rid,))
+
+
+def test_corrida_completa_con_todas_las_estaciones(dbos_activo, run_id):
+    from fabrica.orquestacion.flujo import corre_la_fabrica
+
+    with SetWorkflowID(run_id):
+        h = DBOS.start_workflow(corre_la_fabrica, run_id, date.today().isoformat())
+    DBOS.send(run_id, mensaje_aprobacion("aprobado", "Paulo", "telegram"), TEMA_APROBACION)
+    assert h.get_result() == "aprobado"
+
+    with conexion() as con:
+        estado = con.execute(
+            "select estado from fabrica.runs where run_id = %s", (run_id,)
+        ).fetchone()
+        angulos = con.execute(
+            "select titulo, fuentes from fabrica.angulos where run_id = %s", (run_id,)
+        ).fetchall()
+        guiones = con.execute(
+            "select version, aprobado_qc from fabrica.guiones where run_id = %s", (run_id,)
+        ).fetchall()
+        enfoques = con.execute(
+            "select estado, count(*) from fabrica.enfoques where run_id = %s group by 1 order by 1",
+            (run_id,),
+        ).fetchall()
+        artefactos = dict(
+            con.execute(
+                "select tipo, count(*) from fabrica.artefactos where run_id = %s group by 1",
+                (run_id,),
+            ).fetchall()
+        )
+    assert estado[0] == "completada"
+    assert angulos == [(TITULO, [URL])]  # la fuente inventada se descartó
+    assert guiones == [(1, True)]
+    assert enfoques == [("banco", 2), ("hoy", 1)]
+    assert artefactos == {"carrusel": 6, "miniatura_A": 1, "miniatura_B": 1, "guia_pdf_1": 1}
+    # Telegram recibió: álbum del carrusel, pie de post, álbum de miniaturas, resumen, PDF y aprobación.
+    tipos = [e[0] for e in ENVIADO]
+    assert tipos.count("album") == 2 and ("album", 6) in ENVIADO and ("album", 2) in ENVIADO
+    assert ("documento", "guia.pdf") in ENVIADO
+    assert tipos[-1] == "aprobacion"  # la aprobación va la última, con todo ya enviado

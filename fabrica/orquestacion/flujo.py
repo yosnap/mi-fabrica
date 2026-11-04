@@ -116,7 +116,7 @@ def producir_carrusel(run_id: str) -> dict:
         )
     return {
         "diapositivas": len(rutas),
-        "carpeta": str(carpeta),
+        "rutas": [str(r) for r in rutas],
         "pie_de_post": carrusel.pie_de_post,
     }
 
