@@ -1,11 +1,14 @@
-"""Ensayo real contra SocialBu: crea un borrador de prueba en tres redes y lo borra enseguida.
+"""Ensayo real contra SocialBu: crea un borrador de prueba en cada red y lo borra enseguida.
 
 Escribe en las cuentas conectadas (solo borradores, programados para mañana, y los borra al terminar),
 así que se lanza a mano:  uv run python scripts/probar_socialbu.py
+Con --programar prueba además el modo programado: crea UN post no borrador en X para mañana y lo
+borra al terminar. Si el borrado fallase, el post saldría mañana: bórralo a mano en SocialBu.
 Muestra el formato real de la respuesta y si cada red acepta las imágenes o el PDF. No imprime el token.
 """
 
 import json
+import sys
 import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -44,18 +47,32 @@ def main() -> None:
             [carrusel_a_pdf(pngs, carpeta / "prueba.pdf")],
             {"document_title": "Prueba de la fábrica"},
         ),
+        (
+            "facebook",
+            ("facebook.page", "Codeia"),
+            pngs,
+            {"media_alt_text": ["Uno", "Dos"]},
+        ),
+        (
+            "linkedin_perfil",
+            ("linkedin.profile", "Paulo Guachizaca Salcedo"),
+            [carrusel_a_pdf(pngs, carpeta / "prueba-perfil.pdf")],
+            {"document_title": "Prueba de la fábrica"},
+        ),
         ("x", ("twitter.profile", "CodeIA"), pngs[:1], {"media_alt_text": ["Uno"]}),
     ]
+    programar = "--programar" in sys.argv[1:]
     creados: list[int] = []
     try:
         for red, cuenta, ficheros, opciones in casos:
             try:
                 cuenta_id = sb.resolver_cuentas([cuenta])[cuenta]
                 tokens = [sb.subir(f) for f in ficheros]
-                r = sb.crear_post([cuenta_id], TEXTO, manana, tokens, opciones, borrador=True)
+                borrador = not (programar and red == "x")
+                r = sb.crear_post([cuenta_id], TEXTO, manana, tokens, opciones, borrador=borrador)
                 creados += ids_de_respuesta(r)
                 print(
-                    f"{red}: OK ids={ids_de_respuesta(r)} respuesta={json.dumps(r, ensure_ascii=False)[:300]}"
+                    f"{red}: OK ({'borrador' if borrador else 'PROGRAMADO'}) ids={ids_de_respuesta(r)} respuesta={json.dumps(r, ensure_ascii=False)[:300]}"
                 )
             except ErrorSocialBu as e:
                 print(f"{red}: ERROR {e}")
