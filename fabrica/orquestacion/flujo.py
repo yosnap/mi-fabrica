@@ -19,6 +19,7 @@ from fabrica.estaciones.miniatura import redactar_miniaturas
 from fabrica.estaciones.textos_redes import redactar_textos
 from fabrica.estado import repositorio as repo
 from fabrica.llm.clientes import crear_cliente
+from fabrica.llm.consumo import atribuir, formatear_usd
 from fabrica.orquestacion.eventos import TEMA_APROBACION
 from fabrica.produccion.carrusel_png import renderizar, sha256
 from fabrica.produccion.fotos import expresiones_disponibles, foto_para
@@ -56,13 +57,14 @@ def investigar_nicho(run_id: str) -> list[dict]:
     """Busca novedades del nicho, propone ángulos y los guarda. Devuelve los ángulos ordenados."""
     ajustes = cargar()
     _, llm = crear_cliente(ajustes)
-    angulos = investigar(
-        llm,
-        BuscadorBrave(ajustes.brave_api_key),
-        modelo_para("razonamiento", ajustes),
-        modelo_para("simple", ajustes),
-        repo.titulos_recientes(),
-    )
+    with atribuir(run_id, "investigacion"):
+        angulos = investigar(
+            llm,
+            BuscadorBrave(ajustes.brave_api_key),
+            modelo_para("razonamiento", ajustes),
+            modelo_para("simple", ajustes),
+            repo.titulos_recientes(),
+        )
     if not angulos:
         raise RuntimeError("La investigación no produjo ningún ángulo con fuentes reales")
     datos = [a.model_dump() for a in angulos]
@@ -75,9 +77,10 @@ def escribir_guion(run_id: str, angulo: dict) -> dict:
     """Elige el enfoque, escribe el guion con la voz de Paulo y lo pasa por calidad. Guarda todo."""
     ajustes = cargar()
     _, llm = crear_cliente(ajustes)
-    r = producir_guion(
-        llm, modelo_para("razonamiento", ajustes), modelo_para("texto", ajustes), angulo
-    )
+    with atribuir(run_id, "guion"):
+        r = producir_guion(
+            llm, modelo_para("razonamiento", ajustes), modelo_para("texto", ajustes), angulo
+        )
     id_enfoque = repo.guardar_enfoques(
         run_id,
         angulo["titulo"],
@@ -116,9 +119,10 @@ def producir_carrusel(run_id: str) -> dict:
     ajustes = cargar()
     _limpiar(ajustes, run_id, "carrusel", "carrusel")
     _, llm = crear_cliente(ajustes)
-    carrusel = redactar_carrusel(
-        llm, modelo_para("texto", ajustes), repo.teleprompter_final(run_id)
-    )
+    with atribuir(run_id, "carrusel"):
+        carrusel = redactar_carrusel(
+            llm, modelo_para("texto", ajustes), repo.teleprompter_final(run_id)
+        )
     carpeta = ajustes.artefactos_dir / run_id / "carrusel"
     rutas = renderizar(carrusel, carpeta)
     for i, ruta in enumerate(rutas):
@@ -148,13 +152,14 @@ def producir_miniaturas(run_id: str, titulo: str) -> dict:
     ajustes = cargar()
     _limpiar(ajustes, run_id, "miniaturas", "miniatura_A", "miniatura_B")
     _, llm = crear_cliente(ajustes)
-    miniaturas = redactar_miniaturas(
-        llm,
-        modelo_para("texto", ajustes),
-        titulo,
-        repo.teleprompter_final(run_id),
-        expresiones_disponibles(ajustes.fotos_dir),
-    )
+    with atribuir(run_id, "miniatura"):
+        miniaturas = redactar_miniaturas(
+            llm,
+            modelo_para("texto", ajustes),
+            titulo,
+            repo.teleprompter_final(run_id),
+            expresiones_disponibles(ajustes.fotos_dir),
+        )
     rutas: list[str] = []
     textos: list[str] = []
     for nombre, variante, estilo in (
@@ -183,9 +188,10 @@ def producir_guia(run_id: str, titulo: str, fuentes: list[str]) -> dict:
     ajustes = cargar()
     _limpiar(ajustes, run_id, "guia", "guia_pdf_1")
     _, llm = crear_cliente(ajustes)
-    guia = redactar_guia(
-        llm, modelo_para("texto", ajustes), titulo, repo.teleprompter_final(run_id)
-    )
+    with atribuir(run_id, "guia"):
+        guia = redactar_guia(
+            llm, modelo_para("texto", ajustes), titulo, repo.teleprompter_final(run_id)
+        )
     ruta = renderizar_guia(guia, fuentes, ajustes.artefactos_dir / run_id / "guia" / "guia.pdf")
     repo.registrar_artefacto(
         run_id,
@@ -203,7 +209,8 @@ def producir_textos(run_id: str, titulo: str, pie: str, diapositivas: list[str])
     """Escribe el texto de cada red social y lo deja pendiente de aprobación."""
     ajustes = cargar()
     _, llm = crear_cliente(ajustes)
-    textos = redactar_textos(llm, modelo_para("texto", ajustes), titulo, pie, diapositivas)
+    with atribuir(run_id, "textos_redes"):
+        textos = redactar_textos(llm, modelo_para("texto", ajustes), titulo, pie, diapositivas)
     por_red = textos.model_dump()
     for red, texto in por_red.items():
         repo.guardar_texto_publicacion(run_id, red, "carrusel", texto)
@@ -263,6 +270,18 @@ def publicar(run_id: str, titulo: str) -> dict:
         "fallidas": {r["red"]: r["error"] for r in resultados if not r["ok"] and not r["incierta"]},
         "inciertas": [*en_vuelo, *(r["red"] for r in resultados if r.get("incierta"))],
     }
+
+
+@DBOS.step()
+def linea_coste(run_id: str) -> str:
+    """Línea de resumen con el coste de la corrida; vacía si no se puede consultar."""
+    try:
+        return (
+            f"Coste de la corrida: {formatear_usd(sum(repo.coste_por_estacion(run_id).values()))}"
+        )
+    except Exception as e:  # noqa: BLE001 - el coste informativo nunca tumba la corrida
+        log.warning("No se pudo consultar el coste de %s: %s: %s", run_id, type(e).__name__, e)
+        return ""
 
 
 def _bot() -> Telegram | None:
@@ -406,6 +425,7 @@ def _corrida(run_id: str, fecha: str) -> str:
     marcar_estado(run_id, "esperando_aprobacion")
     media = sum(guion["notas"].values()) / len(guion["notas"])
     sello = "pasó el control de calidad" if guion["aprobado"] else "NO pasó el control de calidad"
+    coste = linea_coste(run_id)
     # Si el aviso no llega, la corrida espera igualmente: se puede aprobar con `fabrica aprobar`.
     _aviso(
         pedir_aprobacion,
@@ -414,6 +434,7 @@ def _corrida(run_id: str, fecha: str) -> str:
         f"Gancho: {guion['hook']}\n\n"
         f"Guion v{guion['version']} {sello} (nota media {media:.1f}/10).\n"
         f"Carrusel de {carrusel['diapositivas']} diapositivas listo."
+        + (f"\n{coste}" if coste else "")
         + (f"\nPendiente: {'; '.join(guion['problemas'])}" if guion["problemas"] else ""),
     )
 

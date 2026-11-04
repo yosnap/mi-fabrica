@@ -1,7 +1,9 @@
 """Las consultas que protegen de duplicados, contra la base de datos real (limpian lo suyo)."""
 
 import uuid
-from datetime import date
+from datetime import date, datetime
+from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -53,3 +55,24 @@ def test_borrar_artefactos_quita_solo_los_tipos_pedidos(run_id):
     repo.borrar_artefactos(run_id, ["carrusel"])
     assert repo.artefactos_de(run_id, "carrusel") == []
     assert len(repo.artefactos_de(run_id, "guia_pdf_1")) == 1
+
+
+def test_el_consumo_se_guarda_y_se_suma_por_corrida_y_estacion(run_id):
+    repo.guardar_consumo(run_id, "guion", "m", 1000, 2000, Decimal("0.5"))
+    repo.guardar_consumo(run_id, "guion", "m", 10, 20, Decimal("0.25"))
+    repo.guardar_consumo(run_id, "investigacion", "m", None, None, None)  # sin uso ni precio
+    assert repo.coste_por_estacion(run_id) == {
+        "guion": Decimal("0.75"),
+        "investigacion": Decimal(0),
+    }
+    zona = "Europe/Madrid"
+    hoy = datetime.now(ZoneInfo(zona)).date()
+    assert repo.coste_del_dia(hoy, zona) >= Decimal("0.75")
+    assert repo.coste_del_dia(date(2000, 1, 1), zona) == Decimal(0)
+
+
+def test_borrar_la_corrida_borra_su_consumo(run_id):
+    repo.guardar_consumo(run_id, "guion", "m", 1, 1, Decimal("0.1"))
+    with repo.conexion() as con:
+        con.execute("delete from fabrica.runs where run_id = %s", (run_id,))
+    assert repo.coste_por_estacion(run_id) == {}

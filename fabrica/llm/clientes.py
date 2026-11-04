@@ -12,6 +12,7 @@ import anthropic
 import httpx
 from pydantic import BaseModel
 
+from fabrica.llm.consumo import registrar_uso
 from fabrica.settings import Settings, cargar, proveedor_activo
 
 # Los modelos razonan antes de responder y ese razonamiento no se puede desactivar: gasta del mismo
@@ -38,12 +39,20 @@ class ClienteAnthropic:
         else:
             self._c = anthropic.Anthropic(api_key=clave, base_url=url)
 
+    @staticmethod
+    def _anotar(modelo: str, respuesta) -> None:
+        uso = getattr(respuesta, "usage", None)
+        registrar_uso(
+            modelo, getattr(uso, "input_tokens", None), getattr(uso, "output_tokens", None)
+        )
+
     def texto(self, prompt: str, modelo: str, max_tokens: int = 1024) -> str:
         r = self._c.messages.create(
             model=modelo,
             max_tokens=max_tokens + RESERVA_RAZONAMIENTO,
             messages=[{"role": "user", "content": prompt}],
         )
+        self._anotar(modelo, r)
         return next(b.text for b in r.content if b.type == "text")
 
     def estructurado(self, prompt: str, esquema: type[T], modelo: str, max_tokens: int = 2048) -> T:
@@ -53,6 +62,7 @@ class ClienteAnthropic:
             messages=[{"role": "user", "content": prompt}],
             output_format=esquema,
         )
+        self._anotar(modelo, r)
         if r.parsed_output is None:  # respuesta cortada por max_tokens o rechazada por el modelo
             raise RuntimeError(f"Respuesta sin estructura (stop_reason={r.stop_reason})")
         return r.parsed_output
@@ -72,7 +82,10 @@ class ClienteOpenAICompat:
     def _chat(self, cuerpo: dict) -> str:
         r = self._http.post("/chat/completions", json=cuerpo)
         r.raise_for_status()
-        return r.json()["choices"][0]["message"]["content"]
+        datos = r.json()
+        uso = datos.get("usage") or {}
+        registrar_uso(cuerpo["model"], uso.get("prompt_tokens"), uso.get("completion_tokens"))
+        return datos["choices"][0]["message"]["content"]
 
     def texto(self, prompt: str, modelo: str, max_tokens: int = 1024) -> str:
         return self._chat(

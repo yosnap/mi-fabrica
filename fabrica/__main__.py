@@ -66,14 +66,22 @@ def estado() -> None:
     except RuntimeError as e:
         typer.echo(f"Catálogo de fotos: FALTA ({e})")
     if a.database_url:
-        from fabrica.estado.repositorio import ultimos_runs
+        from fabrica.estado.repositorio import coste_del_dia, coste_por_estacion, ultimos_runs
+        from fabrica.llm.consumo import formatear_usd
 
+        zona = ZoneInfo(a.zona_horaria)
         for run_id, est, inicio in ultimos_runs():
             nota = "  (para repetirla: fabrica correr --forzar)" if est == "fallida" else ""
+            por_estacion = coste_por_estacion(run_id)
+            coste = formatear_usd(sum(por_estacion.values()))
             typer.echo(
-                f"  {run_id}  {est}  {inicio.astimezone(ZoneInfo(a.zona_horaria)):%Y-%m-%d %H:%M}"
-                f"{nota}"
+                f"  {run_id}  {est}  {inicio.astimezone(zona):%Y-%m-%d %H:%M}  {coste}{nota}"
             )
+            for estacion, importe in por_estacion.items():
+                typer.echo(f"      {estacion}: {formatear_usd(importe)}")
+        typer.echo(
+            f"Coste acumulado hoy: {formatear_usd(coste_del_dia(datetime.now(zona).date(), a.zona_horaria))}"
+        )
 
 
 @app.command()
