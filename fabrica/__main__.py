@@ -154,6 +154,18 @@ def aprobar(
     typer.echo(f"Enviada la decisión '{decision}' a {run_id}")
 
 
+@app.command()
+def reel(run_id: str) -> None:
+    """Genera el reel con voz de una corrida ya existente (usa los créditos de ElevenLabs)."""
+    from fabrica.produccion.reel import producir_reel
+
+    resultado = producir_reel(run_id)
+    typer.echo(f"Reel: {resultado.ruta.resolve()} ({resultado.duracion:.1f} s)")
+    typer.echo(f"Caracteres de voz gastados: {resultado.caracteres_voz}")
+    for aviso in resultado.avisos:
+        typer.echo(f"Aviso: {aviso}")
+
+
 @telegram_app.command("vincular")
 def telegram_vincular() -> None:
     """Espera un mensaje al bot, guarda su chat_id y confirma."""
