@@ -5,7 +5,7 @@ Autentica con el token de Settings -> API for Developers. Los errores nunca incl
 
 import mimetypes
 import time
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +17,10 @@ ESPERA_SUBIDA = 40  # segundos máximos esperando a que SocialBu procese un fich
 
 class ErrorSocialBu(RuntimeError):
     pass
+
+
+class ErrorIncierto(ErrorSocialBu):
+    """La petición pudo llegar a SocialBu y no se sabe si surtió efecto (corte, timeout, cuerpo ilegible)."""
 
 
 def _mensaje(r: httpx.Response) -> str:
@@ -42,11 +46,18 @@ class SocialBu:
     def _llamar(self, metodo: str, ruta: str, **kw: Any) -> Any:
         try:
             r = self._http.request(metodo, ruta, **kw)
-        except httpx.HTTPError as e:
+        except (httpx.ConnectError, httpx.ConnectTimeout) as e:  # no llegó a salir
             raise ErrorSocialBu(f"{metodo} {ruta}: {type(e).__name__}") from None
+        except httpx.HTTPError as e:
+            raise ErrorIncierto(f"{metodo} {ruta}: {type(e).__name__}") from None
         if r.status_code >= 400:
             raise ErrorSocialBu(f"{metodo} {ruta}: {r.status_code} {_mensaje(r)}")
-        return r.json() if r.content else {}
+        try:
+            return r.json() if r.content else {}
+        except ValueError:
+            raise ErrorIncierto(
+                f"{metodo} {ruta}: {r.status_code} con cuerpo que no es JSON"
+            ) from None
 
     def cuentas(self) -> list[dict]:
         return self._llamar("GET", "/accounts")
@@ -92,11 +103,13 @@ class SocialBu:
         opciones: dict | None = None,
         borrador: bool = True,
     ) -> dict:
-        """Crea un post (borrador por defecto). `publicar_en` debe venir en UTC."""
+        """Crea un post (borrador por defecto). `publicar_en` debe llevar zona horaria; se envía en UTC."""
+        if publicar_en.tzinfo is None:
+            raise ValueError("publicar_en debe llevar zona horaria")
         cuerpo: dict[str, Any] = {
             "accounts": cuentas,
             "content": contenido,
-            "publish_at": publicar_en.strftime("%Y-%m-%d %H:%M:%S"),
+            "publish_at": publicar_en.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S"),
             "draft": borrador,
         }
         if adjuntos:
