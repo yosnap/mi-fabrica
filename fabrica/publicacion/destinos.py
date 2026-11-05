@@ -7,10 +7,12 @@ CARRUSEL: dict[str, list[tuple[str, str]]] = {
     "linkedin": [("linkedin.org", "Codeia"), ("linkedin.profile", "Paulo Guachizaca Salcedo")],
     "x": [("twitter.profile", "CodeIA")],
 }
-# El reel va como borrador a las redes de vídeo corto que ya acepta SocialBu.
+# El reel va como borrador a las redes de vídeo corto. YouTube y TikTok aceptan el vídeo sin opciones
+# extra (ensayo real); en YouTube un vertical de menos de un minuto sale como Short.
 REEL: dict[str, list[tuple[str, str]]] = {
     "instagram": CARRUSEL["instagram"],
     "facebook": CARRUSEL["facebook"],
     "x": CARRUSEL["x"],
+    "youtube": [("google.youtube", "CodeIA")],
+    "tiktok": [("tiktok.profile", "Paulo Guachizaca")],
 }
-# Reservadas para más vídeo: ("google.youtube", "CodeIA"), ("tiktok.profile", "Paulo Guachizaca").

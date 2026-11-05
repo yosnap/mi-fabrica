@@ -571,7 +571,9 @@ def _corrida(run_id: str, fecha: str) -> str:
     secciones = [f"{red.upper()}\n{texto}" for red, texto in textos.items()]
     if reel:
         textos_del_reel = guardar_textos_reel(run_id, reel["titulo"])
-        secciones.append(f"REEL (Instagram, Facebook y X)\n{next(iter(textos_del_reel.values()))}")
+        secciones.append(
+            f"REEL (Instagram, Facebook, X, YouTube y TikTok)\n{next(iter(textos_del_reel.values()))}"
+        )
     _aviso(
         enviar_mensaje,
         run_id,

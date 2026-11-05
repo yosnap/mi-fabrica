@@ -55,7 +55,8 @@ def test_una_red_que_falla_no_impide_las_demas():
     cuenta_x = str(len("twitter.profile"))
     sb = SocialBuFalso(falla_en=cuenta_x)
     res = publicar_reel(sb, textos_reel("T"), Path("reel.mp4"), CUANDO, True)
-    assert {r["red"]: r["ok"] for r in res} == {"instagram": True, "facebook": True, "x": False}
+    assert {r["red"]: r["ok"] for r in res} == {red: red != "x" for red in REEL}
+    assert {"youtube", "tiktok"} <= set(REEL)
 
 
 def test_las_redes_ya_enviadas_no_se_repiten():

@@ -6,6 +6,7 @@ import pytest
 
 from fabrica.canales.telegram import ErrorTelegram
 from fabrica.orquestacion import flujo
+from fabrica.publicacion.destinos import REEL
 from fabrica.publicacion.reel import textos_reel
 
 
@@ -198,5 +199,5 @@ def test_un_fallo_del_reel_no_tumba_el_carrusel_ya_enviado(monkeypatch):
     monkeypatch.setattr(flujo, "enviar_reel", lambda *a: 1 / 0)
     resultado = flujo.publicar.__wrapped__("r", "t")
     assert resultado["ok"] == ["x"]
-    assert set(resultado["reel"]["fallidas"]) == {"instagram", "facebook", "x"}
+    assert set(resultado["reel"]["fallidas"]) == set(REEL)
     assert not flujo._publicacion_fallida(resultado)

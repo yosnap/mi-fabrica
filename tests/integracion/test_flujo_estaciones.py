@@ -281,7 +281,10 @@ def test_corrida_completa_con_todas_las_estaciones(dbos_activo, run_id):
     assert VOZ_GENERADA == [3]
     # El reel se previsualiza una sola vez y su texto aparece, sin publicarse.
     assert [e[0] for e in ENVIADO].count("video") == 1
-    assert any(e[0] == "texto" and "REEL (Instagram, Facebook y X)" in e[1] for e in ENVIADO)
+    assert any(
+        e[0] == "texto" and "REEL (Instagram, Facebook, X, YouTube y TikTok)" in e[1]
+        for e in ENVIADO
+    )
     # Telegram recibió: álbum del carrusel, pie de post, álbum de miniaturas, resumen, PDF y aprobación.
     tipos = [e[0] for e in ENVIADO]
     assert tipos.count("album") == 2 and ("album", 6) in ENVIADO and ("album", 2) in ENVIADO

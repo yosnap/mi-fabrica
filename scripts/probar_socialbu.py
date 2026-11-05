@@ -4,10 +4,13 @@ Escribe en las cuentas conectadas (solo borradores, programados para mañana, y 
 así que se lanza a mano:  uv run python scripts/probar_socialbu.py
 Con --programar prueba además el modo programado: crea UN post no borrador en X para mañana y lo
 borra al terminar. Si el borrado fallase, el post saldría mañana: bórralo a mano en SocialBu.
+Con --video prueba solo YouTube y TikTok con un clip de 3 s (admite --opciones-youtube y
+--opciones-tiktok con un JSON para descubrir las opciones que exige cada red).
 Muestra el formato real de la respuesta y si cada red acepta las imágenes o el PDF. No imprime el token.
 """
 
 import json
+import subprocess
 import sys
 import tempfile
 from datetime import UTC, datetime, timedelta
@@ -21,6 +24,30 @@ from fabrica.publicacion.socialbu import ErrorSocialBu, SocialBu
 from fabrica.settings import cargar
 
 TEXTO = "[PRUEBA de la fábrica: borrador, no publicar]"
+
+
+def casos_de_video(carpeta: Path) -> list:
+    """Un clip vertical de 3 s con audio para probar YouTube y TikTok; las opciones se pasan por
+    `--opciones-youtube '{"...": ...}'` y `--opciones-tiktok '{...}'` hasta dar con las que acepta la red."""
+    clip = carpeta / "prueba.mp4"
+    subprocess.run(
+        [
+            *("ffmpeg", "-y", "-loglevel", "error"),
+            *("-f", "lavfi", "-i", "testsrc=size=1080x1920:rate=30:duration=3"),
+            *("-f", "lavfi", "-i", "sine=frequency=440:duration=3"),
+            *("-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(clip)),
+        ],
+        check=True,
+    )
+
+    def opciones(nombre: str) -> dict:
+        args = sys.argv[1:]
+        return json.loads(args[args.index(nombre) + 1]) if nombre in args else {}
+
+    return [
+        ("youtube", ("google.youtube", "CodeIA"), [clip], opciones("--opciones-youtube")),
+        ("tiktok", ("tiktok.profile", "Paulo Guachizaca"), [clip], opciones("--opciones-tiktok")),
+    ]
 
 
 def main() -> None:
@@ -61,6 +88,8 @@ def main() -> None:
         ),
         ("x", ("twitter.profile", "CodeIA"), pngs[:1], {"media_alt_text": ["Uno"]}),
     ]
+    if "--video" in sys.argv[1:]:
+        casos = casos_de_video(carpeta)
     programar = "--programar" in sys.argv[1:]
     creados: list[int] = []
     try:
