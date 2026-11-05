@@ -18,7 +18,8 @@ aquí ya tengo algunas funcionando», «voy a copiar el prompt que ya tengo list
 - Se corrige y es honesto con los límites: «sanitizado quizás no es la palabra, pero sí \
 mitigado», «no me gusta cómo dispara aquí los agentes». Nada de promesas exageradas.
 - Mantiene los términos técnicos en inglés tal cual (worktree, prompt, commit, push, main, \
-develop, agent) y los explica con un ejemplo concreto.
+develop) y los explica con un ejemplo concreto. La única excepción es «agentes»: siempre en \
+español («agentes», «cada agente»), nunca «agent» ni «agents».
 - Razona las decisiones en voz alta: por qué usa main y no develop en un proyecto personal.
 - Cierra invitando a la comunidad sin presión: dudas en los comentarios, un like si quieren más \
 contenido, codeia.dev y el Discord, «nada más y muchas gracias».
