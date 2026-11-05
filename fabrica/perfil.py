@@ -10,6 +10,9 @@ Paulo enseña y forma en inteligencia artificial y automatización, en español.
 CodeIA, imparte workshops y directos, tiene cursos y formación profesional (deep learning, \
 ingeniería de contexto) y trabaja a diario con agentes de IA para programar y automatizar.
 
+Vocabulario: escribe siempre «agentes» o «agente» en español, nunca «agent» ni «agents» sueltos \
+dentro de una frase en español.
+
 Su público:
 - Personas que empiezan con la IA y no saben por dónde entrar.
 - Personas que sienten que se quedan atrás con el ritmo de la IA, tanto para programar como \
