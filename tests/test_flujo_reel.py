@@ -21,7 +21,7 @@ def test_con_reel_se_envia_el_video_una_vez_y_se_muestra_su_texto(monkeypatch):
         ("reel.mp4", "Vista previa del reel (0:41). Se envía a SocialBu solo si aprobáis.")
     ]
     textos = next(m for m in reg.mensajes if m.startswith("Textos por red"))
-    assert "REEL (Instagram, Facebook y X)" in textos and linea_voz_ia() in textos
+    assert "REEL (Instagram, Facebook, X, YouTube y TikTok)" in textos and linea_voz_ia() in textos
     assert "¿Sabes lo que es un worktree?" in textos
     assert "Reel de 0:41 listo, voz: 500 caracteres." in reg.resumenes[0]
 
