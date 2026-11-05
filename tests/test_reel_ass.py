@@ -1,4 +1,5 @@
-from fabrica.produccion.reel_ass import _tiempo, fin_del_gancho, generar_ass
+from fabrica.produccion.reel_ass import MARGEN_SUBTITULOS, _tiempo, fin_del_gancho, generar_ass
+from fabrica.produccion.zona_segura import ALTO, MARGEN_DERECHO, MARGEN_INFERIOR, MARGEN_IZQUIERDO
 from fabrica.voz.elevenlabs import Palabra
 
 
@@ -28,7 +29,7 @@ def test_como_maximo_dos_lineas_por_pantalla():
 def test_zona_segura_y_resaltado_magenta():
     ass = generar_ass(_palabras(2), 1.0)
     assert "PlayResY: 1920" in ass
-    assert ",250,1\n" in ass  # margen inferior
+    assert f",{MARGEN_SUBTITULOS},1\n" in ass  # margen inferior
     assert "&H008C00FF" in ass  # magenta de marca
 
 
@@ -59,3 +60,16 @@ def test_el_final_del_gancho_esta_acotado():
     assert fin_del_gancho(muchas) == 2.5  # sin punto: el mínimo
     largo = [Palabra("a", 0, 0.5), Palabra("fin.", 8.0, 9.0)]
     assert fin_del_gancho(largo) == 6.0
+
+
+def test_los_subtitulos_quedan_dentro_de_la_zona_segura():
+    ass = generar_ass(_palabras(2), 1.0)
+    estilo = next(l for l in ass.splitlines() if l.startswith("Style: Karaoke"))
+    assert [int(c) for c in estilo.split(",")[-4:-1]] == [
+        MARGEN_IZQUIERDO,
+        MARGEN_DERECHO,
+        MARGEN_SUBTITULOS,
+    ]
+    assert (
+        ALTO - MARGEN_SUBTITULOS <= ALTO - MARGEN_INFERIOR <= 1430
+    )  # por encima de la interfaz de Instagram

@@ -6,11 +6,18 @@ Al abrir lleva una tarjeta de título a pantalla completa que se funde cuando ac
 import re
 import textwrap
 
+from fabrica.produccion.zona_segura import (
+    ALTO,
+    ANCHO,
+    MARGEN_DERECHO,
+    MARGEN_INFERIOR,
+    MARGEN_IZQUIERDO,
+)
 from fabrica.voz.elevenlabs import Palabra
 
-ANCHO, ALTO = 1080, 1920
 TAMANO_LETRA = 78
-MARGEN_INFERIOR = 250  # zona que tapa la interfaz de Instagram y TikTok
+# Los subtítulos suben 120 px sobre el límite de la zona segura para no pisar el pie de la diapositiva.
+MARGEN_SUBTITULOS = MARGEN_INFERIOR + 120
 CARACTERES_POR_LINEA = 20
 LINEAS_MAX = 2
 # ASS usa &HAABBGGRR. Magenta de marca #ff008c para lo cantado y blanco para lo pendiente.
@@ -32,8 +39,8 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Titulo,Helvetica Neue,{TAMANO_TITULO},{_BLANCO},{_BLANCO},{_CONTORNO},&H00000000,-1,0,0,0,100,100,0,0,1,6,2,5,70,70,0,1
-Style: Karaoke,Helvetica Neue,{TAMANO_LETRA},{_MAGENTA},{_BLANCO},{_CONTORNO},&H80000000,-1,0,0,0,100,100,0,0,1,6,2,2,70,70,{MARGEN_INFERIOR},1
+Style: Titulo,Helvetica Neue,{TAMANO_TITULO},{_BLANCO},{_BLANCO},{_CONTORNO},&H00000000,-1,0,0,0,100,100,0,0,1,6,2,5,{MARGEN_IZQUIERDO},{MARGEN_DERECHO},0,1
+Style: Karaoke,Helvetica Neue,{TAMANO_LETRA},{_MAGENTA},{_BLANCO},{_CONTORNO},&H80000000,-1,0,0,0,100,100,0,0,1,6,2,2,{MARGEN_IZQUIERDO},{MARGEN_DERECHO},{MARGEN_SUBTITULOS},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text

@@ -11,16 +11,16 @@ from pathlib import Path
 from PIL import Image
 
 from fabrica import marca
+from fabrica.produccion.zona_segura import ALTO, ANCHO
 from fabrica.voz.elevenlabs import Palabra
 
 log = logging.getLogger("fabrica.reel")
 
-ANCHO, ALTO = 1080, 1920
 FPS = 30
 COLA_S = 0.5  # silencio tras la última palabra
 FUNDIDO_S = 0.3
 DURACION_MIN, DURACION_MAX = 30.0, 45.0
-# Las diapositivas se suben para que los subtítulos queden debajo, sin pisar la interfaz de la red.
+# Las diapositivas van arriba; los subtítulos quedan sobre su parte inferior, dentro de la zona segura.
 DIAPOSITIVA_Y = 140
 _FFMPEG = shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
 _FFPROBE = shutil.which("ffprobe") or "/opt/homebrew/bin/ffprobe"
