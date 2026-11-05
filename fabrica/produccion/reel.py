@@ -5,7 +5,7 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 
-from fabrica.estaciones.reel import redactar_reel
+from fabrica.estaciones.reel import TextoReel, redactar_reel
 from fabrica.estado import repositorio as repo
 from fabrica.llm.clientes import crear_cliente
 from fabrica.llm.consumo import atribuir
@@ -26,27 +26,30 @@ class ResultadoReel:
     avisos: list[str]
 
 
-def _guardar_voz(carpeta: Path, elegidas: list[int], fragmentos: list[str], voz: Voz) -> None:
-    """Guarda la voz y sus tiempos para rehacer el montaje sin volver a gastar voz."""
+def _guardar_voz(carpeta: Path, texto: TextoReel, voz: Voz) -> None:
+    """Guarda el guion y la voz con sus tiempos para rehacer el montaje sin volver a gastar voz."""
     (carpeta / "voz.mp3").write_bytes(voz.audio)
     datos = {
-        "diapositivas": elegidas,
-        "fragmentos": fragmentos,
+        **texto.model_dump(),
         "caracteres": voz.caracteres,
         "palabras": [[p.texto, p.inicio, p.fin] for p in voz.palabras],
     }
     (carpeta / "voz.json").write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
 
 
-def _voz_guardada(carpeta: Path) -> tuple[list[int], list[str], Voz] | None:
+def _voz_guardada(carpeta: Path) -> tuple[TextoReel, Voz] | None:
     audio, datos = carpeta / "voz.mp3", carpeta / "voz.json"
     if not (audio.exists() and datos.exists()):
         return None
     d = json.loads(datos.read_text(encoding="utf-8"))
     palabras = [Palabra(*p) for p in d["palabras"]]
-    # Las voces guardadas antes de elegir diapositivas cubrían todo el carrusel.
-    elegidas = d.get("diapositivas") or list(range(1, len(d["fragmentos"]) + 1))
-    return elegidas, d["fragmentos"], Voz(audio.read_bytes(), palabras, d["caracteres"])
+    # Las voces guardadas antes de elegir diapositivas y título cubrían todo el carrusel.
+    texto = TextoReel(
+        titulo=d.get("titulo", ""),
+        diapositivas=d.get("diapositivas") or list(range(1, len(d["fragmentos"]) + 1)),
+        fragmentos=d["fragmentos"],
+    )
+    return texto, Voz(audio.read_bytes(), palabras, d["caracteres"])
 
 
 def producir_reel(run_id: str, nueva_voz: bool = False) -> ResultadoReel:
@@ -68,7 +71,7 @@ def producir_reel(run_id: str, nueva_voz: bool = False) -> ResultadoReel:
     carpeta = ajustes.artefactos_dir / run_id / "reel"
     guardada = None if nueva_voz else _voz_guardada(carpeta)
     if guardada:
-        elegidas, fragmentos, voz = guardada
+        texto, voz = guardada
         gastados = 0
     else:
         _, llm = crear_cliente(ajustes)
@@ -76,21 +79,21 @@ def producir_reel(run_id: str, nueva_voz: bool = False) -> ResultadoReel:
             texto = redactar_reel(
                 llm, modelo_para("texto", ajustes), repo.teleprompter_final(run_id), descripciones
             )
-            elegidas, fragmentos = texto.diapositivas, texto.fragmentos
-            voz = sintetizar(" ".join(f.strip() for f in fragmentos), ajustes)
+            voz = sintetizar(" ".join(f.strip() for f in texto.fragmentos), ajustes)
         gastados = voz.caracteres
+    fragmentos = texto.fragmentos
     locucion = " ".join(f.strip() for f in fragmentos)
 
     repo.borrar_artefactos(run_id, ["reel"])
     carpeta.mkdir(parents=True, exist_ok=True)
     if not guardada:
-        _guardar_voz(carpeta, elegidas, fragmentos, voz)
-    rutas = [todas[n - 1] for n in elegidas]
+        _guardar_voz(carpeta, texto, voz)
+    rutas = [todas[n - 1] for n in texto.diapositivas]
     audio = carpeta / "voz.mp3"
     total = duracion_de(audio) + COLA_S
     tramos = tramos_diapositivas(voz.palabras, [len(f.split()) for f in fragmentos], total)
     ass = carpeta / "reel.ass"
-    ass.write_text(generar_ass(voz.palabras, total), encoding="utf-8")
+    ass.write_text(generar_ass(voz.palabras, total, texto.titulo), encoding="utf-8")
     (carpeta / "texto.txt").write_text(locucion + "\n", encoding="utf-8")
     mp4 = carpeta / "reel.mp4"
     verificacion = montar(rutas, tramos, audio, ass, mp4)
@@ -101,6 +104,6 @@ def producir_reel(run_id: str, nueva_voz: bool = False) -> ResultadoReel:
         str(mp4.relative_to(ajustes.artefactos_dir)),
         sha256(mp4),
         mp4.stat().st_size,
-        {"duracion": round(verificacion.duracion, 2), "texto": locucion},
+        {"duracion": round(verificacion.duracion, 2), "titulo": texto.titulo, "texto": locucion},
     )
     return ResultadoReel(mp4, verificacion.duracion, gastados, verificacion.avisos)

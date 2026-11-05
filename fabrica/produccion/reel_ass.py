@@ -1,4 +1,10 @@
-"""Subtítulos karaoke del reel en formato ASS: la palabra que suena se resalta en magenta."""
+"""Subtítulos karaoke del reel en formato ASS: la palabra que suena se resalta en magenta.
+
+Al abrir lleva una tarjeta de título a pantalla completa que se funde cuando acaba el gancho.
+"""
+
+import re
+import textwrap
 
 from fabrica.voz.elevenlabs import Palabra
 
@@ -10,7 +16,11 @@ LINEAS_MAX = 2
 # ASS usa &HAABBGGRR. Magenta de marca #ff008c para lo cantado y blanco para lo pendiente.
 _MAGENTA = "&H008C00FF"
 _BLANCO = "&H00FFFFFF"
-_CONTORNO = "&H00140A06"
+_CONTORNO = "&H00140A06"  # también el fondo de marca #0a0614
+_VIOLETA = "&H00FF00AE"
+TAMANO_TITULO = 110
+CARACTERES_TITULO = 13
+TITULO_MIN_S, TITULO_MAX_S = 2.5, 6.0
 
 CABECERA = f"""\
 [Script Info]
@@ -22,6 +32,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Titulo,Helvetica Neue,{TAMANO_TITULO},{_BLANCO},{_BLANCO},{_CONTORNO},&H00000000,-1,0,0,0,100,100,0,0,1,6,2,5,70,70,0,1
 Style: Karaoke,Helvetica Neue,{TAMANO_LETRA},{_MAGENTA},{_BLANCO},{_CONTORNO},&H80000000,-1,0,0,0,100,100,0,0,1,6,2,2,70,70,{MARGEN_INFERIOR},1
 
 [Events]
@@ -62,11 +73,33 @@ def _limpia(texto: str) -> str:
     return texto.replace("{", "").replace("}", "").replace("\\", "")
 
 
-def generar_ass(palabras: list[Palabra], duracion: float) -> str:
+def fin_del_gancho(palabras: list[Palabra]) -> float:
+    """Segundo en que acaba la primera frase hablada, acotado, para retirar la tarjeta de título."""
+    for p in palabras:
+        if re.search(r"[.?!…]$", p.texto):
+            return min(max(p.fin + 0.4, TITULO_MIN_S), TITULO_MAX_S)
+    return TITULO_MIN_S
+
+
+def _tarjeta(titulo: str, fin: float) -> list[str]:
+    """Fondo de marca, título y barra violeta; se funde al acabar. Va por debajo de los subtítulos."""
+    t0, t1 = _tiempo(0), _tiempo(fin)
+    texto = "\\N".join(textwrap.wrap(_limpia(titulo), CARACTERES_TITULO))
+    fade = "\\fad(0,300)"
+    rect = f"m 0 0 l {ANCHO} 0 {ANCHO} {ALTO} 0 {ALTO}"
+    barra = "m 450 1130 l 630 1130 630 1144 450 1144"
+    return [
+        f"Dialogue: 0,{t0},{t1},Titulo,,0,0,0,,{{\\an7\\pos(0,0){fade}\\1c{_CONTORNO}&\\bord0\\shad0\\p1}}{rect}",
+        f"Dialogue: 1,{t0},{t1},Titulo,,0,0,0,,{{\\an5\\pos({ANCHO // 2},900){fade}}}{texto}",
+        f"Dialogue: 1,{t0},{t1},Titulo,,0,0,0,,{{\\an7\\pos(0,0){fade}\\1c{_VIOLETA}&\\bord0\\shad0\\p1}}{barra}",
+    ]
+
+
+def generar_ass(palabras: list[Palabra], duracion: float, titulo: str = "") -> str:
     """Documento ASS con una pantalla por grupo de palabras y etiquetas \\k por palabra."""
     paginas = _paginas(palabras)
     inicios = [pag[0][0].inicio for pag in paginas]
-    eventos: list[str] = []
+    eventos: list[str] = _tarjeta(titulo, fin_del_gancho(palabras)) if titulo.strip() else []
     for i, pagina in enumerate(paginas):
         planas = [p for linea in pagina for p in linea]
         fin = inicios[i + 1] if i + 1 < len(paginas) else duracion
@@ -80,5 +113,5 @@ def generar_ass(palabras: list[Palabra], duracion: float) -> str:
                 trozos.append(f"{{\\k{cs}}}{_limpia(p.texto)}")
             partes.append(" ".join(trozos))
         texto = "\\N".join(partes)
-        eventos.append(f"Dialogue: 0,{_tiempo(inicios[i])},{_tiempo(fin)},Karaoke,,0,0,0,,{texto}")
+        eventos.append(f"Dialogue: 2,{_tiempo(inicios[i])},{_tiempo(fin)},Karaoke,,0,0,0,,{texto}")
     return CABECERA + "\n".join(eventos) + "\n"

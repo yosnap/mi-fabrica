@@ -8,7 +8,11 @@ def _texto(n: int = 4, palabras: int = 80, cierre: str = "Pásate por codeia.dev
     por_frag = palabras // n
     frags = [" ".join(["palabra"] * por_frag) for _ in range(n - 1)]
     frags.append(" ".join(["palabra"] * (por_frag - 3)) + " " + cierre)
-    return TextoReel(diapositivas=list(range(1, n + 1)), fragmentos=frags)
+    return TextoReel(
+        titulo="¿Sabes qué es un worktree?",
+        diapositivas=list(range(1, n + 1)),
+        fragmentos=frags,
+    )
 
 
 class LLM:
@@ -53,7 +57,11 @@ def test_revisar_exige_tres_o_cuatro_diapositivas_validas():
 
 def test_texto_hablado_une_los_fragmentos():
     assert (
-        texto_hablado(TextoReel(diapositivas=[1, 2], fragmentos=["Hola.", " Adiós "]))
+        texto_hablado(
+            TextoReel(
+                titulo="Un título corto", diapositivas=[1, 2], fragmentos=["Hola.", " Adiós "]
+            )
+        )
         == "Hola. Adiós"
     )
 
@@ -70,3 +78,18 @@ def test_si_sigue_mal_tras_el_reintento_falla():
     with pytest.raises(ErrorCalidad):
         redactar_reel(llm, "m", "guion", ["a", "b", "c", "d"])
     assert len(llm.prompts) == 2
+
+
+def test_revisar_exige_un_titulo_de_3_a_10_palabras():
+    corto = _texto()
+    corto.titulo = "Worktrees"
+    assert any("título" in p for p in revisar(corto, 9))
+    largo = _texto()
+    largo.titulo = " ".join(["palabra"] * 11)
+    assert any("título" in p for p in revisar(largo, 9))
+
+
+def test_el_prompt_pide_un_titulo_que_enganche_y_definir_el_concepto():
+    llm = LLM(_texto())
+    redactar_reel(llm, "m", "guion", ["a", "b", "c", "d"])
+    assert "título del reel" in llm.prompts[0] and "la definición" in llm.prompts[0]

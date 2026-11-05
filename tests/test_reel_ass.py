@@ -1,4 +1,4 @@
-from fabrica.produccion.reel_ass import _tiempo, generar_ass
+from fabrica.produccion.reel_ass import _tiempo, fin_del_gancho, generar_ass
 from fabrica.voz.elevenlabs import Palabra
 
 
@@ -13,7 +13,7 @@ def test_formato_de_tiempo_ass():
 def test_cada_palabra_lleva_su_etiqueta_k_con_centisegundos():
     ass = generar_ass(_palabras(3), 2.0)
     assert "{\\k40}aaaaa {\\k40}aaaaa {\\k30}aaaaa" in ass
-    assert "Dialogue: 0,0:00:00.00,0:00:02.00,Karaoke" in ass
+    assert "Dialogue: 2,0:00:00.00,0:00:02.00,Karaoke" in ass
 
 
 def test_como_maximo_dos_lineas_por_pantalla():
@@ -30,3 +30,32 @@ def test_zona_segura_y_resaltado_magenta():
     assert "PlayResY: 1920" in ass
     assert ",250,1\n" in ass  # margen inferior
     assert "&H008C00FF" in ass  # magenta de marca
+
+
+def test_sin_titulo_no_hay_tarjeta():
+    assert "Titulo," not in generar_ass(_palabras(3), 2.0).split("[Events]")[1]
+
+
+def test_la_tarjeta_de_titulo_va_bajo_los_subtitulos_y_acaba_con_el_gancho():
+    palabras = [
+        Palabra("¿Sabes", 0.0, 0.4),
+        Palabra("worktree?", 0.5, 1.2),
+        Palabra("Es", 1.9, 2.0),
+        Palabra("esto.", 2.1, 3.0),
+    ]
+    ass = generar_ass(palabras, 4.0, "¿Sabes qué es un worktree?")
+    eventos = [l for l in ass.splitlines() if l.startswith("Dialogue")]
+    tarjeta = [e for e in eventos if ",Titulo," in e]
+    assert len(tarjeta) == 3  # fondo, título y barra
+    assert all(
+        e.split(",")[2] == "0:00:02.50" for e in tarjeta
+    )  # 1,2 + 0,4 queda por debajo del mínimo
+    assert "¿Sabes qué es\\Nun worktree?" in "".join(tarjeta)
+    assert all(e.startswith("Dialogue: 2") for e in eventos if ",Karaoke," in e)
+
+
+def test_el_final_del_gancho_esta_acotado():
+    muchas = [Palabra("a", i, i + 0.5) for i in range(20)]
+    assert fin_del_gancho(muchas) == 2.5  # sin punto: el mínimo
+    largo = [Palabra("a", 0, 0.5), Palabra("fin.", 8.0, 9.0)]
+    assert fin_del_gancho(largo) == 6.0

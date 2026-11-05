@@ -21,9 +21,14 @@ PALABRAS_MAX = 85
 PALABRAS_MIN_FRAGMENTO = 8  # por debajo suenan a pie de diapositiva, no a explicación
 DIAPOSITIVAS_MIN = 3
 DIAPOSITIVAS_MAX = 4
+PALABRAS_TITULO = (3, 10)
 
 
 class TextoReel(BaseModel):
+    titulo: str = Field(
+        description="Título del reel: pregunta o afirmación corta que nombra la idea y engancha; "
+        "se ve como tarjeta de apertura mientras suena el gancho"
+    )
     diapositivas: list[int] = Field(
         description="Números (desde 1) de las 3 o 4 diapositivas del carrusel que explican la idea elegida, "
         "en orden ascendente"
@@ -41,6 +46,12 @@ def texto_hablado(t: TextoReel) -> str:
 def revisar(t: TextoReel, diapositivas: int) -> list[str]:
     """Problemas comprobables del texto hablado; vacío si cumple."""
     problemas: list[str] = []
+    n_titulo = len(t.titulo.split())
+    if not PALABRAS_TITULO[0] <= n_titulo <= PALABRAS_TITULO[1]:
+        problemas.append(
+            f"El título debe tener entre {PALABRAS_TITULO[0]} y {PALABRAS_TITULO[1]} palabras; "
+            f"tiene {n_titulo}."
+        )
     if not DIAPOSITIVAS_MIN <= len(t.diapositivas) <= DIAPOSITIVAS_MAX:
         problemas.append(
             f"Elige entre {DIAPOSITIVAS_MIN} y {DIAPOSITIVAS_MAX} diapositivas; has elegido {len(t.diapositivas)}."
@@ -93,8 +104,12 @@ def redactar_reel(
         "fuera el resto aunque sea interesante: no hace falta cubrir el carrusel. El reel solo "
         "enseña esas diapositivas, así que lo que dices debe coincidir con lo que se ve en cada "
         f"una. Entre {PALABRAS_MIN} y {PALABRAS_MAX} palabras en total.\n\n"
-        "Cómo explicarlo: un gancho en la primera frase; qué problema hay y por qué ocurre, con "
-        "UN ejemplo concreto y vívido (qué pasa de verdad); cómo se resuelve, paso a paso; y el "
+        "Primero el título del reel: una pregunta o afirmación corta (3 a 8 palabras) que nombre "
+        "la idea y enganche, como «¿Sabes lo que es un worktree?». Se verá como tarjeta de "
+        "apertura. El guion arranca con ese mismo gancho dicho en voz alta y, en la frase "
+        "siguiente, explica con palabras llanas qué es eso (la definición) antes de nada más.\n\n"
+        "Cómo explicarlo: gancho; qué es; qué problema resuelve y por qué ocurre, con "
+        "UN ejemplo concreto y vívido (qué pasa de verdad); cómo se usa, paso a paso; y el "
         f"cierre invitando a la comunidad con {WEB}. Una idea por frase y lenguaje llano: la "
         "primera vez que uses un término técnico (worktree, merge, prompt...) explícalo en media "
         "frase. Si la noticia no es la idea, resúmela en una sola frase o déjala fuera. Es UN solo "

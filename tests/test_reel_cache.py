@@ -22,7 +22,7 @@ def entorno(tmp_path, monkeypatch):
 
     def redactar(llm, modelo, guion, descripciones):
         llamadas["texto"] += 1
-        return TextoReel(diapositivas=[1], fragmentos=["hola mundo"])
+        return TextoReel(titulo="¿Qué es un worktree?", diapositivas=[1], fragmentos=["hola mundo"])
 
     ajustes = SimpleNamespace(artefactos_dir=tmp_path)
     monkeypatch.setattr(modulo, "cargar", lambda: ajustes)
@@ -89,7 +89,9 @@ def test_solo_monta_las_diapositivas_elegidas(entorno, monkeypatch):
     monkeypatch.setattr(
         modulo,
         "redactar_reel",
-        lambda *a: TextoReel(diapositivas=[3], fragmentos=["hola mundo"]),
+        lambda *a: TextoReel(
+            titulo="¿Qué es un worktree?", diapositivas=[3], fragmentos=["hola mundo"]
+        ),
     )
 
     def montar(rutas, tramos, audio, ass, mp4):
