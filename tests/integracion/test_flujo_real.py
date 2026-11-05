@@ -72,7 +72,7 @@ def dbos_activo():
     )
     parches.setattr(flujo, "enviar_documento", lambda run_id, ruta, texto: False)
     parches.setattr(flujo, "enviar_album", lambda run_id, rutas: False)
-    parches.setattr(flujo, "pedir_aprobacion", lambda run_id, resumen: False)
+    parches.setattr(flujo, "pedir_aprobacion", lambda run_id, resumen, con_video=False: False)
     iniciar_dbos()
     yield
     DBOS.destroy()

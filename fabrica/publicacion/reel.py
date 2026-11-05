@@ -1,0 +1,54 @@
+"""Publica el reel en las cuentas de vídeo de SocialBu (borrador o programado)."""
+
+import logging
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+
+from fabrica.publicacion.carrusel import anotar_resultado, ids_de_respuesta
+from fabrica.publicacion.destinos import REEL
+from fabrica.publicacion.etiquetado import linea_voz_ia
+from fabrica.publicacion.socialbu import ErrorIncierto, SocialBu
+
+log = logging.getLogger("fabrica.publicacion")
+
+
+def textos_reel(titulo: str) -> dict[str, str]:
+    """El mismo texto corto para cada red: el título del reel y la nota de voz generada con IA."""
+    texto = f"{titulo}\n\n{linea_voz_ia()}"
+    return {red: texto for red in REEL}
+
+
+def publicar_reel(
+    sb: SocialBu,
+    textos: dict[str, str],
+    video: Path,
+    publicar_en: datetime,
+    borrador: bool,
+    destinos: dict[str, list[tuple[str, str]]] = REEL,
+    registrar: Callable[[dict], None] | None = None,
+    antes_de_enviar: Callable[[str], None] | None = None,
+) -> list[dict]:
+    """Un post de vídeo por red; el vídeo se sube una sola vez. Un fallo en una red no impide las demás."""
+    resultados: list[dict] = []
+    token: str | None = None
+    for red, cuentas in destinos.items():
+        if red not in textos:
+            continue
+        creando = False
+        try:
+            ids_cuentas = list(sb.resolver_cuentas(cuentas).values())
+            if token is None:
+                token = sb.subir(video)
+            if antes_de_enviar:
+                antes_de_enviar(red)
+            creando = True
+            r = sb.crear_post(ids_cuentas, textos[red], publicar_en, [token], None, borrador)
+            resultado = {"red": red, "ok": True, "ids": ids_de_respuesta(r), "respuesta": r}
+        except Exception as e:  # noqa: BLE001 - una red no tumba a las demás
+            incierta = creando and isinstance(e, ErrorIncierto)
+            log.warning("No se pudo publicar el reel en %s: %s", red, e)
+            resultado = {"red": red, "ok": False, "error": str(e)[:300], "incierta": incierta}
+        resultados.append(resultado)
+        anotar_resultado(registrar, resultado)
+    return resultados

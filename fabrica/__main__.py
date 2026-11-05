@@ -154,6 +154,55 @@ def aprobar(
     typer.echo(f"Enviada la decisión '{decision}' a {run_id}")
 
 
+@app.command()
+def reel(
+    run_id: str,
+    nueva_voz: bool = typer.Option(
+        False, "--nueva-voz", help="Vuelve a escribir el texto y a generar la voz (gasta créditos)"
+    ),
+) -> None:
+    """Genera el reel con voz de una corrida existente; reutiliza la voz ya generada si la hay."""
+    from fabrica.produccion.reel import producir_reel
+
+    resultado = producir_reel(run_id, nueva_voz)
+    typer.echo(f"Reel: {resultado.ruta.resolve()} ({resultado.duracion:.1f} s)")
+    typer.echo(f"Caracteres de voz gastados: {resultado.caracteres_voz}")
+    for aviso in resultado.avisos:
+        typer.echo(f"Aviso: {aviso}")
+
+
+@app.command("publicar-reel")
+def publicar_reel_cmd(run_id: str) -> None:
+    """Envía a SocialBu el reel ya generado de una corrida (borrador o programado según el modo)."""
+    from datetime import UTC, datetime
+
+    from fabrica.estado import repositorio as repo
+    from fabrica.orquestacion.flujo import enviar_reel
+    from fabrica.publicacion.carrusel import proxima_publicacion
+    from fabrica.publicacion.reel import textos_reel
+
+    artefactos = repo.artefactos_de(run_id, "reel")
+    if not artefactos:
+        raise typer.BadParameter(
+            f"La corrida {run_id} no tiene reel: ejecuta `fabrica reel {run_id}`"
+        )
+    for red, texto in textos_reel(artefactos[0][1]["titulo"]).items():
+        repo.guardar_texto_publicacion(run_id, red, "reel", texto)
+    a = cargar()
+    publicar_en = proxima_publicacion(datetime.now(UTC), a.hora_publicacion, a.zona_horaria)
+    resultado = enviar_reel(run_id, a, publicar_en)
+    if resultado is None:
+        typer.echo("El reel de esta corrida no tiene nada pendiente de enviar.")
+        return
+    typer.echo(
+        f"Modo: {resultado['modo']}. Enviado a: {', '.join(resultado['ok']) or 'ninguna red'}"
+    )
+    for red, error in resultado["fallidas"].items():
+        typer.echo(f"Falló {red}: {error}")
+    for red in resultado["inciertas"]:
+        typer.echo(f"Incierto {red}: revísalo en SocialBu antes de reenviar")
+
+
 @telegram_app.command("vincular")
 def telegram_vincular() -> None:
     """Espera un mensaje al bot, guarda su chat_id y confirma."""

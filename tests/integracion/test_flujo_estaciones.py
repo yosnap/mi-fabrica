@@ -7,6 +7,7 @@ siguiente espera. Se salta si no hay base de datos ni fotos de Paulo.
 
 import uuid
 from datetime import date
+from types import SimpleNamespace
 
 import pytest
 from dbos import DBOS, SetWorkflowID
@@ -17,11 +18,14 @@ from fabrica.estaciones.guia import Guia, Paso, Seccion
 from fabrica.estaciones.guion import Bloque, Enfoque, Guion, PropuestaEnfoques, Veredicto
 from fabrica.estaciones.investigacion import AnguloPropuesto, Consultas, Propuesta
 from fabrica.estaciones.miniatura import Miniaturas, Variante
+from fabrica.estaciones.reel import TextoReel
 from fabrica.estaciones.textos_redes import TextosRedes
 from fabrica.estado.repositorio import conexion
 from fabrica.orquestacion.eventos import TEMA_APROBACION, mensaje_aprobacion
+from fabrica.produccion import reel as reel_modulo
 from fabrica.produccion.fotos import expresiones_disponibles
 from fabrica.settings import cargar
+from fabrica.voz.elevenlabs import Palabra, Voz
 
 AJUSTES = cargar()
 pytestmark = pytest.mark.skipif(
@@ -151,12 +155,34 @@ class TelegramFalso:
     def enviar_texto(self, texto):
         ENVIADO.append(("texto", texto))
 
+    def enviar_video(self, ruta, texto=""):
+        ENVIADO.append(("video", ruta.name, texto))
+
     def enviar_documento(self, ruta, texto=""):
         ENVIADO.append(("documento", ruta.name))
 
     def enviar_aprobacion(self, run_id, texto, con_video=False):
         ENVIADO.append(("aprobacion", texto))
         return 1
+
+
+VOZ_GENERADA: list[int] = []
+REEL_ROTO: list[bool] = []
+
+
+def _sintetizar_falso(texto, ajustes):
+    """Sustituye a ElevenLabs: apunta la llamada y devuelve audio y tiempos de mentira."""
+    if REEL_ROTO:
+        raise RuntimeError("ElevenLabs caído")
+    n = len(texto.split())
+    VOZ_GENERADA.append(n // 2)  # cada fragmento de mentira ("Idea 3.") son dos palabras
+    palabras = [Palabra(f"p{i}", i * 0.5, i * 0.5 + 0.4) for i in range(n)]
+    return Voz(b"mp3", palabras, 100)
+
+
+def _montar_falso(rutas, tramos, audio, ass, mp4):
+    mp4.write_bytes(b"mp4")
+    return SimpleNamespace(duracion=12.0, avisos=[])
 
 
 @pytest.fixture(scope="module")
@@ -180,6 +206,20 @@ def dbos_activo(tmp_path_factory):
     parches.setattr(flujo, "BuscadorBrave", BuscadorFalso)
     parches.setattr(flujo, "Telegram", TelegramFalso)
     parches.setattr(flujo, "SocialBu", SocialBuFalso)
+    parches.setattr(reel_modulo, "cargar", lambda: ajustes)
+    parches.setattr(reel_modulo, "crear_cliente", lambda a=None: ("falso", LLMFalso()))
+    parches.setattr(
+        reel_modulo,
+        "redactar_reel",
+        lambda llm, modelo, guion, descripciones: TextoReel(
+            titulo="¿Sabes qué es un worktree?",
+            diapositivas=[1, 2, 3],
+            fragmentos=[f"Idea {i}." for i in range(3)],
+        ),
+    )
+    parches.setattr(reel_modulo, "sintetizar", _sintetizar_falso)
+    parches.setattr(reel_modulo, "duracion_de", lambda ruta: 11.0)
+    parches.setattr(reel_modulo, "montar", _montar_falso)
     iniciar_dbos()
     yield ajustes
     DBOS.destroy()
@@ -191,6 +231,8 @@ def run_id():
     rid = f"prueba-{uuid.uuid4().hex[:8]}"
     ENVIADO.clear()
     POSTS.clear()
+    VOZ_GENERADA.clear()
+    REEL_ROTO.clear()
     yield rid
     with conexion() as con:
         con.execute("delete from fabrica.runs where run_id = %s", (rid,))
@@ -228,7 +270,18 @@ def test_corrida_completa_con_todas_las_estaciones(dbos_activo, run_id):
     assert angulos == [(TITULO, [URL])]  # la fuente inventada se descartó
     assert guiones == [(1, True)]
     assert enfoques == [("banco", 2), ("hoy", 1)]
-    assert artefactos == {"carrusel": 6, "miniatura_A": 1, "miniatura_B": 1, "guia_pdf_1": 1}
+    assert artefactos == {
+        "carrusel": 6,
+        "carrusel_reel": 6,
+        "miniatura_A": 1,
+        "miniatura_B": 1,
+        "guia_pdf_1": 1,
+        "reel": 1,
+    }
+    assert VOZ_GENERADA == [3]
+    # El reel se previsualiza una sola vez y su texto aparece, sin publicarse.
+    assert [e[0] for e in ENVIADO].count("video") == 1
+    assert any(e[0] == "texto" and "REEL (Instagram, Facebook y X)" in e[1] for e in ENVIADO)
     # Telegram recibió: álbum del carrusel, pie de post, álbum de miniaturas, resumen, PDF y aprobación.
     tipos = [e[0] for e in ENVIADO]
     assert tipos.count("album") == 2 and ("album", 6) in ENVIADO and ("album", 2) in ENVIADO
@@ -238,21 +291,58 @@ def test_corrida_completa_con_todas_las_estaciones(dbos_activo, run_id):
     assert tipos.index("aprobacion") > next(
         i for i, e in enumerate(ENVIADO) if e[0] == "texto" and "Textos por red" in e[1]
     )
-    # Tras aprobar: un borrador por red (LinkedIn lleva página y perfil en el mismo post).
-    assert [p["contenido"].split()[2].strip(",") for p in POSTS] == [
+    # Tras aprobar: un borrador por red (LinkedIn lleva página y perfil en el mismo post) y, después,
+    # el reel en las tres redes de vídeo con el mismo vídeo adjunto.
+    assert [p["contenido"].split()[2].strip(",") for p in POSTS[:4]] == [
         "Instagram",
         "Facebook",
         "LinkedIn",
         "para",
     ]
-    assert all(p["borrador"] is True for p in POSTS)
-    assert ("texto", "Borradores creados en SocialBu: instagram, facebook, linkedin, x.") in ENVIADO
+    assert len(POSTS) == 7 and all(p["borrador"] is True for p in POSTS)
+    assert all(p["adjuntos"] == ["token-reel.mp4"] for p in POSTS[4:])
+    assert any(
+        e[0] == "texto"
+        and e[1].startswith("Borradores creados en SocialBu: instagram, facebook, linkedin, x.")
+        and "Reel en SocialBu: instagram, facebook, x." in e[1]
+        for e in ENVIADO
+    )
     with conexion() as con:
         filas = con.execute(
-            "select red, estado, proveedor, id_externo from fabrica.publicaciones where run_id = %s order by id",
+            "select red, estado, proveedor, id_externo, formato from fabrica.publicaciones where run_id = %s order by id",
             (run_id,),
         ).fetchall()
-    assert [(f[0], f[1], f[2]) for f in filas] == [
-        (r, "borrador", "socialbu") for r in ("instagram", "facebook", "linkedin", "x")
-    ]
+    assert [(f[0], f[1], f[2], f[4]) for f in filas] == [
+        (r, "borrador", "socialbu", "carrusel") for r in ("instagram", "facebook", "linkedin", "x")
+    ] + [(r, "borrador", "socialbu", "reel") for r in ("instagram", "facebook", "x")]
     assert all(f[3] for f in filas)  # se guardó el id del post en SocialBu
+
+
+def test_si_el_reel_falla_la_corrida_termina_completada_sin_reel(dbos_activo, run_id):
+    from fabrica.orquestacion.flujo import corre_la_fabrica
+
+    REEL_ROTO.append(True)
+    with SetWorkflowID(run_id):
+        h = DBOS.start_workflow(corre_la_fabrica, run_id, date.today().isoformat())
+    DBOS.send(run_id, mensaje_aprobacion("aprobado", "Paulo", "telegram"), TEMA_APROBACION)
+    assert h.get_result() == "aprobado"
+
+    with conexion() as con:
+        estado = con.execute(
+            "select estado from fabrica.runs where run_id = %s", (run_id,)
+        ).fetchone()
+        artefactos = dict(
+            con.execute(
+                "select tipo, count(*) from fabrica.artefactos where run_id = %s group by 1",
+                (run_id,),
+            ).fetchall()
+        )
+        publicaciones = con.execute(
+            "select count(*) from fabrica.publicaciones where run_id = %s", (run_id,)
+        ).fetchone()
+    assert estado[0] == "completada"
+    assert "reel" not in artefactos and artefactos["carrusel"] == 6
+    assert publicaciones[0] == 4  # el reel no crea publicaciones
+    assert "video" not in [e[0] for e in ENVIADO]
+    assert any(e[0] == "texto" and "El reel no se ha podido producir" in e[1] for e in ENVIADO)
+    assert "aprobacion" in [e[0] for e in ENVIADO]
