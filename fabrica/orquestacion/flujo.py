@@ -28,6 +28,7 @@ from fabrica.produccion.miniatura_png import ESTILOS
 from fabrica.produccion.miniatura_png import renderizar as renderizar_miniatura
 from fabrica.produccion.reel import producir_reel as montar_reel
 from fabrica.publicacion.carrusel import proxima_publicacion, publicar_carrusel
+from fabrica.publicacion.destinos import REEL
 from fabrica.publicacion.reel import publicar_reel, textos_reel
 from fabrica.publicacion.socialbu import SocialBu
 from fabrica.settings import cargar, modelo_para
@@ -333,7 +334,16 @@ def publicar(run_id: str, titulo: str) -> dict:
         datetime.now(UTC), ajustes.hora_publicacion, ajustes.zona_horaria
     )
     resultado = _enviar_carrusel(run_id, titulo, ajustes, publicar_en)
-    resultado["reel"] = enviar_reel(run_id, ajustes, publicar_en)
+    try:
+        resultado["reel"] = enviar_reel(run_id, ajustes, publicar_en)
+    except Exception as e:  # el carrusel ya está en SocialBu: un fallo del reel no tumba la corrida
+        log.exception("No se pudo enviar el reel")
+        resultado["reel"] = {
+            "modo": ajustes.publicacion_modo,
+            "ok": [],
+            "inciertas": {},
+            "fallidas": {red: f"{type(e).__name__}: {e}" for red in REEL},
+        }
     return resultado
 
 
@@ -411,13 +421,13 @@ def enviar_album(run_id: str, rutas: list[str]) -> bool:
 
 
 @DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=5)
-def pedir_aprobacion(run_id: str, resumen: str) -> bool:
+def pedir_aprobacion(run_id: str, resumen: str, con_video: bool = False) -> bool:
     """Envía el paquete a Telegram. Devuelve False si Telegram no está configurado."""
     bot = _bot()
     if bot is None:
         log.warning("Telegram sin configurar; aprueba con: fabrica aprobar %s", run_id)
         return False
-    bot.enviar_aprobacion(run_id, resumen)
+    bot.enviar_aprobacion(run_id, resumen, con_video)
     return True
 
 
@@ -476,8 +486,8 @@ def guardar_aprobacion(run_id: str, decision: str, canal: str, por: str | None) 
 
 
 @DBOS.step(retries_allowed=True, max_attempts=5, interval_seconds=5, backoff_rate=2)
-def descartar_publicaciones(run_id: str) -> None:
-    repo.cancelar_publicaciones(run_id)
+def descartar_publicaciones(run_id: str, formato: str | None = None) -> None:
+    repo.cancelar_publicaciones(run_id, formato)
 
 
 def _resumen_publicacion(pub: dict) -> str:
@@ -496,12 +506,12 @@ def _resumen_publicacion(pub: dict) -> str:
 def _detalle_envio(pub: dict, de: str = "") -> str:
     texto = ""
     if pub["fallidas"]:
-        texto += f"\nFallaron {de}: ".replace("  ", " ") + "; ".join(
+        texto += f"\nFallaron {de}: ".replace(" :", ":") + "; ".join(
             f"{r} ({e})" for r, e in pub["fallidas"].items()
         )
     if pub["inciertas"]:
         texto += f"\nResultado incierto {de}, revisadlo en SocialBu antes de reenviar: ".replace(
-            "  ", " "
+            " ,", ","
         ) + ", ".join(pub["inciertas"])
     return texto
 
@@ -582,6 +592,7 @@ def _corrida(run_id: str, fecha: str) -> str:
         + (f"\n{_linea_reel(reel)}" if reel else "")
         + (f"\n{coste}" if coste else "")
         + (f"\nPendiente: {'; '.join(guion['problemas'])}" if guion["problemas"] else ""),
+        bool(reel),
     )
 
     plazo = cargar().dias_caducidad_aprobacion * 86400
@@ -597,6 +608,8 @@ def _corrida(run_id: str, fecha: str) -> str:
         descartar_publicaciones(run_id)
         marcar_estado(run_id, "archivada", terminado=True)
         return decision
+    if decision == "aprobado_sin_video":
+        descartar_publicaciones(run_id, "reel")
     marcar_estado(run_id, "publicando")
     pub = publicar(run_id, elegido["titulo"])
     _aviso(enviar_mensaje, run_id, _resumen_publicacion(pub))

@@ -88,3 +88,11 @@ def test_los_subtitulos_quedan_dentro_de_la_zona_segura():
     assert (
         ALTO - MARGEN_SUBTITULOS <= ALTO - MARGEN_INFERIOR <= 1430
     )  # por encima de la interfaz de Instagram
+
+
+def test_la_tarjeta_no_parte_palabras_largas():
+    palabras = [Palabra("hola", 0.0, 0.4), Palabra("mundo", 0.5, 1.2)]
+    ass = generar_ass(palabras, 3.0, "¿Qué es la automatización de desarrolladores?")
+    tarjeta = "".join(l for l in ass.splitlines() if ",Titulo," in l)
+    assert "automatización" in tarjeta
+    assert "desarrolladores?" in tarjeta

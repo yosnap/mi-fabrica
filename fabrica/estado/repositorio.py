@@ -228,13 +228,17 @@ def publicaciones_en_vuelo(run_id: str, formato: str) -> dict[str, str | None]:
     return dict(filas)
 
 
-def cancelar_publicaciones(run_id: str) -> None:
-    """Descarta las publicaciones que esperaban aprobación (el paquete se rechazó)."""
+def cancelar_publicaciones(run_id: str, formato: str | None = None) -> None:
+    """Descarta las publicaciones que esperaban aprobación (el paquete se rechazó).
+
+    Con `formato` solo se descartan las de ese formato (p. ej. el reel si se aprueba sin vídeo).
+    """
     with conexion() as con:
         con.execute(
             "update fabrica.publicaciones set estado = 'cancelada'"
-            " where run_id = %s and estado = 'esperando_aprobacion'",
-            (run_id,),
+            " where run_id = %s and estado = 'esperando_aprobacion'"
+            " and (%s::text is null or formato = %s)",
+            (run_id, formato, formato),
         )
 
 

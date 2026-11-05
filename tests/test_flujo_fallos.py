@@ -77,7 +77,11 @@ class Registro:
                 "titulo": "¿Sabes lo que es un worktree?",
             },
         )
-        poner(flujo, "pedir_aprobacion", lambda r, resumen: self.resumenes.append(resumen) or True)
+        poner(
+            flujo,
+            "pedir_aprobacion",
+            lambda r, resumen, con_video=False: self.resumenes.append(resumen) or True,
+        )
 
 
 def _corrida():
@@ -168,3 +172,31 @@ def test_el_resumen_de_aprobacion_incluye_el_coste_de_la_corrida(monkeypatch):
     reg.produccion_normal(monkeypatch)
     _corrida()
     assert "Coste de la corrida: 0.1234 USD" in reg.resumenes[0]
+
+
+def test_aprobar_sin_video_descarta_solo_el_reel(monkeypatch):
+    reg = Registro(monkeypatch, decision="aprobado_sin_video")
+    reg.produccion_normal(monkeypatch)
+    descartes: list[tuple] = []
+    monkeypatch.setattr(flujo, "descartar_publicaciones", lambda *a: descartes.append(a))
+    monkeypatch.setattr(
+        flujo,
+        "publicar",
+        lambda *a: {"modo": "borrador", "ok": ["x"], "fallidas": {}, "inciertas": []},
+    )
+    assert _corrida() == "aprobado_sin_video"
+    assert descartes == [("fabrica-2026-11-04", "reel")]
+
+
+def test_un_fallo_del_reel_no_tumba_el_carrusel_ya_enviado(monkeypatch):
+    ajustes = SimpleNamespace(
+        hora_publicacion="09:00", zona_horaria="Europe/Madrid", publicacion_modo="borrador"
+    )
+    monkeypatch.setattr(flujo, "cargar", lambda: ajustes)
+    ok = {"modo": "borrador", "ok": ["x"], "fallidas": {}, "inciertas": []}
+    monkeypatch.setattr(flujo, "_enviar_carrusel", lambda *a: dict(ok))
+    monkeypatch.setattr(flujo, "enviar_reel", lambda *a: 1 / 0)
+    resultado = flujo.publicar.__wrapped__("r", "t")
+    assert resultado["ok"] == ["x"]
+    assert set(resultado["reel"]["fallidas"]) == {"instagram", "facebook", "x"}
+    assert not flujo._publicacion_fallida(resultado)

@@ -5,6 +5,7 @@ imagen. La voz vive en `fabrica.voz.elevenlabs` y el montaje en `fabrica.producc
 """
 
 import logging
+import re
 
 from pydantic import BaseModel, Field
 
@@ -85,6 +86,11 @@ def revisar(t: TextoReel, diapositivas: int) -> list[str]:
         problemas.append(
             f"El texto debe tener entre {PALABRAS_MIN} y {PALABRAS_MAX} palabras; tiene {palabras}."
         )
+    if re.search(
+        rf"(?<=[\w./@-]){re.escape(WEB)}|{re.escape(WEB)}(?=[\w/@-])",
+        texto_hablado(t).lower(),
+    ):
+        problemas.append(f"Escribe {WEB} solo, sin ruta, sin «www.» ni pegado a otras letras.")
     if t.fragmentos and WEB not in t.fragmentos[-1].lower():
         problemas.append(f"El último fragmento debe invitar a la comunidad con {WEB}.")
     return problemas

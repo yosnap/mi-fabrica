@@ -191,6 +191,9 @@ def publicar_reel_cmd(run_id: str) -> None:
     a = cargar()
     publicar_en = proxima_publicacion(datetime.now(UTC), a.hora_publicacion, a.zona_horaria)
     resultado = enviar_reel(run_id, a, publicar_en)
+    if resultado is None:
+        typer.echo("El reel de esta corrida no tiene nada pendiente de enviar.")
+        return
     typer.echo(
         f"Modo: {resultado['modo']}. Enviado a: {', '.join(resultado['ok']) or 'ninguna red'}"
     )

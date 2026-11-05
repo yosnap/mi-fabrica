@@ -91,7 +91,7 @@ def fin_del_gancho(palabras: list[Palabra]) -> float:
 def _tarjeta(titulo: str, fin: float) -> list[str]:
     """Fondo de marca, título y barra violeta; se funde al acabar. Va por debajo de los subtítulos."""
     t0, t1 = _tiempo(0), _tiempo(fin)
-    texto = "\\N".join(textwrap.wrap(_limpia(titulo), CARACTERES_TITULO))
+    texto = "\\N".join(textwrap.wrap(_limpia(titulo), CARACTERES_TITULO, break_long_words=False))
     fade = "\\fad(0,300)"
     rect = f"m 0 0 l {ANCHO} 0 {ANCHO} {ALTO} 0 {ALTO}"
     barra = "m 450 1130 l 630 1130 630 1144 450 1144"
