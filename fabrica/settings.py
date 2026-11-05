@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     llm_modelo_simple: str = ""
     brave_api_key: str = ""
     socialbu_api_key: str = ""
+    # Voz del reel: la clave y el id de la voz clonada («Paulo 1») en ElevenLabs.
+    elevenlabs_api_key: str = ""
+    elevenlabs_voice_id: str = ""
     # "borrador": los posts se crean como borradores en SocialBu y los lanzas tú.
     # "programar": se programan a la hora indicada, hora de Madrid.
     publicacion_modo: str = "borrador"

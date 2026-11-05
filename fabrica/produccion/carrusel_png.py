@@ -29,10 +29,14 @@ def _logo() -> str:
     return "data:image/png;base64," + base64.b64encode(marca.LOGO.read_bytes()).decode()
 
 
-def html_diapositiva(titulo: str, texto: str, n: int, total: int, cuerpo_px: int) -> str:
+def html_diapositiva(
+    titulo: str, texto: str, n: int, total: int, cuerpo_px: int, para_reel: bool = False
+) -> str:
+    """HTML de una diapositiva. Con `para_reel` se omite la interfaz de carrusel (contador y pista)."""
     primera, ultima = n == 1, n == total
+    cuenta = "" if para_reel else f'<div class="cuenta">{n:02d}/{total:02d}</div>'
     titulo_px = 92 if primera else 70
-    pista = "" if ultima else '<div class="pista">Desliza →</div>'
+    pista = "" if ultima or para_reel else '<div class="pista">Desliza →</div>'
     return f"""<!doctype html><html lang="es"><meta charset="utf-8"><style>
 *{{box-sizing:border-box;margin:0}}
 body{{width:{ANCHO}px;height:{ALTO}px;background:{marca.FONDO};color:{marca.TEXTO};
@@ -49,7 +53,7 @@ h1{{font-size:{titulo_px}px;line-height:1.08;font-weight:800;letter-spacing:-1px
 .pie{{display:flex;justify-content:space-between;font-size:34px;color:{marca.TEXTO_SUAVE};position:relative}}
 .pista{{color:{marca.MAGENTA};font-weight:700}}
 </style><body>
-<div class="cabecera"><img src="{_logo()}" alt="CodeIA"><div class="cuenta">{n:02d}/{total:02d}</div></div>
+<div class="cabecera"><img src="{_logo()}" alt="CodeIA">{cuenta}</div>
 <div class="centro"><div class="barra"></div><h1>{escape(titulo)}</h1>
 <div class="texto" id="texto">{escape(texto)}</div></div>
 <div class="pie"><span>{marca.WEB}</span>{pista}</div>
@@ -64,7 +68,7 @@ def _cabe(page: Page) -> bool:
     )
 
 
-def renderizar(carrusel: Carrusel, destino: Path) -> list[Path]:
+def renderizar(carrusel: Carrusel, destino: Path, para_reel: bool = False) -> list[Path]:
     """Escribe slide-01.png, slide-02.png... en `destino` y devuelve sus rutas."""
     destino.mkdir(parents=True, exist_ok=True)
     total = len(carrusel.diapositivas)
@@ -74,7 +78,7 @@ def renderizar(carrusel: Carrusel, destino: Path) -> list[Path]:
         page = navegador.new_page(viewport={"width": ANCHO, "height": ALTO})
         for n, d in enumerate(carrusel.diapositivas, 1):
             for px in TAMANO_CUERPO:
-                page.set_content(html_diapositiva(d.titulo, d.texto, n, total, px))
+                page.set_content(html_diapositiva(d.titulo, d.texto, n, total, px, para_reel))
                 if _cabe(page):
                     break
             else:

@@ -36,7 +36,7 @@ def test_reintentar_el_carrusel_borra_las_diapositivas_del_intento_anterior(tmp_
     repo = RepoEnMemoria()
     intentos = [_carrusel(9), _carrusel(7)]
 
-    def renderizar(carrusel, carpeta: Path) -> list[Path]:
+    def renderizar(carrusel, carpeta: Path, para_reel: bool = False) -> list[Path]:
         carpeta.mkdir(parents=True, exist_ok=True)
         rutas = []
         for i in range(len(carrusel.diapositivas)):

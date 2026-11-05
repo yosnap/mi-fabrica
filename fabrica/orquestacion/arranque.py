@@ -8,10 +8,11 @@ from fabrica.settings import cargar
 POOL_DBOS = 4
 # DBOS ata cada flujo a una versión de la aplicación. Con la versión automática (hash del código),
 # cualquier cambio dejaría huérfanos los flujos que esperan aprobación hasta 7 días. Se fija a mano:
-# súbela solo si cambias el orden o el nombre de los pasos anteriores a la espera de aprobación (los
-# que se añadan después de ella no rompen las corridas que esperan). Las corridas pendientes de la
-# versión anterior no se recuperan con la nueva: revisa que no haya ninguna esperando antes de subirla.
-VERSION_FLUJO = "2"
+# súbela si cambias, añades, quitas o reordenas pasos anteriores a la espera de aprobación (los que
+# se añadan después de ella no rompen las corridas que esperan). La versión 3 añadió el reel antes
+# de la espera. Las corridas pendientes de la versión anterior no se recuperan con la nueva: revisa
+# que no haya ninguna esperando antes de subirla.
+VERSION_FLUJO = "3"
 
 
 def iniciar_dbos() -> None:

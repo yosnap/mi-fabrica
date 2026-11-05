@@ -6,6 +6,7 @@ import pytest
 
 from fabrica.canales.telegram import ErrorTelegram
 from fabrica.orquestacion import flujo
+from fabrica.publicacion.reel import textos_reel
 
 
 class Registro:
@@ -16,6 +17,7 @@ class Registro:
         self.mensajes: list[str] = []
         self.descartadas: list[str] = []
         self.resumenes: list[str] = []
+        self.videos: list[tuple[str, str]] = []
         self.decision = decision
         poner = monkeypatch.setattr
         poner(flujo, "registrar_run", lambda *a: None)
@@ -25,6 +27,8 @@ class Registro:
             lambda r, e, terminado=False: self.estados.append((e, terminado)),
         )
         poner(flujo, "enviar_mensaje", self._mensaje)
+        poner(flujo, "enviar_video", self._video)
+        poner(flujo, "guardar_textos_reel", lambda r, t: textos_reel(t))
         poner(flujo, "linea_coste", lambda r: "Coste de la corrida: 0.1234 USD")
         poner(flujo, "descartar_publicaciones", self.descartadas.append)
         poner(flujo, "guardar_aprobacion", lambda *a: None)
@@ -33,6 +37,10 @@ class Registro:
 
     def _mensaje(self, run_id: str, texto: str) -> bool:
         self.mensajes.append(texto)
+        return True
+
+    def _video(self, run_id: str, ruta: str, texto: str) -> bool:
+        self.videos.append((ruta, texto))
         return True
 
     def produccion_normal(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -58,7 +66,22 @@ class Registro:
         poner(flujo, "producir_textos", lambda *a: {"x": "texto"})
         poner(flujo, "producir_miniaturas", lambda *a: {"rutas": [], "resumen": "r"})
         poner(flujo, "producir_guia", lambda *a: {"ruta": "g.pdf", "titulo": "G"})
-        poner(flujo, "pedir_aprobacion", lambda r, resumen: self.resumenes.append(resumen) or True)
+        poner(
+            flujo,
+            "producir_reel",
+            lambda r: {
+                "ruta": "reel.mp4",
+                "duracion": 41.4,
+                "caracteres_voz": 500,
+                "avisos": [],
+                "titulo": "¿Sabes lo que es un worktree?",
+            },
+        )
+        poner(
+            flujo,
+            "pedir_aprobacion",
+            lambda r, resumen, con_video=False: self.resumenes.append(resumen) or True,
+        )
 
 
 def _corrida():
@@ -101,7 +124,13 @@ def test_los_avisos_de_telegram_que_fallan_no_tumban_la_corrida(monkeypatch):
     def telegram_caido(*a):
         raise ErrorTelegram("sendMessage: timeout")
 
-    for paso in ("enviar_mensaje", "enviar_album", "enviar_documento", "pedir_aprobacion"):
+    for paso in (
+        "enviar_mensaje",
+        "enviar_album",
+        "enviar_documento",
+        "enviar_video",
+        "pedir_aprobacion",
+    ):
         monkeypatch.setattr(flujo, paso, telegram_caido)
     assert _corrida() == "rechazado"
     assert reg.estados[-1] == ("archivada", True)
@@ -143,3 +172,31 @@ def test_el_resumen_de_aprobacion_incluye_el_coste_de_la_corrida(monkeypatch):
     reg.produccion_normal(monkeypatch)
     _corrida()
     assert "Coste de la corrida: 0.1234 USD" in reg.resumenes[0]
+
+
+def test_aprobar_sin_video_descarta_solo_el_reel(monkeypatch):
+    reg = Registro(monkeypatch, decision="aprobado_sin_video")
+    reg.produccion_normal(monkeypatch)
+    descartes: list[tuple] = []
+    monkeypatch.setattr(flujo, "descartar_publicaciones", lambda *a: descartes.append(a))
+    monkeypatch.setattr(
+        flujo,
+        "publicar",
+        lambda *a: {"modo": "borrador", "ok": ["x"], "fallidas": {}, "inciertas": []},
+    )
+    assert _corrida() == "aprobado_sin_video"
+    assert descartes == [("fabrica-2026-11-04", "reel")]
+
+
+def test_un_fallo_del_reel_no_tumba_el_carrusel_ya_enviado(monkeypatch):
+    ajustes = SimpleNamespace(
+        hora_publicacion="09:00", zona_horaria="Europe/Madrid", publicacion_modo="borrador"
+    )
+    monkeypatch.setattr(flujo, "cargar", lambda: ajustes)
+    ok = {"modo": "borrador", "ok": ["x"], "fallidas": {}, "inciertas": []}
+    monkeypatch.setattr(flujo, "_enviar_carrusel", lambda *a: dict(ok))
+    monkeypatch.setattr(flujo, "enviar_reel", lambda *a: 1 / 0)
+    resultado = flujo.publicar.__wrapped__("r", "t")
+    assert resultado["ok"] == ["x"]
+    assert set(resultado["reel"]["fallidas"]) == {"instagram", "facebook", "x"}
+    assert not flujo._publicacion_fallida(resultado)
