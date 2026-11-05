@@ -17,9 +17,12 @@ def _con_produccion(monkeypatch, decision="rechazado") -> Registro:
 def test_con_reel_se_envia_el_video_una_vez_y_se_muestra_su_texto(monkeypatch):
     reg = _con_produccion(monkeypatch)
     assert _corrida() == "rechazado"
-    assert reg.videos == [("reel.mp4", "Vista previa del reel (0:41). Aún sin publicar.")]
+    assert reg.videos == [
+        ("reel.mp4", "Vista previa del reel (0:41). Se envía a SocialBu solo si aprobáis.")
+    ]
     textos = next(m for m in reg.mensajes if m.startswith("Textos por red"))
-    assert "Reel (aún sin publicar)" in textos and linea_voz_ia() in textos
+    assert "REEL (Instagram, Facebook y X)" in textos and linea_voz_ia() in textos
+    assert "¿Sabes lo que es un worktree?" in textos
     assert "Reel de 0:41 listo, voz: 500 caracteres." in reg.resumenes[0]
 
 
@@ -34,7 +37,7 @@ def test_si_el_reel_falla_se_avisa_y_la_corrida_sigue(monkeypatch):
     assert reg.videos == []
     assert any("El reel no se ha podido producir" in m for m in reg.mensajes)
     textos = next(m for m in reg.mensajes if m.startswith("Textos por red"))
-    assert "Reel" not in textos
+    assert "REEL" not in textos
     assert "Reel de" not in reg.resumenes[0]
     assert ("fallida", True) not in reg.estados
 

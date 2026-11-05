@@ -28,7 +28,7 @@ from fabrica.produccion.miniatura_png import ESTILOS
 from fabrica.produccion.miniatura_png import renderizar as renderizar_miniatura
 from fabrica.produccion.reel import producir_reel as montar_reel
 from fabrica.publicacion.carrusel import proxima_publicacion, publicar_carrusel
-from fabrica.publicacion.etiquetado import linea_voz_ia
+from fabrica.publicacion.reel import publicar_reel, textos_reel
 from fabrica.publicacion.socialbu import SocialBu
 from fabrica.settings import cargar, modelo_para
 
@@ -246,59 +246,95 @@ def producir_textos(run_id: str, titulo: str, pie: str, diapositivas: list[str])
     return por_red
 
 
-@DBOS.step(retries_allowed=True, max_attempts=2, interval_seconds=60)
-def publicar(run_id: str, titulo: str) -> dict:
-    """Envía a SocialBu el carrusel con el texto de cada red: borrador o programado según el modo.
+def _registrador(run_id: str, formato: str, borrador: bool, publicar_en: datetime):
+    """Anota cada red al terminar, para no repetirla en un reintento."""
 
-    Una red cuyo envío empezó y no consta cómo acabó no se reenvía: se devuelve en `inciertas`
-    para revisarla a mano en SocialBu.
-    """
-    ajustes = cargar()
+    def registrar(res: dict) -> None:
+        if res["ok"]:
+            estado = "borrador" if borrador else "programada"
+            ids = ",".join(str(i) for i in res["ids"]) or None
+            repo.marcar_publicacion(run_id, res["red"], formato, estado, ids, publicar_en)
+        elif res.get("incierta"):  # sigue 'en vuelo': puede existir el post
+            repo.marcar_publicacion(
+                run_id, res["red"], formato, "incierta", error="incierto: " + res["error"]
+            )
+        else:
+            repo.marcar_publicacion(run_id, res["red"], formato, "fallida", error=res["error"])
+
+    return registrar
+
+
+def _resumen_envio(resultados: list[dict], en_vuelo: dict[str, str | None], modo: str) -> dict:
+    return {
+        "modo": "borrador" if modo != "programar" else "programar",
+        "ok": [r["red"] for r in resultados if r["ok"]],
+        "fallidas": {r["red"]: r["error"] for r in resultados if not r["ok"] and not r["incierta"]},
+        "inciertas": [*en_vuelo, *(r["red"] for r in resultados if r.get("incierta"))],
+    }
+
+
+def _enviar_carrusel(run_id: str, titulo: str, ajustes, publicar_en: datetime) -> dict:
     modo = ajustes.publicacion_modo
     en_vuelo = list(repo.publicaciones_en_vuelo(run_id, "carrusel"))
     pendientes = repo.publicaciones_pendientes(run_id, "carrusel")
     if not pendientes:
         return {"modo": modo, "ok": [], "fallidas": {}, "inciertas": en_vuelo}
     artefactos = repo.artefactos_de(run_id, "carrusel")
-    rutas = [ajustes.artefactos_dir / ruta for ruta, _ in artefactos]
-    alts = [meta.get("alt", "") for _, meta in artefactos]
     borrador = modo != "programar"
-    publicar_en = proxima_publicacion(
-        datetime.now(UTC), ajustes.hora_publicacion, ajustes.zona_horaria
-    )
-
-    def registrar(
-        res: dict,
-    ) -> None:  # se anota cada red al terminar, para no repetir en un reintento
-        if res["ok"]:
-            estado = "borrador" if borrador else "programada"
-            ids = ",".join(str(i) for i in res["ids"]) or None
-            repo.marcar_publicacion(run_id, res["red"], "carrusel", estado, ids, publicar_en)
-        elif res.get("incierta"):  # sigue 'en vuelo': puede existir el post
-            repo.marcar_publicacion(
-                run_id, res["red"], "carrusel", "incierta", error="incierto: " + res["error"]
-            )
-        else:
-            repo.marcar_publicacion(run_id, res["red"], "carrusel", "fallida", error=res["error"])
-
     resultados = publicar_carrusel(
         SocialBu(ajustes.socialbu_api_key),
         pendientes,
-        rutas,
-        alts,
+        [ajustes.artefactos_dir / ruta for ruta, _ in artefactos],
+        [meta.get("alt", "") for _, meta in artefactos],
         titulo,
         publicar_en,
         borrador,
         ajustes.artefactos_dir / run_id / "publicacion",
-        registrar=registrar,
+        registrar=_registrador(run_id, "carrusel", borrador, publicar_en),
         antes_de_enviar=lambda red: repo.marcar_publicacion(run_id, red, "carrusel", "enviando"),
     )
-    return {
-        "modo": "borrador" if borrador else "programar",
-        "ok": [r["red"] for r in resultados if r["ok"]],
-        "fallidas": {r["red"]: r["error"] for r in resultados if not r["ok"] and not r["incierta"]},
-        "inciertas": [*en_vuelo, *(r["red"] for r in resultados if r.get("incierta"))],
-    }
+    return _resumen_envio(resultados, en_vuelo, modo)
+
+
+def enviar_reel(run_id: str, ajustes, publicar_en: datetime) -> dict | None:
+    """Envía el reel a SocialBu si hay uno pendiente de enviar; None si no hay reel que enviar."""
+    pendientes = repo.publicaciones_pendientes(run_id, "reel")
+    en_vuelo = list(repo.publicaciones_en_vuelo(run_id, "reel"))
+    if not pendientes and not en_vuelo:
+        return None
+    modo = ajustes.publicacion_modo
+    if not pendientes:
+        return {"modo": modo, "ok": [], "fallidas": {}, "inciertas": en_vuelo}
+    artefactos = repo.artefactos_de(run_id, "reel")
+    if not artefactos:
+        raise RuntimeError(f"La corrida {run_id} tiene texto de reel pero no el vídeo")
+    borrador = modo != "programar"
+    resultados = publicar_reel(
+        SocialBu(ajustes.socialbu_api_key),
+        pendientes,
+        ajustes.artefactos_dir / artefactos[0][0],
+        publicar_en,
+        borrador,
+        registrar=_registrador(run_id, "reel", borrador, publicar_en),
+        antes_de_enviar=lambda red: repo.marcar_publicacion(run_id, red, "reel", "enviando"),
+    )
+    return _resumen_envio(resultados, en_vuelo, modo)
+
+
+@DBOS.step(retries_allowed=True, max_attempts=2, interval_seconds=60)
+def publicar(run_id: str, titulo: str) -> dict:
+    """Envía a SocialBu el carrusel y el reel con el texto de cada red: borrador o programado.
+
+    Una red cuyo envío empezó y no consta cómo acabó no se reenvía: se devuelve en `inciertas`
+    para revisarla a mano en SocialBu.
+    """
+    ajustes = cargar()
+    publicar_en = proxima_publicacion(
+        datetime.now(UTC), ajustes.hora_publicacion, ajustes.zona_horaria
+    )
+    resultado = _enviar_carrusel(run_id, titulo, ajustes, publicar_en)
+    resultado["reel"] = enviar_reel(run_id, ajustes, publicar_en)
+    return resultado
 
 
 @DBOS.step(retries_allowed=True, max_attempts=2, interval_seconds=30)
@@ -311,6 +347,7 @@ def producir_reel(run_id: str) -> dict:
         "duracion": round(r.duracion, 1),
         "caracteres_voz": r.caracteres_voz,
         "avisos": r.avisos,
+        "titulo": r.titulo,
     }
 
 
@@ -415,6 +452,15 @@ def _reel_no_fatal(run_id: str) -> dict | None:
         return None
 
 
+@DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=5)
+def guardar_textos_reel(run_id: str, titulo: str) -> dict:
+    """Deja el texto del reel pendiente de aprobación en cada red de vídeo."""
+    textos = textos_reel(titulo)
+    for red, texto in textos.items():
+        repo.guardar_texto_publicacion(run_id, red, "reel", texto)
+    return textos
+
+
 def _linea_reel(reel: dict) -> str:
     voz = f", voz: {reel['caracteres_voz']} caracteres" if reel["caracteres_voz"] else ""
     return f"Reel de {_minutos_segundos(reel['duracion'])} listo{voz}."
@@ -440,13 +486,23 @@ def _resumen_publicacion(pub: dict) -> str:
         if pub["modo"] == "borrador"
         else "Publicaciones programadas"
     )
-    texto = f"{donde}: {', '.join(pub['ok']) or 'ninguna red'}."
+    texto = f"{donde}: {', '.join(pub['ok']) or 'ninguna red'}." + _detalle_envio(pub)
+    if pub.get("reel"):
+        texto += f"\nReel en SocialBu: {', '.join(pub['reel']['ok']) or 'ninguna red'}."
+        texto += _detalle_envio(pub["reel"], "del reel")
+    return texto
+
+
+def _detalle_envio(pub: dict, de: str = "") -> str:
+    texto = ""
     if pub["fallidas"]:
-        texto += "\nFallaron: " + "; ".join(f"{r} ({e})" for r, e in pub["fallidas"].items())
-    if pub["inciertas"]:
-        texto += "\nResultado incierto, revisadlo en SocialBu antes de reenviar: " + ", ".join(
-            pub["inciertas"]
+        texto += f"\nFallaron {de}: ".replace("  ", " ") + "; ".join(
+            f"{r} ({e})" for r, e in pub["fallidas"].items()
         )
+    if pub["inciertas"]:
+        texto += f"\nResultado incierto {de}, revisadlo en SocialBu antes de reenviar: ".replace(
+            "  ", " "
+        ) + ", ".join(pub["inciertas"])
     return texto
 
 
@@ -499,11 +555,13 @@ def _corrida(run_id: str, fecha: str) -> str:
             enviar_video,
             run_id,
             reel["ruta"],
-            f"Vista previa del reel ({_minutos_segundos(reel['duracion'])}). Aún sin publicar.",
+            f"Vista previa del reel ({_minutos_segundos(reel['duracion'])}). "
+            "Se envía a SocialBu solo si aprobáis.",
         )
     secciones = [f"{red.upper()}\n{texto}" for red, texto in textos.items()]
     if reel:
-        secciones.append(f"Reel (aún sin publicar)\n{carrusel['pie_de_post']}\n\n{linea_voz_ia()}")
+        textos_del_reel = guardar_textos_reel(run_id, reel["titulo"])
+        secciones.append(f"REEL (Instagram, Facebook y X)\n{next(iter(textos_del_reel.values()))}")
     _aviso(
         enviar_mensaje,
         run_id,

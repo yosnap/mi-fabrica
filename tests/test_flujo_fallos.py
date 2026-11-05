@@ -6,6 +6,7 @@ import pytest
 
 from fabrica.canales.telegram import ErrorTelegram
 from fabrica.orquestacion import flujo
+from fabrica.publicacion.reel import textos_reel
 
 
 class Registro:
@@ -27,6 +28,7 @@ class Registro:
         )
         poner(flujo, "enviar_mensaje", self._mensaje)
         poner(flujo, "enviar_video", self._video)
+        poner(flujo, "guardar_textos_reel", lambda r, t: textos_reel(t))
         poner(flujo, "linea_coste", lambda r: "Coste de la corrida: 0.1234 USD")
         poner(flujo, "descartar_publicaciones", self.descartadas.append)
         poner(flujo, "guardar_aprobacion", lambda *a: None)
@@ -67,7 +69,13 @@ class Registro:
         poner(
             flujo,
             "producir_reel",
-            lambda r: {"ruta": "reel.mp4", "duracion": 41.4, "caracteres_voz": 500, "avisos": []},
+            lambda r: {
+                "ruta": "reel.mp4",
+                "duracion": 41.4,
+                "caracteres_voz": 500,
+                "avisos": [],
+                "titulo": "¿Sabes lo que es un worktree?",
+            },
         )
         poner(flujo, "pedir_aprobacion", lambda r, resumen: self.resumenes.append(resumen) or True)
 

@@ -25,6 +25,7 @@ class ResultadoReel:
     duracion: float
     caracteres_voz: int
     avisos: list[str]
+    titulo: str = ""
 
 
 def _guardar_voz(carpeta: Path, texto: TextoReel, voz: Voz) -> None:
@@ -108,4 +109,4 @@ def producir_reel(run_id: str, nueva_voz: bool = False) -> ResultadoReel:
         mp4.stat().st_size,
         {"duracion": round(verificacion.duracion, 2), "titulo": texto.titulo, "texto": locucion},
     )
-    return ResultadoReel(mp4, verificacion.duracion, gastados, verificacion.avisos)
+    return ResultadoReel(mp4, verificacion.duracion, gastados, verificacion.avisos, texto.titulo)

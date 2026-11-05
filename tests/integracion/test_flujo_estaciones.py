@@ -281,7 +281,7 @@ def test_corrida_completa_con_todas_las_estaciones(dbos_activo, run_id):
     assert VOZ_GENERADA == [3]
     # El reel se previsualiza una sola vez y su texto aparece, sin publicarse.
     assert [e[0] for e in ENVIADO].count("video") == 1
-    assert any(e[0] == "texto" and "Reel (aún sin publicar)" in e[1] for e in ENVIADO)
+    assert any(e[0] == "texto" and "REEL (Instagram, Facebook y X)" in e[1] for e in ENVIADO)
     # Telegram recibió: álbum del carrusel, pie de post, álbum de miniaturas, resumen, PDF y aprobación.
     tipos = [e[0] for e in ENVIADO]
     assert tipos.count("album") == 2 and ("album", 6) in ENVIADO and ("album", 2) in ENVIADO
@@ -291,23 +291,30 @@ def test_corrida_completa_con_todas_las_estaciones(dbos_activo, run_id):
     assert tipos.index("aprobacion") > next(
         i for i, e in enumerate(ENVIADO) if e[0] == "texto" and "Textos por red" in e[1]
     )
-    # Tras aprobar: un borrador por red (LinkedIn lleva página y perfil en el mismo post).
-    assert [p["contenido"].split()[2].strip(",") for p in POSTS] == [
+    # Tras aprobar: un borrador por red (LinkedIn lleva página y perfil en el mismo post) y, después,
+    # el reel en las tres redes de vídeo con el mismo vídeo adjunto.
+    assert [p["contenido"].split()[2].strip(",") for p in POSTS[:4]] == [
         "Instagram",
         "Facebook",
         "LinkedIn",
         "para",
     ]
-    assert all(p["borrador"] is True for p in POSTS)
-    assert ("texto", "Borradores creados en SocialBu: instagram, facebook, linkedin, x.") in ENVIADO
+    assert len(POSTS) == 7 and all(p["borrador"] is True for p in POSTS)
+    assert all(p["adjuntos"] == ["token-reel.mp4"] for p in POSTS[4:])
+    assert any(
+        e[0] == "texto"
+        and e[1].startswith("Borradores creados en SocialBu: instagram, facebook, linkedin, x.")
+        and "Reel en SocialBu: instagram, facebook, x." in e[1]
+        for e in ENVIADO
+    )
     with conexion() as con:
         filas = con.execute(
-            "select red, estado, proveedor, id_externo from fabrica.publicaciones where run_id = %s order by id",
+            "select red, estado, proveedor, id_externo, formato from fabrica.publicaciones where run_id = %s order by id",
             (run_id,),
         ).fetchall()
-    assert [(f[0], f[1], f[2]) for f in filas] == [
-        (r, "borrador", "socialbu") for r in ("instagram", "facebook", "linkedin", "x")
-    ]
+    assert [(f[0], f[1], f[2], f[4]) for f in filas] == [
+        (r, "borrador", "socialbu", "carrusel") for r in ("instagram", "facebook", "linkedin", "x")
+    ] + [(r, "borrador", "socialbu", "reel") for r in ("instagram", "facebook", "x")]
     assert all(f[3] for f in filas)  # se guardó el id del post en SocialBu
 
 

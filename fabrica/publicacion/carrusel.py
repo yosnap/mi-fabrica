@@ -44,7 +44,7 @@ def _opciones(red: str, titulo: str, alts: list[str]) -> dict:
     return {"media_alt_text": alts[:X_MAX_IMAGENES] if red == "x" else alts}
 
 
-def _anotar(registrar: Callable[[dict], None] | None, resultado: dict) -> None:
+def anotar_resultado(registrar: Callable[[dict], None] | None, resultado: dict) -> None:
     """Un fallo al anotar no debe abortar las demás redes: la red queda como 'en vuelo'."""
     if registrar is None:
         return
@@ -103,5 +103,5 @@ def publicar_carrusel(
             log.warning("No se pudo publicar en %s: %s", red, e)
             resultado = {"red": red, "ok": False, "error": str(e)[:300], "incierta": incierta}
         resultados.append(resultado)
-        _anotar(registrar, resultado)
+        anotar_resultado(registrar, resultado)
     return resultados

@@ -7,4 +7,10 @@ CARRUSEL: dict[str, list[tuple[str, str]]] = {
     "linkedin": [("linkedin.org", "Codeia"), ("linkedin.profile", "Paulo Guachizaca Salcedo")],
     "x": [("twitter.profile", "CodeIA")],
 }
-# Reservadas para cuando haya vídeo: ("google.youtube", "CodeIA"), ("tiktok.profile", "Paulo Guachizaca").
+# El reel va como borrador a las redes de vídeo corto que ya acepta SocialBu.
+REEL: dict[str, list[tuple[str, str]]] = {
+    "instagram": CARRUSEL["instagram"],
+    "facebook": CARRUSEL["facebook"],
+    "x": CARRUSEL["x"],
+}
+# Reservadas para más vídeo: ("google.youtube", "CodeIA"), ("tiktok.profile", "Paulo Guachizaca").
