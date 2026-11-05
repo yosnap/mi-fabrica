@@ -170,12 +170,13 @@ VOZ_GENERADA: list[int] = []
 REEL_ROTO: list[bool] = []
 
 
-def _sintetizar_falso(fragmentos, ajustes):
+def _sintetizar_falso(texto, ajustes):
     """Sustituye a ElevenLabs: apunta la llamada y devuelve audio y tiempos de mentira."""
     if REEL_ROTO:
         raise RuntimeError("ElevenLabs caído")
-    VOZ_GENERADA.append(len(fragmentos))
-    palabras = [Palabra(f"p{i}", i * 0.5, i * 0.5 + 0.4) for i in range(len(fragmentos) * 2)]
+    n = len(texto.split())
+    VOZ_GENERADA.append(n // 2)  # cada fragmento de mentira ("Idea 3.") son dos palabras
+    palabras = [Palabra(f"p{i}", i * 0.5, i * 0.5 + 0.4) for i in range(n)]
     return Voz(b"mp3", palabras, 100)
 
 
@@ -214,7 +215,7 @@ def dbos_activo(tmp_path_factory):
             fragmentos=[f"Idea {i}." for i in range(len(descripciones))]
         ),
     )
-    parches.setattr(reel_modulo, "sintetizar_fragmentos", _sintetizar_falso)
+    parches.setattr(reel_modulo, "sintetizar", _sintetizar_falso)
     parches.setattr(reel_modulo, "duracion_de", lambda ruta: 11.0)
     parches.setattr(reel_modulo, "montar", _montar_falso)
     iniciar_dbos()

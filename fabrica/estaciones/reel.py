@@ -1,4 +1,6 @@
-"""Estación de reel: escribe el texto hablado, un fragmento por diapositiva, para sincronizar voz e imagen.
+"""Estación de reel: escribe un guion hablado continuo, cortado en un tramo por diapositiva.
+
+El texto entero se lee como un solo discurso con hilo; los tramos solo marcan en qué palabra cambia la imagen.
 
 La voz vive en `fabrica.voz.elevenlabs` y el montaje en `fabrica.produccion.reel_mp4`.
 """
@@ -17,11 +19,12 @@ log = logging.getLogger("fabrica.reel")
 
 PALABRAS_MIN = 75
 PALABRAS_MAX = 100
+PALABRAS_MIN_FRAGMENTO = 8  # por debajo suenan a pie de diapositiva, no a explicación
 
 
 class TextoReel(BaseModel):
     fragmentos: list[str] = Field(
-        description="Un fragmento hablado por diapositiva, en el mismo orden que las diapositivas"
+        description="Tramos de un único discurso continuo, uno por diapositiva y en su orden; al unirlos se leen seguidos"
     )
 
 
@@ -39,6 +42,16 @@ def revisar(t: TextoReel, diapositivas: int) -> list[str]:
     vacios = [i for i, f in enumerate(t.fragmentos, 1) if not f.strip()]
     if vacios:
         problemas.append(f"Fragmentos vacíos: {vacios}.")
+    cortos = [
+        i
+        for i, f in enumerate(t.fragmentos, 1)
+        if f.strip() and len(f.split()) < PALABRAS_MIN_FRAGMENTO
+    ]
+    if cortos:
+        problemas.append(
+            f"Los fragmentos {cortos} tienen menos de {PALABRAS_MIN_FRAGMENTO} palabras: "
+            "escribe frases completas, no pies de diapositiva."
+        )
     palabras = len(texto_hablado(t).split())
     if not PALABRAS_MIN <= palabras <= PALABRAS_MAX:
         problemas.append(
@@ -57,13 +70,19 @@ def redactar_reel(
     base = (
         f"{PERFIL}\n{bloque_estilo()}\nGuion del vídeo largo:\n{teleprompter}\n\n"
         f"Diapositivas del carrusel que se verán mientras hablas:\n{listado}\n\n"
-        f"Escribe el texto hablado de un reel vertical de 30 a 45 segundos: entre {PALABRAS_MIN} y "
-        f"{PALABRAS_MAX} palabras en total. Devuelve {len(diapositivas)} fragmentos, uno por "
-        "diapositiva y en su orden: cada fragmento cuenta la idea de su diapositiva. El primero abre "
-        "con un gancho que enganche en la primera frase. El último cierra invitando a la comunidad "
-        f"con {WEB}. Tuteo en plural (vosotros), tono de Paulo hablando, sin muletillas de "
-        "improvisación, solo lo que dice el guion: no inventes datos ni cifras. Sin emojis ni "
-        "indicaciones escénicas: es texto para leer en voz alta."
+        f"Escribe el guion hablado de un reel vertical de 30 a 45 segundos: entre {PALABRAS_MIN} y "
+        f"{PALABRAS_MAX} palabras en total. Es UN solo discurso continuo, como si Paulo se lo "
+        "explicara a alguien que no ve las diapositivas ni ha visto el vídeo largo: con gancho, "
+        "problema, solución paso a paso y cierre, unidos por conectores (por eso, así que, pero, "
+        "entonces) y explicando el porqué de cada cosa. Frases completas de 8 a 20 palabras; "
+        "prohibidas las frases telegráficas de pocas palabras y los pies de diapositiva. "
+        f"Corta el discurso en {len(diapositivas)} fragmentos, uno por diapositiva y en su orden, "
+        "de modo que cada fragmento empiece cuando se muestra esa diapositiva y, leídos todos "
+        "seguidos, suenen como una sola charla. El primero abre con un gancho en la primera "
+        f"frase. El último cierra invitando a la comunidad con {WEB}. Escribe siempre «agentes», "
+        "sin mezclar con anglicismos sueltos. Tuteo en plural (vosotros), tono de Paulo hablando, "
+        "sin muletillas de improvisación, solo lo que dice el guion: no inventes datos ni cifras. "
+        "Sin emojis ni indicaciones escénicas: es texto para leer en voz alta."
     )
     texto = llm.estructurado(base, TextoReel, modelo, max_tokens=2000)
     problemas = revisar(texto, len(diapositivas))

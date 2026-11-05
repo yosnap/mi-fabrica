@@ -29,9 +29,7 @@ def entorno(tmp_path, monkeypatch):
     monkeypatch.setattr(modulo, "modelo_para", lambda *a, **k: "m")
     monkeypatch.setattr(modulo, "crear_cliente", lambda a=None: ("x", object()))
     monkeypatch.setattr(modulo, "redactar_reel", redactar)
-    monkeypatch.setattr(
-        modulo, "sintetizar_fragmentos", lambda fr, aj: sintetizar(" ".join(fr), aj)
-    )
+    monkeypatch.setattr(modulo, "sintetizar", sintetizar)
     monkeypatch.setattr(modulo, "duracion_de", lambda ruta: 1.0)
     monkeypatch.setattr(modulo, "montar", lambda *a: SimpleNamespace(duracion=1.5, avisos=[]))
     monkeypatch.setattr(modulo, "sha256", lambda ruta: "h")

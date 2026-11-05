@@ -35,6 +35,11 @@ def test_revisar_detecta_fragmentos_vacios():
     assert any("vacíos" in p for p in revisar(t, 4))
 
 
+def test_revisar_rechaza_pies_de_diapositiva_telegraficos():
+    problemas = revisar(_texto(14, 98), 14)  # 7 palabras por fragmento
+    assert any("frases completas" in p for p in problemas)
+
+
 def test_texto_hablado_une_los_fragmentos():
     assert texto_hablado(TextoReel(fragmentos=["Hola.", " Adiós "])) == "Hola. Adiós"
 
