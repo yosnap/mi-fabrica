@@ -14,6 +14,7 @@ from fabrica.produccion.reel_ass import generar_ass
 from fabrica.produccion.reel_mp4 import COLA_S, duracion_de, montar, tramos_diapositivas
 from fabrica.settings import cargar, modelo_para
 from fabrica.voz.elevenlabs import Palabra, Voz, sintetizar
+from fabrica.voz.pronunciacion import para_voz, restaurar
 
 log = logging.getLogger("fabrica.reel")
 
@@ -79,7 +80,8 @@ def producir_reel(run_id: str, nueva_voz: bool = False) -> ResultadoReel:
             texto = redactar_reel(
                 llm, modelo_para("texto", ajustes), repo.teleprompter_final(run_id), descripciones
             )
-            voz = sintetizar(" ".join(f.strip() for f in texto.fragmentos), ajustes)
+            hablada = sintetizar(para_voz(" ".join(f.strip() for f in texto.fragmentos)), ajustes)
+            voz = Voz(hablada.audio, restaurar(hablada.palabras), hablada.caracteres)
         gastados = voz.caracteres
     fragmentos = texto.fragmentos
     locucion = " ".join(f.strip() for f in fragmentos)
