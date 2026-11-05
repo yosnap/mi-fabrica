@@ -23,7 +23,7 @@ LINEAS_MAX = 2
 # ASS usa &HAABBGGRR. Magenta de marca #ff008c para lo cantado y blanco para lo pendiente.
 _MAGENTA = "&H008C00FF"
 _BLANCO = "&H00FFFFFF"
-_CONTORNO = "&H00140A06"  # también el fondo de marca #0a0614
+_CONTORNO = "&H0014060A"  # fondo de marca #0a0614 (ASS es azul-verde-rojo)
 _VIOLETA = "&H00FF00AE"
 TAMANO_TITULO = 110
 CARACTERES_TITULO = 13
@@ -106,8 +106,23 @@ def generar_ass(palabras: list[Palabra], duracion: float, titulo: str = "") -> s
     """Documento ASS con una pantalla por grupo de palabras y etiquetas \\k por palabra."""
     paginas = _paginas(palabras)
     inicios = [pag[0][0].inicio for pag in paginas]
-    eventos: list[str] = _tarjeta(titulo, fin_del_gancho(palabras)) if titulo.strip() else []
+    eventos: list[str] = []
+    cubiertas = 0  # páginas de subtítulos que tapa la tarjeta: repetirían el título
+    if titulo.strip():
+        gancho = fin_del_gancho(palabras)
+        fin_tarjeta = gancho
+        for i in range(len(paginas)):
+            fin_pagina = inicios[i + 1] if i + 1 < len(paginas) else duracion
+            if fin_pagina >= gancho - 0.05:
+                # Se retira justo al empezar los subtítulos, si eso no la alarga demasiado.
+                if fin_pagina <= min(gancho + 1.0, TITULO_MAX_S):
+                    fin_tarjeta, cubiertas = fin_pagina, i + 1
+                break
+            cubiertas = i + 1
+        eventos = _tarjeta(titulo, fin_tarjeta)
     for i, pagina in enumerate(paginas):
+        if i < cubiertas:
+            continue
         planas = [p for linea in pagina for p in linea]
         fin = inicios[i + 1] if i + 1 < len(paginas) else duracion
         partes: list[str] = []

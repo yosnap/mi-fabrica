@@ -55,6 +55,21 @@ def test_la_tarjeta_de_titulo_va_bajo_los_subtitulos_y_acaba_con_el_gancho():
     assert all(e.startswith("Dialogue: 2") for e in eventos if ",Karaoke," in e)
 
 
+def test_la_tarjeta_se_retira_cuando_empiezan_los_subtitulos_y_no_se_repite_el_titulo():
+    palabras = [
+        Palabra(w, i * 0.5, i * 0.5 + 0.4)
+        for i, w in enumerate(
+            ["¿Sabes", "lo", "que", "es", "un", "worktree?", "Es", "una", "carpeta", "extra"]
+        )
+    ]
+    ass = generar_ass(palabras, 8.0, "¿Sabes qué es un worktree?")
+    eventos = [l for l in ass.splitlines() if l.startswith("Dialogue")]
+    fin_tarjeta = next(e for e in eventos if ",Titulo," in e).split(",")[2]
+    primer_karaoke = next(e for e in eventos if ",Karaoke," in e).split(",")[1]
+    assert fin_tarjeta == primer_karaoke  # ni se solapan ni queda un hueco
+    assert "worktree?" not in next(e for e in eventos if ",Karaoke," in e)
+
+
 def test_el_final_del_gancho_esta_acotado():
     muchas = [Palabra("a", i, i + 0.5) for i in range(20)]
     assert fin_del_gancho(muchas) == 2.5  # sin punto: el mínimo
