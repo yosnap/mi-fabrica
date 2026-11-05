@@ -5,6 +5,7 @@ La clave nunca aparece en logs ni en errores: solo viaja en la cabecera `xi-api-
 
 import base64
 import binascii
+import re
 from dataclasses import dataclass
 
 import httpx
@@ -16,14 +17,20 @@ URL = "https://api.elevenlabs.io"
 MODELO = "eleven_multilingual_v2"
 FORMATO = "mp3_44100_128"
 MODELO_REGISTRO = f"elevenlabs/{MODELO}"
-# Estabilidad baja y estilo alto: locución enérgica, segura y con pausas, más cercana a hablar en directo.
+# Estilo alto para una locución enérgica y segura; la estabilidad media hace que respete la puntuación.
 AJUSTES_VOZ = {
-    "stability": 0.25,
+    "stability": 0.4,
     "similarity_boost": 0.8,
     "style": 0.7,
     "use_speaker_boost": True,
-    "speed": 1.0,
+    "speed": 0.88,
 }
+# Silencio explícito tras cada signo: a estilo alto la voz se come las pausas que marca la puntuación.
+PAUSA_COMA_S = 0.2
+PAUSA_PUNTO_S = 0.5
+_COMA = re.compile(r"([,;:])\s")
+_PUNTO = re.compile(r"([.?!])\s")
+_ETIQUETA = re.compile(r"^(<break|time=\"[\d.]+s\"|/>)$")
 
 
 class ErrorVoz(RuntimeError):
@@ -42,6 +49,12 @@ class Voz:
     audio: bytes  # mp3
     palabras: list[Palabra]
     caracteres: int
+
+
+def con_pausas(texto: str) -> str:
+    """Añade un silencio explícito tras comas y puntos para que la voz respete la puntuación."""
+    texto = _COMA.sub(lambda m: f'{m.group(1)} <break time="{PAUSA_COMA_S}s" /> ', texto)
+    return _PUNTO.sub(lambda m: f'{m.group(1)} <break time="{PAUSA_PUNTO_S}s" /> ', texto)
 
 
 def palabras_de_alineacion(alineacion: dict) -> list[Palabra]:
@@ -81,6 +94,7 @@ def sintetizar(
         raise ErrorVoz(
             "Faltan ELEVENLABS_API_KEY o ELEVENLABS_VOICE_ID en ~/.config/mi-fabrica/env"
         )
+    enviado = con_pausas(texto)
     try:
         with httpx.Client(
             base_url=URL,
@@ -92,7 +106,7 @@ def sintetizar(
                 f"/v1/text-to-speech/{ajustes.elevenlabs_voice_id}/with-timestamps",
                 params={"output_format": FORMATO},
                 json={
-                    "text": texto,
+                    "text": enviado,
                     "model_id": MODELO,
                     "language_code": "es",
                     "voice_settings": AJUSTES_VOZ,
@@ -106,11 +120,13 @@ def sintetizar(
     try:
         datos = r.json()
         audio = base64.b64decode(datos["audio_base64"], validate=True)
-        palabras = palabras_de_alineacion(datos["alignment"])
+        palabras = [
+            p for p in palabras_de_alineacion(datos["alignment"]) if not _ETIQUETA.match(p.texto)
+        ]
     except (ValueError, KeyError, TypeError, binascii.Error) as e:
         raise ErrorVoz(f"Respuesta de ElevenLabs no válida ({type(e).__name__})") from None
     if not audio or not palabras:
         raise ErrorVoz("ElevenLabs devolvió audio o alineación vacíos")
     # Los caracteres de voz se anotan como entrada del modelo de voz, sin coste conocido.
-    registrar_uso(MODELO_REGISTRO, len(texto), None)
-    return Voz(audio=audio, palabras=palabras, caracteres=len(texto))
+    registrar_uso(MODELO_REGISTRO, len(enviado), None)
+    return Voz(audio=audio, palabras=palabras, caracteres=len(enviado))
