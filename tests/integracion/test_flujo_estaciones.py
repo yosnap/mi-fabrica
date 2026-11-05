@@ -24,6 +24,7 @@ from fabrica.estado.repositorio import conexion
 from fabrica.orquestacion.eventos import TEMA_APROBACION, mensaje_aprobacion
 from fabrica.produccion import reel as reel_modulo
 from fabrica.produccion.fotos import expresiones_disponibles
+from fabrica.publicacion.destinos import REEL
 from fabrica.settings import cargar
 from fabrica.voz.elevenlabs import Palabra, Voz
 
@@ -281,7 +282,10 @@ def test_corrida_completa_con_todas_las_estaciones(dbos_activo, run_id):
     assert VOZ_GENERADA == [3]
     # El reel se previsualiza una sola vez y su texto aparece, sin publicarse.
     assert [e[0] for e in ENVIADO].count("video") == 1
-    assert any(e[0] == "texto" and "REEL (Instagram, Facebook y X)" in e[1] for e in ENVIADO)
+    assert any(
+        e[0] == "texto" and "REEL (Instagram, Facebook, X, YouTube y TikTok)" in e[1]
+        for e in ENVIADO
+    )
     # Telegram recibió: álbum del carrusel, pie de post, álbum de miniaturas, resumen, PDF y aprobación.
     tipos = [e[0] for e in ENVIADO]
     assert tipos.count("album") == 2 and ("album", 6) in ENVIADO and ("album", 2) in ENVIADO
@@ -299,12 +303,12 @@ def test_corrida_completa_con_todas_las_estaciones(dbos_activo, run_id):
         "LinkedIn",
         "para",
     ]
-    assert len(POSTS) == 7 and all(p["borrador"] is True for p in POSTS)
+    assert len(POSTS) == 4 + len(REEL) and all(p["borrador"] is True for p in POSTS)
     assert all(p["adjuntos"] == ["token-reel.mp4"] for p in POSTS[4:])
     assert any(
         e[0] == "texto"
         and e[1].startswith("Borradores creados en SocialBu: instagram, facebook, linkedin, x.")
-        and "Reel en SocialBu: instagram, facebook, x." in e[1]
+        and f"Reel en SocialBu: {', '.join(REEL)}." in e[1]
         for e in ENVIADO
     )
     with conexion() as con:
@@ -314,7 +318,7 @@ def test_corrida_completa_con_todas_las_estaciones(dbos_activo, run_id):
         ).fetchall()
     assert [(f[0], f[1], f[2], f[4]) for f in filas] == [
         (r, "borrador", "socialbu", "carrusel") for r in ("instagram", "facebook", "linkedin", "x")
-    ] + [(r, "borrador", "socialbu", "reel") for r in ("instagram", "facebook", "x")]
+    ] + [(r, "borrador", "socialbu", "reel") for r in REEL]
     assert all(f[3] for f in filas)  # se guardó el id del post en SocialBu
 
 
