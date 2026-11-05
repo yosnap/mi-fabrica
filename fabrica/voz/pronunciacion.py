@@ -1,6 +1,7 @@
 """Cómo se escribe para la voz lo que en pantalla se lee de otra forma.
 
-La voz lee «codeia.dev» como «Codella». Se le manda «CodeIA punto dev» y, al volver, las palabras de
+La voz lee «codeia.dev» como «Codella» y «CodeIA» como «Coda ya». Se le manda «Codeía punto dev», con
+tilde para que separe «í-a», y al volver las palabras de
 esa expresión se juntan otra vez en «codeia.dev» para que los subtítulos y el recuento de palabras por
 diapositiva sigan viendo el texto original.
 """
@@ -11,7 +12,7 @@ from dataclasses import replace
 from fabrica.marca import WEB
 from fabrica.voz.elevenlabs import Palabra
 
-HABLADO = ("CodeIA", "punto", "dev")
+HABLADO = ("Codeía", "punto", "dev")
 _FINAL = re.compile(r"^(dev)([^\w]*)$", re.IGNORECASE)
 _WEB = re.compile(re.escape(WEB), re.IGNORECASE)
 

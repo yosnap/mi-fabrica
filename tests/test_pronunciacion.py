@@ -7,13 +7,13 @@ def _habladas(texto: str) -> list[Palabra]:
 
 
 def test_la_web_se_escribe_como_se_pronuncia():
-    assert para_voz("Pásate por codeia.dev, y ya.") == "Pásate por CodeIA punto dev, y ya."
-    assert para_voz("Mira CodeIA.dev.") == "Mira CodeIA punto dev."
+    assert para_voz("Pásate por codeia.dev, y ya.") == "Pásate por Codeía punto dev, y ya."
+    assert para_voz("Mira CodeIA.dev.") == "Mira Codeía punto dev."
     assert para_voz("Sin web aquí.") == "Sin web aquí."
 
 
 def test_al_volver_la_web_se_junta_con_sus_tiempos_y_su_puntuacion():
-    palabras = _habladas("Pásate por CodeIA punto dev, y ya.")
+    palabras = _habladas("Pásate por Codeía punto dev, y ya.")
     restauradas = restaurar(palabras)
     assert [p.texto for p in restauradas] == ["Pásate", "por", "codeia.dev,", "y", "ya."]
     web = restauradas[2]
@@ -27,5 +27,5 @@ def test_el_recuento_de_palabras_coincide_con_el_texto_original():
 
 
 def test_no_toca_frases_parecidas():
-    palabras = _habladas("CodeIA punto final dev")
-    assert [p.texto for p in restaurar(palabras)] == ["CodeIA", "punto", "final", "dev"]
+    palabras = _habladas("Codeía punto final dev")
+    assert [p.texto for p in restaurar(palabras)] == ["Codeía", "punto", "final", "dev"]
