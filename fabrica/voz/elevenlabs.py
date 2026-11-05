@@ -16,14 +16,13 @@ URL = "https://api.elevenlabs.io"
 MODELO = "eleven_multilingual_v2"
 FORMATO = "mp3_44100_128"
 MODELO_REGISTRO = f"elevenlabs/{MODELO}"
-# Algo más lenta que la velocidad por defecto: a 1.0 la locución sale apurada.
-# Estabilidad media: una sola toma con hilo conserva la entonación natural sin saltar de tono.
+# Estabilidad baja y estilo alto: locución enérgica, segura y con pausas, más cercana a hablar en directo.
 AJUSTES_VOZ = {
-    "stability": 0.5,
-    "similarity_boost": 0.75,
-    "style": 0.2,
+    "stability": 0.25,
+    "similarity_boost": 0.8,
+    "style": 0.7,
     "use_speaker_boost": True,
-    "speed": 0.88,
+    "speed": 1.0,
 }
 
 
