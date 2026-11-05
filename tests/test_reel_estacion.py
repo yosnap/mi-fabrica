@@ -4,11 +4,11 @@ from fabrica.calidad.exigencia import ErrorCalidad
 from fabrica.estaciones.reel import TextoReel, redactar_reel, revisar, texto_hablado
 
 
-def _texto(n: int = 4, palabras: int = 100, cierre: str = "Pasaros por codeia.dev") -> TextoReel:
+def _texto(n: int = 4, palabras: int = 80, cierre: str = "Pásate por codeia.dev") -> TextoReel:
     por_frag = palabras // n
     frags = [" ".join(["palabra"] * por_frag) for _ in range(n - 1)]
     frags.append(" ".join(["palabra"] * (por_frag - 3)) + " " + cierre)
-    return TextoReel(fragmentos=frags)
+    return TextoReel(diapositivas=list(range(1, n + 1)), fragmentos=frags)
 
 
 class LLM:
@@ -21,34 +21,48 @@ class LLM:
 
 
 def test_revisar_acepta_un_texto_correcto():
-    assert revisar(_texto(), 4) == []
+    assert revisar(_texto(), 9) == []
 
 
 def test_revisar_detecta_longitud_fragmentos_y_falta_de_invitacion():
-    problemas = revisar(_texto(3, 40, cierre="Gracias"), 4)
-    assert len(problemas) == 3  # nº de fragmentos, palabras, sin codeia.dev
+    problemas = revisar(_texto(3, 40, cierre="Gracias"), 9)
+    assert len(problemas) == 2  # palabras, sin codeia.dev
 
 
 def test_revisar_detecta_fragmentos_vacios():
     t = _texto()
     t.fragmentos[1] = "  "
-    assert any("vacíos" in p for p in revisar(t, 4))
+    assert any("vacíos" in p for p in revisar(t, 9))
 
 
 def test_revisar_rechaza_pies_de_diapositiva_telegraficos():
-    problemas = revisar(_texto(14, 98), 14)  # 7 palabras por fragmento
+    problemas = revisar(_texto(4, 28), 9)  # 7 palabras por fragmento
     assert any("frases completas" in p for p in problemas)
 
 
+def test_revisar_exige_tres_o_cuatro_diapositivas_validas():
+    assert any("entre 3 y 4" in p for p in revisar(_texto(2, 80), 9))
+    assert any("entre 3 y 4" in p for p in revisar(_texto(5, 80), 9))
+    fuera = _texto(3, 80)
+    fuera.diapositivas = [1, 2, 12]
+    assert any("entre 1 y 9" in p for p in revisar(fuera, 9))
+    desordenadas = _texto(3, 80)
+    desordenadas.diapositivas = [3, 1, 2]
+    assert any("ascendente" in p for p in revisar(desordenadas, 9))
+
+
 def test_texto_hablado_une_los_fragmentos():
-    assert texto_hablado(TextoReel(fragmentos=["Hola.", " Adiós "])) == "Hola. Adiós"
+    assert (
+        texto_hablado(TextoReel(diapositivas=[1, 2], fragmentos=["Hola.", " Adiós "]))
+        == "Hola. Adiós"
+    )
 
 
 def test_reintenta_una_vez_con_los_motivos():
     llm = LLM(_texto(3, 40), _texto())
     t = redactar_reel(llm, "m", "guion", ["a", "b", "c", "d"])
     assert len(t.fragmentos) == 4 and len(llm.prompts) == 2
-    assert "entre 75 y 100" in llm.prompts[1]
+    assert "entre 65 y 85" in llm.prompts[1]
 
 
 def test_si_sigue_mal_tras_el_reintento_falla():

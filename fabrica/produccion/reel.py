@@ -26,10 +26,11 @@ class ResultadoReel:
     avisos: list[str]
 
 
-def _guardar_voz(carpeta: Path, fragmentos: list[str], voz: Voz) -> None:
+def _guardar_voz(carpeta: Path, elegidas: list[int], fragmentos: list[str], voz: Voz) -> None:
     """Guarda la voz y sus tiempos para rehacer el montaje sin volver a gastar voz."""
     (carpeta / "voz.mp3").write_bytes(voz.audio)
     datos = {
+        "diapositivas": elegidas,
         "fragmentos": fragmentos,
         "caracteres": voz.caracteres,
         "palabras": [[p.texto, p.inicio, p.fin] for p in voz.palabras],
@@ -37,13 +38,15 @@ def _guardar_voz(carpeta: Path, fragmentos: list[str], voz: Voz) -> None:
     (carpeta / "voz.json").write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
 
 
-def _voz_guardada(carpeta: Path) -> tuple[list[str], Voz] | None:
+def _voz_guardada(carpeta: Path) -> tuple[list[int], list[str], Voz] | None:
     audio, datos = carpeta / "voz.mp3", carpeta / "voz.json"
     if not (audio.exists() and datos.exists()):
         return None
     d = json.loads(datos.read_text(encoding="utf-8"))
     palabras = [Palabra(*p) for p in d["palabras"]]
-    return d["fragmentos"], Voz(audio.read_bytes(), palabras, d["caracteres"])
+    # Las voces guardadas antes de elegir diapositivas cubrían todo el carrusel.
+    elegidas = d.get("diapositivas") or list(range(1, len(d["fragmentos"]) + 1))
+    return elegidas, d["fragmentos"], Voz(audio.read_bytes(), palabras, d["caracteres"])
 
 
 def producir_reel(run_id: str, nueva_voz: bool = False) -> ResultadoReel:
@@ -56,8 +59,8 @@ def producir_reel(run_id: str, nueva_voz: bool = False) -> ResultadoReel:
     carrusel = repo.artefactos_de(run_id, "carrusel_reel") or repo.artefactos_de(run_id, "carrusel")
     if not carrusel:
         raise RuntimeError(f"La corrida {run_id} no tiene diapositivas de carrusel")
-    rutas = [ajustes.artefactos_dir / ruta for ruta, _ in carrusel]
-    faltan = [r.name for r in rutas if not r.exists()]
+    todas = [ajustes.artefactos_dir / ruta for ruta, _ in carrusel]
+    faltan = [r.name for r in todas if not r.exists()]
     if faltan:
         raise RuntimeError(f"Faltan los ficheros de diapositivas: {faltan}")
     descripciones = [meta.get("alt", "") for _, meta in carrusel]
@@ -65,7 +68,7 @@ def producir_reel(run_id: str, nueva_voz: bool = False) -> ResultadoReel:
     carpeta = ajustes.artefactos_dir / run_id / "reel"
     guardada = None if nueva_voz else _voz_guardada(carpeta)
     if guardada:
-        fragmentos, voz = guardada
+        elegidas, fragmentos, voz = guardada
         gastados = 0
     else:
         _, llm = crear_cliente(ajustes)
@@ -73,7 +76,7 @@ def producir_reel(run_id: str, nueva_voz: bool = False) -> ResultadoReel:
             texto = redactar_reel(
                 llm, modelo_para("texto", ajustes), repo.teleprompter_final(run_id), descripciones
             )
-            fragmentos = texto.fragmentos
+            elegidas, fragmentos = texto.diapositivas, texto.fragmentos
             voz = sintetizar(" ".join(f.strip() for f in fragmentos), ajustes)
         gastados = voz.caracteres
     locucion = " ".join(f.strip() for f in fragmentos)
@@ -81,7 +84,8 @@ def producir_reel(run_id: str, nueva_voz: bool = False) -> ResultadoReel:
     repo.borrar_artefactos(run_id, ["reel"])
     carpeta.mkdir(parents=True, exist_ok=True)
     if not guardada:
-        _guardar_voz(carpeta, fragmentos, voz)
+        _guardar_voz(carpeta, elegidas, fragmentos, voz)
+    rutas = [todas[n - 1] for n in elegidas]
     audio = carpeta / "voz.mp3"
     total = duracion_de(audio) + COLA_S
     tramos = tramos_diapositivas(voz.palabras, [len(f.split()) for f in fragmentos], total)

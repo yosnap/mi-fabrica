@@ -22,7 +22,7 @@ def entorno(tmp_path, monkeypatch):
 
     def redactar(llm, modelo, guion, descripciones):
         llamadas["texto"] += 1
-        return TextoReel(fragmentos=["hola mundo"])
+        return TextoReel(diapositivas=[1], fragmentos=["hola mundo"])
 
     ajustes = SimpleNamespace(artefactos_dir=tmp_path)
     monkeypatch.setattr(modulo, "cargar", lambda: ajustes)
@@ -76,3 +76,27 @@ def test_usa_las_diapositivas_sin_interfaz_si_existen(entorno, monkeypatch):
     monkeypatch.setattr(modulo, "montar", montar)
     modulo.producir_reel("r1")
     assert montadas == [["carrusel_reel.png"]]
+
+
+def test_solo_monta_las_diapositivas_elegidas(entorno, monkeypatch):
+    montadas = []
+    carpeta = modulo.cargar().artefactos_dir / "r1"
+    for n in (1, 2, 3):
+        (carpeta / f"s{n}.png").write_bytes(b"png")
+    monkeypatch.setattr(
+        modulo.repo, "artefactos_de", lambda run_id, tipo: [(f"r1/s{n}.png", {}) for n in (1, 2, 3)]
+    )
+    monkeypatch.setattr(
+        modulo,
+        "redactar_reel",
+        lambda *a: TextoReel(diapositivas=[3], fragmentos=["hola mundo"]),
+    )
+
+    def montar(rutas, tramos, audio, ass, mp4):
+        montadas.append([r.name for r in rutas])
+        mp4.write_bytes(b"mp4")
+        return SimpleNamespace(duracion=1.5, avisos=[])
+
+    monkeypatch.setattr(modulo, "montar", montar)
+    modulo.producir_reel("r1")
+    assert montadas == [["s3.png"]]

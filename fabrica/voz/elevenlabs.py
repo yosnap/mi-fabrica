@@ -23,7 +23,7 @@ AJUSTES_VOZ = {
     "similarity_boost": 0.75,
     "style": 0.2,
     "use_speaker_boost": True,
-    "speed": 0.93,
+    "speed": 0.88,
 }
 
 

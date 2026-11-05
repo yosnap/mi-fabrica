@@ -212,7 +212,7 @@ def dbos_activo(tmp_path_factory):
         reel_modulo,
         "redactar_reel",
         lambda llm, modelo, guion, descripciones: TextoReel(
-            fragmentos=[f"Idea {i}." for i in range(len(descripciones))]
+            diapositivas=[1, 2, 3], fragmentos=[f"Idea {i}." for i in range(3)]
         ),
     )
     parches.setattr(reel_modulo, "sintetizar", _sintetizar_falso)
@@ -276,7 +276,7 @@ def test_corrida_completa_con_todas_las_estaciones(dbos_activo, run_id):
         "guia_pdf_1": 1,
         "reel": 1,
     }
-    assert VOZ_GENERADA == [6]
+    assert VOZ_GENERADA == [3]
     # El reel se previsualiza una sola vez y su texto aparece, sin publicarse.
     assert [e[0] for e in ENVIADO].count("video") == 1
     assert any(e[0] == "texto" and "Reel (aún sin publicar)" in e[1] for e in ENVIADO)

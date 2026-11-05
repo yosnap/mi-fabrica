@@ -1,8 +1,7 @@
-"""Estación de reel: escribe un guion hablado continuo, cortado en un tramo por diapositiva.
+"""Estación de reel: elige UNA idea del carrusel y escribe un guion hablado continuo para explicarla.
 
-El texto entero se lee como un solo discurso con hilo; los tramos solo marcan en qué palabra cambia la imagen.
-
-La voz vive en `fabrica.voz.elevenlabs` y el montaje en `fabrica.produccion.reel_mp4`.
+El texto entero se lee como un solo discurso con hilo; los tramos solo marcan en qué palabra cambia la
+imagen. La voz vive en `fabrica.voz.elevenlabs` y el montaje en `fabrica.produccion.reel_mp4`.
 """
 
 import logging
@@ -17,14 +16,21 @@ from fabrica.perfil import PERFIL
 
 log = logging.getLogger("fabrica.reel")
 
-PALABRAS_MIN = 75
-PALABRAS_MAX = 100
+PALABRAS_MIN = 65
+PALABRAS_MAX = 85
 PALABRAS_MIN_FRAGMENTO = 8  # por debajo suenan a pie de diapositiva, no a explicación
+DIAPOSITIVAS_MIN = 3
+DIAPOSITIVAS_MAX = 4
 
 
 class TextoReel(BaseModel):
+    diapositivas: list[int] = Field(
+        description="Números (desde 1) de las 3 o 4 diapositivas del carrusel que explican la idea elegida, "
+        "en orden ascendente"
+    )
     fragmentos: list[str] = Field(
-        description="Tramos de un único discurso continuo, uno por diapositiva y en su orden; al unirlos se leen seguidos"
+        description="Tramos de un único discurso continuo, uno por diapositiva elegida y en su orden; "
+        "al unirlos se leen seguidos"
     )
 
 
@@ -35,9 +41,20 @@ def texto_hablado(t: TextoReel) -> str:
 def revisar(t: TextoReel, diapositivas: int) -> list[str]:
     """Problemas comprobables del texto hablado; vacío si cumple."""
     problemas: list[str] = []
-    if len(t.fragmentos) != diapositivas:
+    if not DIAPOSITIVAS_MIN <= len(t.diapositivas) <= DIAPOSITIVAS_MAX:
         problemas.append(
-            f"Debe haber exactamente un fragmento por diapositiva ({diapositivas}); hay {len(t.fragmentos)}."
+            f"Elige entre {DIAPOSITIVAS_MIN} y {DIAPOSITIVAS_MAX} diapositivas; has elegido {len(t.diapositivas)}."
+        )
+    if t.diapositivas != sorted(set(t.diapositivas)) or any(
+        not 1 <= d <= diapositivas for d in t.diapositivas
+    ):
+        problemas.append(
+            f"Las diapositivas deben ser números distintos entre 1 y {diapositivas}, en orden ascendente."
+        )
+    if len(t.fragmentos) != len(t.diapositivas):
+        problemas.append(
+            f"Debe haber exactamente un fragmento por diapositiva elegida ({len(t.diapositivas)}); "
+            f"hay {len(t.fragmentos)}."
         )
     vacios = [i for i, f in enumerate(t.fragmentos, 1) if not f.strip()]
     if vacios:
@@ -65,30 +82,34 @@ def revisar(t: TextoReel, diapositivas: int) -> list[str]:
 def redactar_reel(
     llm: ClienteLLM, modelo: str, teleprompter: str, diapositivas: list[str]
 ) -> TextoReel:
-    """Escribe lo que dirá la voz del reel; si incumple las reglas, reintenta una vez con los motivos."""
+    """Elige la idea y escribe lo que dirá la voz; si incumple las reglas, reintenta con los motivos."""
     listado = "\n".join(f"{i}. {d}" for i, d in enumerate(diapositivas, 1))
     base = (
         f"{PERFIL}\n{bloque_estilo()}\nGuion del vídeo largo:\n{teleprompter}\n\n"
-        f"Diapositivas del carrusel que se verán mientras hablas:\n{listado}\n\n"
-        f"Escribe el guion hablado de un reel vertical de 30 a 45 segundos: entre {PALABRAS_MIN} y "
-        f"{PALABRAS_MAX} palabras en total. Es UN solo discurso continuo, como si Paulo se lo "
-        "explicara a alguien que no ve las diapositivas ni ha visto el vídeo largo: con gancho, "
-        "problema, solución paso a paso y cierre, unidos por conectores (por eso, así que, pero, "
-        "entonces) y explicando el porqué de cada cosa. Frases completas de 8 a 20 palabras, salvo "
-        "alguna muy corta de énfasis dentro de un fragmento; prohibidos los pies de diapositiva. "
-        f"Corta el discurso en {len(diapositivas)} fragmentos, uno por diapositiva y en su orden, "
-        "de modo que cada fragmento empiece cuando se muestra esa diapositiva y, leídos todos "
-        "seguidos, suenen como una sola charla. El primero abre con un gancho en la primera "
-        f"frase. El último cierra invitando a la comunidad con {WEB}. Escribe siempre «agentes», "
-        "sin mezclar con anglicismos sueltos. En este reel háblale al espectador en singular "
-        "(«revisa», «pásate», «si quieres»), aunque el estilo de arriba use el plural: un reel se "
-        "oye de uno en uno. Que no suene a lista de pasos: incluye UN ejemplo concreto y vívido "
-        "(qué pasa de verdad si no lo haces) y razona el porqué en voz alta. La entonación de la "
-        "voz sale de la puntuación, así que escribe con ritmo: mezcla frases largas con alguna muy "
-        "corta para dar énfasis, usa una pregunta retórica, comas donde se respira y puntos donde "
-        "se hace una pausa. Tono de Paulo hablando, sin muletillas de improvisación, solo lo que "
-        "dice el guion: no inventes datos ni cifras. Sin emojis ni indicaciones escénicas: es "
-        "texto para leer en voz alta."
+        f"Diapositivas del carrusel:\n{listado}\n\n"
+        "Escribe el guion hablado de un reel vertical de unos 35 segundos que explique UNA sola "
+        "idea del carrusel, la más fácil de entender para alguien que no sabe del tema. Elige "
+        f"entre {DIAPOSITIVAS_MIN} y {DIAPOSITIVAS_MAX} diapositivas que cuenten esa idea y deja "
+        "fuera el resto aunque sea interesante: no hace falta cubrir el carrusel. El reel solo "
+        "enseña esas diapositivas, así que lo que dices debe coincidir con lo que se ve en cada "
+        f"una. Entre {PALABRAS_MIN} y {PALABRAS_MAX} palabras en total.\n\n"
+        "Cómo explicarlo: un gancho en la primera frase; qué problema hay y por qué ocurre, con "
+        "UN ejemplo concreto y vívido (qué pasa de verdad); cómo se resuelve, paso a paso; y el "
+        f"cierre invitando a la comunidad con {WEB}. Una idea por frase y lenguaje llano: la "
+        "primera vez que uses un término técnico (worktree, merge, prompt...) explícalo en media "
+        "frase. Si la noticia no es la idea, resúmela en una sola frase o déjala fuera. Es UN solo "
+        "discurso continuo, con conectores (por eso, así que, pero, entonces) y razonando el "
+        "porqué en voz alta; los fragmentos solo cortan ese discurso en un tramo por diapositiva "
+        "elegida, de modo que leídos seguidos suenen como una sola charla. Frases completas de 8 "
+        "a 20 palabras, salvo alguna muy corta de énfasis; prohibidos los pies de diapositiva y "
+        "las frases telegráficas.\n\n"
+        "Escribe siempre «agentes», sin mezclar con anglicismos sueltos. En este reel háblale al "
+        "espectador en singular («revisa», «pásate», «si quieres»), aunque el estilo de arriba use "
+        "el plural: un reel se oye de uno en uno. La entonación de la voz sale de la puntuación: "
+        "comas donde se respira, puntos donde se hace una pausa y alguna pregunta retórica. Tono "
+        "de Paulo hablando, sin muletillas de improvisación, solo lo que dice el guion: no "
+        "inventes datos ni cifras. Sin emojis ni indicaciones escénicas: es texto para leer en "
+        "voz alta."
     )
     texto = llm.estructurado(base, TextoReel, modelo, max_tokens=2000)
     problemas = revisar(texto, len(diapositivas))
