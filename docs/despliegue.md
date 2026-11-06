@@ -8,6 +8,7 @@ La fábrica corre como servicio de launchd (`com.sn4p.fabrica`) y se gestiona co
 - `VERSION_FLUJO` (en `fabrica/orquestacion/arranque.py`) identifica la versión del flujo. Solo se cambia cuando el flujo se vuelve incompatible con corridas en curso, y entonces una corrida en espera de la versión anterior no se recupera.
 - Es seguro añadir pasos nuevos después de la espera de aprobación. Cambiar, quitar o reordenar pasos anteriores a ella exige subir `VERSION_FLUJO`. La versión 3 añadió, antes de la aprobación, la producción del reel con voz y su vista previa en Telegram; las corridas en espera de la versión 2 no se recuperan al actualizar.
 - El reel es un paso no fatal: si ElevenLabs, ffmpeg o la cuota fallan, la corrida avisa por Telegram y sigue sin reel. Se previsualiza en Telegram y, tras aprobar, se envía a SocialBu como borrador en Instagram, Facebook, X, YouTube (Shorts) y TikTok (con «aprobar sin vídeo» no se envía). La voz se guarda en `voz.json` junto al reel, así que un reintento o `fabrica reel` no vuelve a gastar créditos de ElevenLabs.
+- La corrida nocturna está **en pausa** (`CORRIDA_NOCTURNA_ACTIVA=false`, el valor por defecto) hasta tener una investigación de competencia y una redacción publicables. Al arrancar se quita la programación guardada. `fabrica correr` sigue funcionando a mano; para reactivar la de las 01:00, pon `CORRIDA_NOCTURNA_ACTIVA=true` y reinstala el servicio.
 - Si el Mac estuvo parado, los días perdidos no se recuperan: solo corre la noche siguiente.
 
 ## Vídeo largo

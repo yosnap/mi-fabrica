@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     telegram_chat_id: int | None = None
     zona_horaria: str = "Europe/Madrid"
     cron_nocturno: str = "0 1 * * *"
+    # La corrida nocturna está en pausa hasta tener una investigación de competencia y una redacción
+    # que Paulo dé por publicables. `fabrica correr` sigue funcionando a mano.
+    corrida_nocturna_activa: bool = False
     dias_caducidad_aprobacion: int = 7
     # Vídeo largo: carpeta donde dejas el .mp4 para que se edite solo, hora de la edición y ubicación
     # de la skill `directos-codeia`, de la que se usan los scripts.
