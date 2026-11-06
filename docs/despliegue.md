@@ -10,6 +10,15 @@ La fábrica corre como servicio de launchd (`com.sn4p.fabrica`) y se gestiona co
 - El reel es un paso no fatal: si ElevenLabs, ffmpeg o la cuota fallan, la corrida avisa por Telegram y sigue sin reel. Se previsualiza en Telegram y, tras aprobar, se envía a SocialBu como borrador en Instagram, Facebook, X, YouTube (Shorts) y TikTok (con «aprobar sin vídeo» no se envía). La voz se guarda en `voz.json` junto al reel, así que un reintento o `fabrica reel` no vuelve a gastar créditos de ElevenLabs.
 - Si el Mac estuvo parado, los días perdidos no se recuperan: solo corre la noche siguiente.
 
+## Vídeo largo
+
+- Deja el `.mp4` en `VIDEO_LARGO_DIR` (por defecto `/Volumes/EVO990/Video Projects/Codeia/Para editar`). A las 02:30 (`CRON_VIDEO_LARGO`) la fábrica revisa la carpeta y edita, de uno en uno, los vídeos que lleven al menos 5 minutos quietos. Para no esperar a esa hora: `fabrica video-largo encargar <ruta>`.
+- La edición la hace la skill `directos-codeia` (`DIRECTOS_SKILL_DIR`, por defecto `~/.claude/skills/directos-codeia`) con `FC_SIN_APP=1`: FilmCraft trabaja con su motor de línea de comandos y no hace falta abrir la app. Necesita `filmcraft-cli`, `ffmpeg`, `whisper-cli` y `tesseract` en el PATH del servicio.
+- El mapa de contenido (capítulos, rótulos, demos, prescindibles y esperas) lo escribe el modelo de texto. Del vocabulario solo se aplican las reglas ya guardadas; las palabras dudosas salen en el aviso.
+- Los secretos vistos en pantalla (claves, tokens, IBAN, tarjetas) se cortan solos; correos, teléfonos e IPs solo se avisan. El vídeo se sube a YouTube **privado** con su miniatura y Telegram avisa con el enlace. Publicarlo es cosa tuya.
+- Al terminar, el original y todo lo generado quedan en `publicados/<título> <fecha>/`, dentro de la carpeta vigilada. Si algo falla, el vídeo sigue en la carpeta y llega un aviso; se repite con `fabrica video-largo encargar`.
+- El coste de los modelos del vídeo largo no se anota en el registro de coste de las corridas.
+
 ## Coste de los modelos
 
 - El coste de cada corrida se ve en `fabrica estado` y en el resumen de Telegram. Los precios por modelo están en `fabrica/llm/consumo.py` y hay que cotejarlos con la factura de OpenRouter.

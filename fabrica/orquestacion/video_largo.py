@@ -1,0 +1,142 @@
+"""Flujo del vídeo largo: detecta lo que dejas en la carpeta vigilada, lo edita de madrugada con la skill
+`directos-codeia`, lo sube a YouTube como privado y te avisa por Telegram. Solo encadena pasos."""
+
+import logging
+from pathlib import Path
+from typing import Any
+
+from dbos import DBOS, SetWorkflowID
+from dbos._error import DBOSAwaitedWorkflowCancelledError, DBOSWorkflowCancelledError
+
+from fabrica.llm.clientes import crear_cliente
+from fabrica.orquestacion.flujo import enviar_mensaje
+from fabrica.settings import cargar, modelo_para
+from fabrica.video_largo import proceso
+from fabrica.video_largo.carpeta import id_flujo, videos_nuevos
+from fabrica.video_largo.ficha import Ficha
+
+log = logging.getLogger("fabrica.video_largo")
+
+COLA_VIDEO = "video-largo"
+CANCELACIONES = (DBOSWorkflowCancelledError, DBOSAwaitedWorkflowCancelledError)
+# Orden de la skill: primero el análisis, que alimenta el mapa; después el montaje y la exportación.
+PASOS_ANALISIS = ("silencios", "transcribir", "corregir", "texto")
+PASOS_MONTAJE = (
+    "montar",
+    "revisar",
+    "zoom",
+    "intro",
+    "subtitulos",
+    "sensibles",
+    "cortar-sensibles",
+    "exportar",
+)
+
+# Los pasos de la skill se pueden repetir: si el servicio se reinicia a medias, se retoma el que no acabó.
+paso_repetible = DBOS.step(retries_allowed=True, max_attempts=2, interval_seconds=60)
+
+
+@DBOS.step()
+def listar_videos() -> list[tuple[str, str]]:
+    """(ruta, identificador del flujo) de cada vídeo listo en la carpeta vigilada."""
+    return [(str(v), id_flujo(v)) for v in videos_nuevos(cargar().video_largo_dir)]
+
+
+@DBOS.workflow()
+def buscar_videos(hora: Any, contexto: Any) -> int:
+    """Disparado a la hora programada: encola la edición de cada vídeo nuevo."""
+    encontrados = listar_videos()
+    for ruta, flujo_id in encontrados:
+        with SetWorkflowID(flujo_id):
+            DBOS.enqueue_workflow(COLA_VIDEO, procesar_video_largo, ruta)
+    return len(encontrados)
+
+
+@paso_repetible
+def preparar_paso(ruta: str) -> None:
+    proceso.preparar(cargar(), Path(ruta))
+
+
+@paso_repetible
+def paso_skill(ruta: str, nombre: str) -> None:
+    proceso.paso(cargar(), Path(ruta), nombre)
+
+
+@paso_repetible
+def mapa_paso(ruta: str) -> None:
+    ajustes = cargar()
+    _, llm = crear_cliente(ajustes)
+    proceso.crear_mapa(ajustes, llm, modelo_para("texto", ajustes), Path(ruta))
+
+
+@paso_repetible
+def ficha_paso(ruta: str) -> dict:
+    ajustes = cargar()
+    _, llm = crear_cliente(ajustes)
+    return proceso.crear_ficha(ajustes, llm, modelo_para("texto", ajustes), Path(ruta)).model_dump()
+
+
+@paso_repetible
+def miniatura_paso(ruta: str, ficha: dict) -> str:
+    ajustes = cargar()
+    _, llm = crear_cliente(ajustes)
+    modelo = modelo_para("texto", ajustes)
+    return str(proceso.crear_miniatura(ajustes, llm, modelo, Path(ruta), Ficha(**ficha)))
+
+
+@DBOS.step(retries_allowed=True, max_attempts=2, interval_seconds=120)
+def subir_paso(ruta: str, titulo: str, miniatura: str) -> str:
+    """Sube a YouTube como privado, archiva y devuelve el texto del aviso."""
+    resultado = proceso.publicar(
+        cargar(), Path(ruta), titulo, Path(miniatura) if miniatura else None
+    )
+    return proceso.aviso(resultado)
+
+
+def _miniatura_no_fatal(ruta: str, ficha: dict) -> str:
+    """Sin miniatura el vídeo se sube igual y la pones tú al revisarlo."""
+    try:
+        return miniatura_paso(ruta, ficha)
+    except CANCELACIONES:
+        raise
+    except Exception as e:  # noqa: BLE001 - la miniatura es opcional: nunca tumba el vídeo ya editado
+        log.warning("No se pudo crear la miniatura de %s: %s: %s", ruta, type(e).__name__, e)
+        return ""
+
+
+@DBOS.workflow()
+def procesar_video_largo(ruta: str) -> str:
+    flujo_id = DBOS.workflow_id or id_flujo(Path(ruta))
+    try:
+        return _procesar(ruta, flujo_id)
+    except CANCELACIONES:
+        raise
+    except Exception as e:
+        log.error("La edición de %s falló: %s: %s", ruta, type(e).__name__, e)
+        try:
+            enviar_mensaje(
+                flujo_id,
+                f"La edición del vídeo largo {Path(ruta).name} falló: {type(e).__name__}: "
+                f"{str(e)[:300]}\nEl vídeo sigue en la carpeta; se reintentará con "
+                "`fabrica video-largo encargar`.",
+            )
+        except Exception:  # no se pierde el error original por no poder avisar
+            log.exception("No se pudo avisar del fallo por Telegram")
+        raise
+
+
+def _procesar(ruta: str, flujo_id: str) -> str:
+    preparar_paso(ruta)
+    for nombre in PASOS_ANALISIS:
+        paso_skill(ruta, nombre)
+    mapa_paso(ruta)
+    for nombre in PASOS_MONTAJE:
+        paso_skill(ruta, nombre)
+    ficha = ficha_paso(ruta)
+    miniatura = _miniatura_no_fatal(ruta, ficha)
+    texto = subir_paso(ruta, ficha["titulo"], miniatura)
+    try:
+        enviar_mensaje(flujo_id, texto)
+    except Exception:
+        log.exception("No se pudo avisar por Telegram de %s", ruta)
+    return texto

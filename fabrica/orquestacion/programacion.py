@@ -8,9 +8,11 @@ from dbos import DBOS, ScheduleInput, SetWorkflowID
 
 from fabrica.orquestacion.eventos import COLA, run_id_para
 from fabrica.orquestacion.flujo import corre_la_fabrica
+from fabrica.orquestacion.video_largo import COLA_VIDEO, buscar_videos
 from fabrica.settings import cargar
 
 NOMBRE_PROGRAMACION = "fabrica-nocturna"
+NOMBRE_BUSQUEDA_VIDEOS = "fabrica-video-largo"
 ESPACIO_ENTRE_CORRIDAS_S = 1800
 
 
@@ -29,6 +31,8 @@ def aplicar_programacion() -> None:
     # así que no se limita lo que corre a la vez sino cuántas empiezan por periodo: si se lanzan
     # varias corridas seguidas a mano, arrancan escalonadas y no todas a la vez.
     DBOS.register_queue(COLA, limiter={"limit": 1, "period": ESPACIO_ENTRE_CORRIDAS_S})
+    # La edición del vídeo largo es pesada (Whisper y el render): de una en una.
+    DBOS.register_queue(COLA_VIDEO, concurrency=1)
     entrada: ScheduleInput = {
         "schedule_name": NOMBRE_PROGRAMACION,
         "workflow_fn": disparador,
@@ -36,4 +40,11 @@ def aplicar_programacion() -> None:
         "cron_timezone": ajustes.zona_horaria,
         "automatic_backfill": False,  # los días en que el servicio estuvo parado no se recuperan,
     }
-    DBOS.apply_schedules([entrada])
+    busqueda: ScheduleInput = {
+        "schedule_name": NOMBRE_BUSQUEDA_VIDEOS,
+        "workflow_fn": buscar_videos,
+        "schedule": ajustes.cron_video_largo,
+        "cron_timezone": ajustes.zona_horaria,
+        "automatic_backfill": False,
+    }
+    DBOS.apply_schedules([entrada, busqueda])

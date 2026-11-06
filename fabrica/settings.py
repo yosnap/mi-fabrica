@@ -39,6 +39,11 @@ class Settings(BaseSettings):
     zona_horaria: str = "Europe/Madrid"
     cron_nocturno: str = "0 1 * * *"
     dias_caducidad_aprobacion: int = 7
+    # Vídeo largo: carpeta donde dejas el .mp4 para que se edite solo, hora de la edición y ubicación
+    # de la skill `directos-codeia`, de la que se usan los scripts.
+    video_largo_dir: Path = Path("/Volumes/EVO990/Video Projects/Codeia/Para editar")
+    cron_video_largo: str = "30 2 * * *"
+    directos_skill_dir: Path = Path.home() / ".claude" / "skills" / "directos-codeia"
     artefactos_dir: Path = Path("artefactos")
     fotos_dir: Path = FICHERO_USUARIO.parent / "fotos"
 
