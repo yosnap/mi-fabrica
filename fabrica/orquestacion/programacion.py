@@ -8,6 +8,7 @@ from dbos import DBOS, ScheduleInput, SetWorkflowID
 
 from fabrica.orquestacion.eventos import COLA, run_id_para
 from fabrica.orquestacion.flujo import corre_la_fabrica
+from fabrica.orquestacion.shorts import COLA_SHORTS
 from fabrica.orquestacion.video_largo import COLA_VIDEO, buscar_videos
 from fabrica.settings import cargar
 
@@ -33,6 +34,8 @@ def aplicar_programacion() -> None:
     DBOS.register_queue(COLA, limiter={"limit": 1, "period": ESPACIO_ENTRE_CORRIDAS_S})
     # La edición del vídeo largo es pesada (Whisper y el render): de una en una.
     DBOS.register_queue(COLA_VIDEO, concurrency=1)
+    # Cada short espera tu aprobación hasta 7 días: sin límite de concurrencia, o bloquearía al siguiente.
+    DBOS.register_queue(COLA_SHORTS)
     entrada: ScheduleInput = {
         "schedule_name": NOMBRE_PROGRAMACION,
         "workflow_fn": disparador,

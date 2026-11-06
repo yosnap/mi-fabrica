@@ -297,27 +297,36 @@ def _enviar_carrusel(run_id: str, titulo: str, ajustes, publicar_en: datetime) -
     return _resumen_envio(resultados, en_vuelo, modo)
 
 
-def enviar_reel(run_id: str, ajustes, publicar_en: datetime) -> dict | None:
-    """Envía el reel a SocialBu si hay uno pendiente de enviar; None si no hay reel que enviar."""
-    pendientes = repo.publicaciones_pendientes(run_id, "reel")
-    en_vuelo = list(repo.publicaciones_en_vuelo(run_id, "reel"))
+def enviar_reel(
+    run_id: str,
+    ajustes,
+    publicar_en: datetime,
+    formato: str = "reel",
+    destinos: dict[str, list[tuple[str, str]]] = REEL,
+    borrador: bool | None = None,
+) -> dict | None:
+    """Envía el vídeo (reel o short) a SocialBu si hay uno pendiente; None si no hay nada que enviar."""
+    pendientes = repo.publicaciones_pendientes(run_id, formato)
+    en_vuelo = list(repo.publicaciones_en_vuelo(run_id, formato))
     if not pendientes and not en_vuelo:
         return None
     modo = ajustes.publicacion_modo
     if not pendientes:
         return {"modo": modo, "ok": [], "fallidas": {}, "inciertas": en_vuelo}
-    artefactos = repo.artefactos_de(run_id, "reel")
+    artefactos = repo.artefactos_de(run_id, formato)
     if not artefactos:
-        raise RuntimeError(f"La corrida {run_id} tiene texto de reel pero no el vídeo")
-    borrador = modo != "programar"
+        raise RuntimeError(f"La corrida {run_id} tiene texto de {formato} pero no el vídeo")
+    if borrador is None:
+        borrador = modo != "programar"
     resultados = publicar_reel(
         SocialBu(ajustes.socialbu_api_key),
         pendientes,
         ajustes.artefactos_dir / artefactos[0][0],
         publicar_en,
         borrador,
-        registrar=_registrador(run_id, "reel", borrador, publicar_en),
-        antes_de_enviar=lambda red: repo.marcar_publicacion(run_id, red, "reel", "enviando"),
+        destinos,
+        registrar=_registrador(run_id, formato, borrador, publicar_en),
+        antes_de_enviar=lambda red: repo.marcar_publicacion(run_id, red, formato, "enviando"),
     )
     return _resumen_envio(resultados, en_vuelo, modo)
 

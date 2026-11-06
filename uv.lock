@@ -494,7 +494,7 @@ wheels = [
 
 [[package]]
 name = "mi-fabrica"
-version = "0.7.1"
+version = "0.7.2"
 source = { editable = "." }
 dependencies = [
     { name = "anthropic" },
