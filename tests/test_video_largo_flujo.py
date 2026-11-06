@@ -55,13 +55,23 @@ def test_el_mapa_va_entre_el_analisis_y_el_montaje(monkeypatch):
 
 
 def test_los_shorts_salen_despues_de_subir_y_avisar(monkeypatch):
+    monkeypatch.setenv("SHORTS_AUTOMATICOS", "true")
     r = Registro(monkeypatch)
     flujo._procesar("/v.mp4", "id")
     assert r.shorts == [("/destino", "id")]
     assert r.mensajes == ["AVISO"]
 
 
+def test_por_defecto_no_se_producen_shorts(monkeypatch):
+    monkeypatch.delenv("SHORTS_AUTOMATICOS", raising=False)
+    r = Registro(monkeypatch)
+    assert flujo._procesar("/v.mp4", "id") == "AVISO"
+    assert r.shorts == []
+    assert r.mensajes == ["AVISO"]
+
+
 def test_un_fallo_de_los_shorts_no_tumba_el_video_ya_subido(monkeypatch):
+    monkeypatch.setenv("SHORTS_AUTOMATICOS", "true")
     r = Registro(monkeypatch)
     r.shorts_fallan = True
     assert flujo._procesar("/v.mp4", "id") == "AVISO"
