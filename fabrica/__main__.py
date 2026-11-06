@@ -23,9 +23,11 @@ app = typer.Typer(help="Fábrica de contenido automática.")
 telegram_app = typer.Typer(help="Bot de Telegram para aprobar paquetes.")
 servicio_app = typer.Typer(help="Servicio de macOS que mantiene viva la fábrica.")
 video_app = typer.Typer(help="Edición automática del vídeo largo.")
+competencia_app = typer.Typer(help="Descubrimiento y vigilancia de la competencia.")
 app.add_typer(telegram_app, name="telegram")
 app.add_typer(servicio_app, name="servicio")
 app.add_typer(video_app, name="video-largo")
+app.add_typer(competencia_app, name="competencia")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 # httpx escribe la URL de cada petición y la de Telegram lleva el token del bot: nunca debe llegar a un log.
 for _nombre in ("httpx", "httpx2", "httpcore"):
@@ -67,6 +69,9 @@ def estado() -> None:
         typer.echo(f"Catálogo de fotos: {len(expresiones_disponibles(a.fotos_dir))} expresiones")
     except RuntimeError as e:
         typer.echo(f"Catálogo de fotos: FALTA ({e})")
+    typer.echo(
+        f"YOUTUBE_API_KEY: {'definida' if a.youtube_api_key else 'falta (YouTube se omite)'}"
+    )
     if a.database_url:
         from fabrica.estado.repositorio import coste_del_dia, coste_por_estacion, ultimos_runs
         from fabrica.llm.consumo import formatear_usd
@@ -84,6 +89,16 @@ def estado() -> None:
         typer.echo(
             f"Coste acumulado hoy: {formatear_usd(coste_del_dia(datetime.now(zona).date(), a.zona_horaria))}"
         )
+        from fabrica.vigilancia import repositorio as competencia
+
+        try:
+            r = competencia.resumen()
+            typer.echo(
+                f"Competencia: {r['aprobado']} vigilados, {r['propuesto']} por decidir, "
+                f"{r['descartado']} descartados, {r['piezas']} piezas guardadas"
+            )
+        except Exception:  # noqa: BLE001 - sin las tablas (migración pendiente) `estado` sigue funcionando
+            typer.echo("Competencia: tablas sin crear (aplica migraciones/0004_competencia.sql)")
 
 
 @app.command()
@@ -106,7 +121,14 @@ def servir() -> None:
         def reenviar(run_id: str, decision: str, nombre: str) -> None:
             DBOS.send(run_id, mensaje_aprobacion(decision, nombre, "telegram"), TEMA_APROBACION)
 
-        hilo_bot = threading.Thread(target=bot.escuchar, args=(reenviar, parar), daemon=True)
+        def decidir_competidor(competidor_id: int, decision: str) -> bool:
+            from fabrica.vigilancia import repositorio as competencia
+
+            return competencia.decidir(competidor_id, decision)
+
+        hilo_bot = threading.Thread(
+            target=bot.escuchar, args=(reenviar, parar, decidir_competidor), daemon=True
+        )
         hilo_bot.start()
         typer.echo("Bot de Telegram escuchando")
     else:
@@ -282,6 +304,55 @@ def servicio_estado() -> None:
     from fabrica import servicio
 
     typer.echo(servicio.estado())
+
+
+@competencia_app.command("descubrir")
+def competencia_descubrir() -> None:
+    """Busca candidatos y los manda a Telegram para que decidas si se vigilan."""
+    from fabrica.vigilancia.servicio import proponer_competidores
+
+    typer.echo(proponer_competidores(cargar()))
+
+
+@competencia_app.command("vigilar")
+def competencia_vigilar() -> None:
+    """Guarda las piezas recientes de los competidores aprobados."""
+    from fabrica.vigilancia.servicio import resumen_vigilancia, vigilar_competidores
+
+    typer.echo(resumen_vigilancia(vigilar_competidores(cargar())))
+
+
+@competencia_app.command("listar")
+def competencia_listar() -> None:
+    """Muestra los competidores por estado."""
+    from fabrica.vigilancia import repositorio as competencia
+
+    for estado_ in competencia.ESTADOS:
+        filas = competencia.por_estado(estado_)
+        typer.echo(f"{estado_} ({len(filas)})")
+        for c in filas:
+            typer.echo(f"  {c.id}  {c.plataforma}  {c.nombre}  {c.url}")
+
+
+def _decidir_competidor(competidor_id: int, estado_: str) -> None:
+    from fabrica.vigilancia import repositorio as competencia
+
+    if not competencia.decidir(competidor_id, estado_):
+        typer.echo("No existe o ya estaba decidido")
+        raise typer.Exit(1)
+    typer.echo(f"Competidor {competidor_id}: {estado_}")
+
+
+@competencia_app.command("aprobar")
+def competencia_aprobar(competidor_id: int) -> None:
+    """Aprueba un competidor propuesto (alternativa al botón de Telegram)."""
+    _decidir_competidor(competidor_id, "aprobado")
+
+
+@competencia_app.command("descartar")
+def competencia_descartar(competidor_id: int) -> None:
+    """Descarta un competidor propuesto."""
+    _decidir_competidor(competidor_id, "descartado")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,96 @@
+"""Tablas de competidores y piezas vigiladas. Mismo patrón que el resto: una conexión corta por operación."""
+
+from fabrica.estado.repositorio import conexion
+from fabrica.vigilancia.modelos import Candidato, Competidor, Pieza
+
+ESTADOS = ("propuesto", "aprobado", "descartado")
+
+
+def proponer(candidato: Candidato, motivo: str) -> int | None:
+    """Guarda el candidato como propuesto. Devuelve su id, o None si ya existía en cualquier estado
+    (un descartado no vuelve a proponerse)."""
+    with conexion() as con:
+        fila = con.execute(
+            "insert into fabrica.competidores (plataforma, identificador, nombre, url, descripcion,"
+            " seguidores, motivo) values (%s, %s, %s, %s, %s, %s, %s)"
+            " on conflict (plataforma, identificador) do nothing returning id",
+            (
+                candidato.plataforma,
+                candidato.identificador,
+                candidato.nombre,
+                candidato.url,
+                candidato.descripcion,
+                candidato.seguidores,
+                motivo,
+            ),
+        ).fetchone()
+    return int(fila[0]) if fila else None
+
+
+def conocidos(plataforma: str) -> set[str]:
+    """Identificadores ya vistos (en cualquier estado) de una plataforma."""
+    with conexion() as con:
+        filas = con.execute(
+            "select identificador from fabrica.competidores where plataforma = %s", (plataforma,)
+        ).fetchall()
+    return {f[0] for f in filas}
+
+
+def decidir(competidor_id: int, estado: str) -> bool:
+    """Aprueba o descarta un competidor propuesto. False si no existe o ya estaba decidido."""
+    if estado not in ("aprobado", "descartado"):
+        raise ValueError(f"estado no válido: {estado}")
+    with conexion() as con:
+        cur = con.execute(
+            "update fabrica.competidores set estado = %s, decidido_en = now()"
+            " where id = %s and estado = 'propuesto'",
+            (estado, competidor_id),
+        )
+        return cur.rowcount == 1
+
+
+def por_estado(estado: str) -> list[Competidor]:
+    with conexion() as con:
+        filas = con.execute(
+            "select id, plataforma, identificador, nombre, url from fabrica.competidores"
+            " where estado = %s order by id",
+            (estado,),
+        ).fetchall()
+    return [Competidor(*f) for f in filas]
+
+
+def guardar_piezas(competidor_id: int, piezas: list[Pieza]) -> int:
+    """Inserta o actualiza las métricas de cada pieza. Devuelve cuántas se guardaron."""
+    with conexion() as con:
+        for p in piezas:
+            con.execute(
+                "insert into fabrica.piezas_vigiladas (competidor_id, plataforma, id_externo, url,"
+                " titulo, publicado, vistas, likes, comentarios) values (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                " on conflict (plataforma, id_externo) do update set vistas = excluded.vistas,"
+                " likes = excluded.likes, comentarios = excluded.comentarios, titulo = excluded.titulo,"
+                " capturado_en = now()",
+                (
+                    competidor_id,
+                    p.plataforma,
+                    p.id_externo,
+                    p.url,
+                    p.titulo,
+                    p.publicado,
+                    p.vistas,
+                    p.likes,
+                    p.comentarios,
+                ),
+            )
+    return len(piezas)
+
+
+def resumen() -> dict[str, int]:
+    """Recuentos para `fabrica estado`."""
+    with conexion() as con:
+        por = dict(
+            con.execute(
+                "select estado, count(*) from fabrica.competidores group by estado"
+            ).fetchall()
+        )
+        piezas = con.execute("select count(*) from fabrica.piezas_vigiladas").fetchone()
+    return {**{e: int(por.get(e, 0)) for e in ESTADOS}, "piezas": int(piezas[0])}

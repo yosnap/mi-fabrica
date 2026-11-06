@@ -34,7 +34,11 @@ def test_la_corrida_nocturna_esta_en_pausa_por_defecto_y_se_quita_la_guardada(mo
     monkeypatch.setattr(programacion.DBOS, "apply_schedules", entradas.extend)
     monkeypatch.setattr(programacion.DBOS, "delete_schedule", quitadas.append)
     programacion.aplicar_programacion()
-    assert [e["schedule_name"] for e in entradas] == ["fabrica-video-largo"]
+    assert {e["schedule_name"] for e in entradas} == {
+        "fabrica-video-largo",
+        "fabrica-vigilancia",
+        "fabrica-descubrimiento",
+    }
     assert quitadas == ["fabrica-nocturna"]
 
 
@@ -47,5 +51,10 @@ def test_activada_la_corrida_nocturna_se_programa_y_no_se_quita(monkeypatch):
     monkeypatch.setattr(programacion.DBOS, "delete_schedule", quitadas.append)
     programacion.aplicar_programacion()
     nombres = {e["schedule_name"] for e in entradas}
-    assert nombres == {"fabrica-nocturna", "fabrica-video-largo"}
+    assert nombres == {
+        "fabrica-nocturna",
+        "fabrica-video-largo",
+        "fabrica-vigilancia",
+        "fabrica-descubrimiento",
+    }
     assert quitadas == []

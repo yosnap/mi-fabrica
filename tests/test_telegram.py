@@ -214,3 +214,70 @@ def test_enviar_video_no_filtra_el_token_si_falla_el_transporte(tmp_path):
     with pytest.raises(ErrorTelegram) as e:
         bot.enviar_video(video)
     assert TOKEN not in str(e.value)
+
+
+def test_callback_de_competidor_ida_y_vuelta():
+    from fabrica.canales.telegram import datos_competidor, leer_competidor
+
+    assert leer_competidor(datos_competidor("aprobado", 17)) == (17, "aprobado")
+    assert len(datos_competidor("descartado", 10**12).encode()) <= 64
+
+
+@pytest.mark.parametrize(
+    "datos", ["", "ap:aprobado:r", "cp:quizas:3", "cp:aprobado:abc", "cp:aprobado"]
+)
+def test_callback_de_competidor_ajeno_se_ignora(datos):
+    from fabrica.canales.telegram import leer_competidor
+
+    assert leer_competidor(datos) is None
+
+
+def test_enviar_competidor_lleva_dos_botones():
+    pet: list = []
+    bot = Telegram(TOKEN, CHAT, cliente({"sendMessage": {"message_id": 1}}, pet))
+    bot.enviar_competidor(9, "Canal propuesto")
+    teclado = pet[0][1]["reply_markup"]["inline_keyboard"]
+    assert [b[0]["callback_data"] for b in teclado] == ["cp:aprobado:9", "cp:descartado:9"]
+
+
+def _clic(datos: str, usuario: int = CHAT) -> dict:
+    return {
+        "id": "cb1",
+        "from": {"id": usuario, "first_name": "Paulo"},
+        "message": {"message_id": 5, "chat": {"id": CHAT}, "text": "Canal propuesto"},
+        "data": datos,
+    }
+
+
+def test_clic_en_competidor_se_registra_y_edita_el_mensaje():
+    pet: list = []
+    recibidas: list = []
+    bot = Telegram(TOKEN, CHAT, cliente({}, pet))
+    bot._procesar(
+        _clic("cp:aprobado:9"),
+        lambda *a: pytest.fail("no es una corrida"),
+        lambda i, d: recibidas.append((i, d)) or True,
+    )
+    assert recibidas == [(9, "aprobado")]
+    metodos = [m for m, _ in pet]
+    assert "editMessageText" in metodos
+    assert "Se vigilará" in next(c["text"] for m, c in pet if m == "editMessageText")
+
+
+def test_clic_en_competidor_ya_decidido_no_edita():
+    pet: list = []
+    bot = Telegram(TOKEN, CHAT, cliente({}, pet))
+    bot._procesar(_clic("cp:descartado:9"), lambda *a: None, lambda i, d: False)
+    assert "editMessageText" not in [m for m, _ in pet]
+
+
+def test_clic_de_otro_usuario_en_competidor_se_ignora():
+    pet: list = []
+    registrado: list = []
+    bot = Telegram(TOKEN, CHAT, cliente({}, pet))
+    bot._procesar(
+        _clic("cp:aprobado:9", usuario=999),
+        lambda *a: None,
+        lambda i, d: registrado.append(i) or True,
+    )
+    assert registrado == []
