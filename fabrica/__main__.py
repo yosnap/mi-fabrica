@@ -22,8 +22,10 @@ from fabrica.settings import FICHERO_USUARIO, cargar, proveedor_activo
 app = typer.Typer(help="Fábrica de contenido automática.")
 telegram_app = typer.Typer(help="Bot de Telegram para aprobar paquetes.")
 servicio_app = typer.Typer(help="Servicio de macOS que mantiene viva la fábrica.")
+video_app = typer.Typer(help="Edición automática del vídeo largo.")
 app.add_typer(telegram_app, name="telegram")
 app.add_typer(servicio_app, name="servicio")
+app.add_typer(video_app, name="video-largo")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 # httpx escribe la URL de cada petición y la de Telegram lleva el token del bot: nunca debe llegar a un log.
 for _nombre in ("httpx", "httpx2", "httpcore"):
@@ -226,6 +228,38 @@ def telegram_vincular() -> None:
         f"Vinculado, {nombre}. La fábrica te avisará aquí."
     )
     typer.echo(f"Vinculado con {nombre}")
+
+
+@video_app.command("encargar")
+def video_largo_encargar(ruta: Path) -> None:
+    """Encarga ahora la edición de un vídeo (sin esperar a la hora programada) al proceso `servir`."""
+    from dbos import EnqueueOptions
+
+    from fabrica.orquestacion.video_largo import COLA_VIDEO
+    from fabrica.video_largo.carpeta import id_flujo, id_para_encargo, nombre_valido
+
+    video = ruta.expanduser().resolve()
+    if not video.is_file() or video.suffix.lower() != ".mp4":
+        raise typer.BadParameter(f"No es un .mp4: {video}")
+    if not nombre_valido(video.name):
+        raise typer.BadParameter(
+            "El nombre no puede ser «video» más números ni llevar $ ` \" ' \\ ; & | < > * ? ! # "
+            "{ } [ ] ( ) ~: renombra el fichero."
+        )
+    cliente = _cliente_dbos()
+    base = id_flujo(video)
+    previos = {w.workflow_id: w.status for w in cliente.list_workflows(workflow_id_prefix=base)}
+    flujo_id = id_para_encargo(base, previos)
+    if flujo_id is None:
+        typer.echo(f"Ya hay una edición de este vídeo en marcha o terminada: {previos}")
+        raise typer.Exit(1)
+    cliente.enqueue(
+        EnqueueOptions(
+            queue_name=COLA_VIDEO, workflow_name="procesar_video_largo", workflow_id=flujo_id
+        ),
+        str(video),
+    )
+    typer.echo(f"Encargada la edición {flujo_id}. Debe estar en marcha `fabrica servir`.")
 
 
 @servicio_app.command("instalar")
