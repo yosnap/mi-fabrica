@@ -10,6 +10,7 @@ from dbos._error import DBOSAwaitedWorkflowCancelledError, DBOSWorkflowCancelled
 
 from fabrica.llm.clientes import crear_cliente
 from fabrica.orquestacion.flujo import enviar_mensaje
+from fabrica.orquestacion.shorts import generar_shorts
 from fabrica.settings import cargar, modelo_para
 from fabrica.video_largo import proceso
 from fabrica.video_largo.carpeta import candidatos, id_flujo, nombre_valido
@@ -117,6 +118,30 @@ def _miniatura_no_fatal(ruta: str, ficha: dict) -> str:
         return ""
 
 
+@DBOS.step()
+def destino_paso(ruta: str) -> str:
+    """Dónde quedará archivado el vídeo; hay que calcularlo antes de subirlo, porque el original se mueve."""
+    return str(proceso.destino_de(cargar(), Path(ruta)))
+
+
+def _shorts_no_fatal(destino: str, flujo_id: str) -> None:
+    """Los shorts son un extra: el vídeo largo ya está subido y avisado, así que un fallo solo se anota."""
+    try:
+        generar_shorts(destino, flujo_id)
+    except CANCELACIONES:
+        raise
+    except Exception as e:  # noqa: BLE001 - los shorts son opcionales: nunca tumban el vídeo ya publicado
+        log.warning(
+            "No se pudieron producir los shorts de %s: %s: %s", destino, type(e).__name__, e
+        )
+        try:
+            enviar_mensaje(
+                flujo_id, f"No se han podido producir los shorts del vídeo ({type(e).__name__})."
+            )
+        except Exception:
+            log.exception("No se pudo avisar del fallo de los shorts por Telegram")
+
+
 @DBOS.workflow()
 def procesar_video_largo(ruta: str) -> str:
     flujo_id = DBOS.workflow_id or id_flujo(Path(ruta))
@@ -147,9 +172,11 @@ def _procesar(ruta: str, flujo_id: str) -> str:
         paso_skill(ruta, nombre)
     ficha = ficha_paso(ruta)
     miniatura = _miniatura_no_fatal(ruta, ficha)
+    destino = destino_paso(ruta)
     texto = subir_paso(ruta, ficha["titulo"], miniatura)
     try:
         enviar_mensaje(flujo_id, texto)
     except Exception:
         log.exception("No se pudo avisar por Telegram de %s", ruta)
+    _shorts_no_fatal(destino, flujo_id)
     return texto

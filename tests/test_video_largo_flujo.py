@@ -10,6 +10,8 @@ class Registro:
         self.pasos: list[str] = []
         self.mensajes: list[str] = []
         self.subidas: list[tuple] = []
+        self.shorts: list[tuple] = []
+        self.shorts_fallan = False
         poner = monkeypatch.setattr
         poner(flujo, "preparar_paso", lambda r: self.pasos.append("preparar"))
         poner(flujo, "paso_skill", lambda r, n: self.pasos.append(n))
@@ -28,6 +30,14 @@ class Registro:
             return "AVISO"
 
         poner(flujo, "subir_paso", subir)
+        poner(flujo, "destino_paso", lambda r: "/destino")
+
+        def shorts(destino, flujo_id):
+            self.shorts.append((destino, flujo_id))
+            if self.shorts_fallan:
+                raise RuntimeError("sin voz")
+
+        poner(flujo, "generar_shorts", shorts)
         poner(flujo, "enviar_mensaje", lambda i, t: self.mensajes.append(t))
 
 
@@ -42,6 +52,20 @@ def test_el_mapa_va_entre_el_analisis_y_el_montaje(monkeypatch):
     )
     assert r.subidas == [("T", "/m.jpg")]
     assert r.mensajes == ["AVISO"]
+
+
+def test_los_shorts_salen_despues_de_subir_y_avisar(monkeypatch):
+    r = Registro(monkeypatch)
+    flujo._procesar("/v.mp4", "id")
+    assert r.shorts == [("/destino", "id")]
+    assert r.mensajes == ["AVISO"]
+
+
+def test_un_fallo_de_los_shorts_no_tumba_el_video_ya_subido(monkeypatch):
+    r = Registro(monkeypatch)
+    r.shorts_fallan = True
+    assert flujo._procesar("/v.mp4", "id") == "AVISO"
+    assert "shorts" in r.mensajes[-1]
 
 
 def test_sin_miniatura_el_video_se_sube_igual(monkeypatch):

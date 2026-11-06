@@ -16,3 +16,5 @@ REEL: dict[str, list[tuple[str, str]]] = {
     "youtube": [("google.youtube", "CodeIA")],
     "tiktok": [("tiktok.profile", "Paulo Guachizaca")],
 }
+# Los shorts explicativos del vídeo largo van solo a YouTube Shorts y TikTok, también en borrador.
+SHORT: dict[str, list[tuple[str, str]]] = {red: REEL[red] for red in ("youtube", "tiktok")}

@@ -150,8 +150,11 @@ def montar(
     audio: Path,
     ass: Path,
     destino: Path,
+    pantalla_completa: bool = False,
 ) -> Verificacion:
-    """Compone el MP4 (H.264 + AAC, 1080x1920, 30 fps) y lo verifica con ffprobe."""
+    """Compone el MP4 (H.264 + AAC, 1080x1920, 30 fps) y lo verifica con ffprobe.
+
+    Con `pantalla_completa` las imágenes ya son 1080x1920 y se usan tal cual, sin el fondo de marca."""
     if len(diapositivas) != len(tramos) or not diapositivas:
         raise ErrorMontaje("Debe haber un tramo por diapositiva")
     # ffmpeg se ejecuta junto al .ass: con rutas relativas no encontraría el resto de ficheros.
@@ -161,12 +164,14 @@ def montar(
     duraciones = [fin - ini for ini, fin in tramos]
     total = tramos[-1][1]
     fundido = min(FUNDIDO_S, min(duraciones) / 2)
-    fondo = fondo_de_marca()
+    fondo = None if pantalla_completa else fondo_de_marca()
     with tempfile.TemporaryDirectory() as tmp:
         cmd = [_FFMPEG, "-y", "-v", "error"]
         for i, (diap, dur) in enumerate(zip(diapositivas, duraciones, strict=True)):
             marco = Path(tmp) / f"marco-{i:02d}.png"
-            fotograma(diap, fondo).save(marco)
+            (Image.open(diap).convert("RGB") if fondo is None else fotograma(diap, fondo)).save(
+                marco
+            )
             # Todas menos la última siguen un fundido más para que la siguiente entre sobre ellas.
             largo = dur + (fundido if i < len(diapositivas) - 1 else 0)
             cmd += ["-loop", "1", "-framerate", str(FPS), "-t", f"{largo:.3f}", "-i", str(marco)]
