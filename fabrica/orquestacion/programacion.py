@@ -1,5 +1,6 @@
 """Cola y programación nocturna. El disparador convierte la hora programada en un run_id."""
 
+import logging
 from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -12,6 +13,7 @@ from fabrica.orquestacion.shorts import COLA_SHORTS
 from fabrica.orquestacion.video_largo import COLA_VIDEO, buscar_videos
 from fabrica.settings import cargar
 
+log = logging.getLogger("fabrica.programacion")
 NOMBRE_PROGRAMACION = "fabrica-nocturna"
 NOMBRE_BUSQUEDA_VIDEOS = "fabrica-video-largo"
 ESPACIO_ENTRE_CORRIDAS_S = 1800
@@ -50,4 +52,12 @@ def aplicar_programacion() -> None:
         "cron_timezone": ajustes.zona_horaria,
         "automatic_backfill": False,
     }
-    DBOS.apply_schedules([entrada, busqueda])
+    if ajustes.corrida_nocturna_activa:
+        DBOS.apply_schedules([entrada, busqueda])
+        return
+    DBOS.apply_schedules([busqueda])
+    # La programación ya guardada de arranques anteriores seguiría disparando: se quita.
+    try:
+        DBOS.delete_schedule(NOMBRE_PROGRAMACION)
+    except Exception:  # noqa: BLE001 - si no existía no hay nada que quitar
+        log.info("No había programación nocturna que quitar")
