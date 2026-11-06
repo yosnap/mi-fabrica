@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 from dbos import DBOS, ScheduleInput, SetWorkflowID
 
+from fabrica.orquestacion.competencia import descubrir_competencia, vigilar_competencia
 from fabrica.orquestacion.eventos import COLA, run_id_para
 from fabrica.orquestacion.flujo import corre_la_fabrica
 from fabrica.orquestacion.shorts import COLA_SHORTS
@@ -16,6 +17,8 @@ from fabrica.settings import cargar
 log = logging.getLogger("fabrica.programacion")
 NOMBRE_PROGRAMACION = "fabrica-nocturna"
 NOMBRE_BUSQUEDA_VIDEOS = "fabrica-video-largo"
+NOMBRE_VIGILANCIA = "fabrica-vigilancia"
+NOMBRE_DESCUBRIMIENTO = "fabrica-descubrimiento"
 ESPACIO_ENTRE_CORRIDAS_S = 1800
 
 
@@ -52,10 +55,25 @@ def aplicar_programacion() -> None:
         "cron_timezone": ajustes.zona_horaria,
         "automatic_backfill": False,
     }
+    vigilancia: ScheduleInput = {
+        "schedule_name": NOMBRE_VIGILANCIA,
+        "workflow_fn": vigilar_competencia,
+        "schedule": ajustes.cron_vigilancia,
+        "cron_timezone": ajustes.zona_horaria,
+        "automatic_backfill": False,
+    }
+    descubrimiento: ScheduleInput = {
+        "schedule_name": NOMBRE_DESCUBRIMIENTO,
+        "workflow_fn": descubrir_competencia,
+        "schedule": ajustes.cron_descubrimiento,
+        "cron_timezone": ajustes.zona_horaria,
+        "automatic_backfill": False,
+    }
+    fijas = [busqueda, vigilancia, descubrimiento]
     if ajustes.corrida_nocturna_activa:
-        DBOS.apply_schedules([entrada, busqueda])
+        DBOS.apply_schedules([entrada, *fijas])
         return
-    DBOS.apply_schedules([busqueda])
+    DBOS.apply_schedules(fijas)
     # La programación ya guardada de arranques anteriores seguiría disparando: se quita.
     try:
         DBOS.delete_schedule(NOMBRE_PROGRAMACION)

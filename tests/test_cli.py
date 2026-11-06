@@ -34,3 +34,12 @@ def test_vincular_guarda_el_chat_cuando_se_confirma(monkeypatch, tmp_path):
     env = _preparar(monkeypatch, tmp_path)
     res = CliRunner().invoke(cli.app, ["telegram", "vincular"], input="y\n")
     assert res.exit_code == 0 and "TELEGRAM_CHAT_ID=777" in env.read_text()
+
+
+def test_los_comandos_de_competencia_estan_antes_del_guard_de_python_m():
+    from pathlib import Path
+
+    import fabrica.__main__ as principal
+
+    fuente = Path(principal.__file__).read_text(encoding="utf-8")
+    assert fuente.rindex("@competencia_app.command") < fuente.index('if __name__ == "__main__"')
