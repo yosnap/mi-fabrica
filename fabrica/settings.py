@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     # de la skill `directos-codeia`, de la que se usan los scripts.
     video_largo_dir: Path = Path("/Volumes/EVO990/Video Projects/Codeia/Para editar")
     cron_video_largo: str = "30 2 * * *"
+    # Los shorts del vídeo largo no salen solos mientras Paulo no dé por buena su calidad.
+    shorts_automaticos: bool = False
     directos_skill_dir: Path = Path.home() / ".claude" / "skills" / "directos-codeia"
     artefactos_dir: Path = Path("artefactos")
     fotos_dir: Path = FICHERO_USUARIO.parent / "fotos"

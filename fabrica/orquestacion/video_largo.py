@@ -126,6 +126,9 @@ def destino_paso(ruta: str) -> str:
 
 def _shorts_no_fatal(destino: str, flujo_id: str) -> None:
     """Los shorts son un extra: el vídeo largo ya está subido y avisado, así que un fallo solo se anota."""
+    if not cargar().shorts_automaticos:
+        log.info("Shorts automáticos desactivados: no se producen los de %s", destino)
+        return
     try:
         generar_shorts(destino, flujo_id)
     except CANCELACIONES:
