@@ -29,6 +29,16 @@ TAMANO_TITULO = 110
 CARACTERES_TITULO = 13
 TITULO_MIN_S, TITULO_MAX_S = 2.5, 6.0
 
+# Tema claro (shorts explicativos): lo pendiente en tinta oscura, lo cantado en magenta y contorno claro.
+_TINTA = "&H0030100A"  # #1a1030 en ASS (azul-verde-rojo)
+_CONTORNO_CLARO = "&H00FFF8FB"  # #fbf8ff
+
+
+def _cabecera(claro: bool) -> str:
+    pendiente, contorno = (_TINTA, _CONTORNO_CLARO) if claro else (_BLANCO, _CONTORNO)
+    return CABECERA.replace(_BLANCO, pendiente).replace(_CONTORNO, contorno)
+
+
 CABECERA = f"""\
 [Script Info]
 ScriptType: v4.00+
@@ -102,7 +112,9 @@ def _tarjeta(titulo: str, fin: float) -> list[str]:
     ]
 
 
-def generar_ass(palabras: list[Palabra], duracion: float, titulo: str = "") -> str:
+def generar_ass(
+    palabras: list[Palabra], duracion: float, titulo: str = "", claro: bool = False
+) -> str:
     """Documento ASS con una pantalla por grupo de palabras y etiquetas \\k por palabra."""
     paginas = _paginas(palabras)
     inicios = [pag[0][0].inicio for pag in paginas]
@@ -136,4 +148,4 @@ def generar_ass(palabras: list[Palabra], duracion: float, titulo: str = "") -> s
             partes.append(" ".join(trozos))
         texto = "\\N".join(partes)
         eventos.append(f"Dialogue: 2,{_tiempo(inicios[i])},{_tiempo(fin)},Karaoke,,0,0,0,,{texto}")
-    return CABECERA + "\n".join(eventos) + "\n"
+    return _cabecera(claro) + "\n".join(eventos) + "\n"

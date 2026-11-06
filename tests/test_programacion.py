@@ -20,5 +20,7 @@ def test_programa_tambien_la_busqueda_de_videos_largos_con_una_cola_de_uno_en_un
     monkeypatch.setattr(programacion.DBOS, "apply_schedules", entradas.extend)
     programacion.aplicar_programacion()
     assert (("video-largo",), {"concurrency": 1}) in colas
+    # Los shorts esperan aprobación días: su cola no limita la concurrencia.
+    assert (("shorts-aprobacion",), {}) in colas
     busqueda = next(e for e in entradas if e["schedule_name"] == "fabrica-video-largo")
     assert busqueda["schedule"] == "30 2 * * *"
