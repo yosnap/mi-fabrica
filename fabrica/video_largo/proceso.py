@@ -32,6 +32,19 @@ MINIATURA_MAX_BYTES = 2_000_000
 PALABRAS_DUDOSAS_MAX = 8
 
 
+# Pasos que modifican el proyecto de FilmCraft y no son seguros de repetir: capítulos y rótulos duplicados,
+# otra intro, otra secuencia. Antes de cada uno se guarda una copia y un reintento parte de ella.
+PASOS_CON_COPIA = (
+    "silencios",
+    "montar",
+    "revisar",
+    "zoom",
+    "intro",
+    "subtitulos",
+    "cortar-sensibles",
+)
+
+
 @dataclass
 class Resultado:
     titulo: str
@@ -40,6 +53,7 @@ class Resultado:
     destino: Path
     sensibles: str
     dudosas: list[str]
+    cortes: str = ""
 
 
 def carpeta_trabajo(video: Path) -> Path:
@@ -71,14 +85,34 @@ def duracion(ruta: Path) -> float:
 
 
 def preparar(ajustes: Settings, video: Path) -> None:
-    carpeta = carpeta_trabajo(video)
+    carpeta, nombre = carpeta_trabajo(video), nombre_de(video)
     if (carpeta / "analisis" / "estado.json").exists():
         return  # ya preparado: reintento tras un reinicio
-    lanzar(ajustes.directos_skill_dir, "preparar", str(video), "--nombre", nombre_de(video))
+    # Un intento cortado a medias deja el proyecto sin estado y la skill se niega a repetir.
+    (carpeta / f"{nombre}.fcproj").unlink(missing_ok=True)
+    lanzar(ajustes.directos_skill_dir, "preparar", str(video), "--nombre", nombre)
 
 
 def paso(ajustes: Settings, video: Path, nombre: str) -> None:
-    lanzar(ajustes.directos_skill_dir, nombre, "--dir", str(carpeta_trabajo(video)))
+    carpeta = carpeta_trabajo(video)
+    if nombre in PASOS_CON_COPIA:
+        _preparar_reintento(carpeta, nombre_de(video), nombre)
+    lanzar(ajustes.directos_skill_dir, nombre, "--dir", str(carpeta))
+
+
+def _preparar_reintento(carpeta: Path, proyecto: str, paso_: str) -> None:
+    """Primera vez: guarda el estado y el proyecto. Si ya hay copia de este paso, es un reintento y se
+    vuelve a ella para no aplicar el paso dos veces sobre un proyecto a medio modificar."""
+    analisis = carpeta / "analisis"
+    for origen, sufijo in (
+        (analisis / "estado.json", "estado.json"),
+        (carpeta / f"{proyecto}.fcproj", "proyecto.fcproj"),
+    ):
+        copia = analisis / f"fabrica-antes-{paso_}-{sufijo}"
+        if copia.exists():
+            shutil.copy2(copia, origen)
+        elif origen.exists():
+            shutil.copy2(origen, copia)
 
 
 def crear_mapa(ajustes: Settings, llm: ClienteLLM, modelo: str, video: Path) -> None:
@@ -118,26 +152,80 @@ def crear_miniatura(
     return jpg
 
 
+def _archivado(ajustes: Settings, video: Path) -> Path | None:
+    """La carpeta de `publicados/` de un vídeo que ya se subió y archivó, aunque el original ya no esté."""
+    base = ajustes.video_largo_dir / "publicados"
+    for estado in base.glob("*/analisis/estado.json"):
+        carpeta = estado.parent.parent
+        if (carpeta / video.name).exists() or carpeta == destino_de(ajustes, video):
+            try:
+                if json.loads(estado.read_text(encoding="utf-8")).get("publicado", {}).get("url"):
+                    return carpeta
+            except (OSError, ValueError):
+                continue
+    return None
+
+
+def _resultado(destino: Path, titulo: str) -> Resultado:
+    estado = json.loads((destino / "analisis" / "estado.json").read_text(encoding="utf-8"))
+    final = next(iter(destino.glob("* - sin silencios.mp4")), None)
+    return Resultado(
+        titulo=titulo,
+        url=estado["publicado"]["url"],
+        duracion_s=duracion(final) if final else 0.0,
+        destino=destino,
+        sensibles=resumen_sensibles(destino / "analisis" / "sensibles.tsv"),
+        dudosas=palabras_dudosas(destino / "analisis" / "glosario.tsv"),
+        cortes=resumen_cortes(destino / "analisis" / "sensibles-cortes.json"),
+    )
+
+
 def publicar(ajustes: Settings, video: Path, titulo: str, miniatura: Path | None) -> Resultado:
-    """Sube el MP4 a YouTube como privado, archiva todo en `publicados/` y devuelve el resumen."""
-    carpeta, destino, nombre = carpeta_trabajo(video), destino_de(ajustes, video), nombre_de(video)
+    """Sube el MP4 a YouTube como privado, archiva todo en `publicados/` y devuelve el resumen.
+
+    Si ya se subió y archivó (un reintento tras un reinicio), no vuelve a subir nada."""
+    archivado = _archivado(ajustes, video)
+    if archivado is not None:
+        if video.exists():
+            shutil.move(str(video), str(archivado / video.name))
+        return _resultado(archivado, titulo)
+    carpeta, destino = carpeta_trabajo(video), destino_de(ajustes, video)
     args = ["publicar", str(destino), "--plataforma", "youtube", "--titulo", titulo]
     args += ["--privacidad", "private", "--dir", str(carpeta)]
     if miniatura is not None:
         args += ["--miniatura", str(miniatura)]
     lanzar(ajustes.directos_skill_dir, *args)
-    estado = json.loads((destino / "analisis" / "estado.json").read_text(encoding="utf-8"))
-    url = estado["publicado"]["url"]
     shutil.move(str(video), str(destino / video.name))  # el original sale de la carpeta vigilada
-    final = destino / f"{nombre} - sin silencios.mp4"
-    return Resultado(
-        titulo=titulo,
-        url=url,
-        duracion_s=duracion(final),
-        destino=destino,
-        sensibles=resumen_sensibles(destino / "analisis" / "sensibles.tsv"),
-        dudosas=palabras_dudosas(destino / "analisis" / "glosario.tsv"),
+    for resto in ("miniatura.png", "miniatura.jpg"):
+        (carpeta / resto).unlink(missing_ok=True)
+    try:
+        carpeta.rmdir()
+    except OSError:
+        pass  # queda algo más dentro: se deja para revisarlo a mano
+    return _resultado(destino, titulo)
+
+
+def resumen_cortes(ruta: Path) -> str:
+    """Qué se cortó por secretos vistos en pantalla y qué tramos quedaron sin cortar, con su minuto."""
+    if not ruta.exists():
+        return ""
+    datos = json.loads(ruta.read_text(encoding="utf-8"))
+    cortados, omitidos = datos.get("cortados", []), datos.get("omitidos", [])
+
+    def minuto(s: float) -> str:
+        return f"{int(s // 60)}:{int(s % 60):02d}"
+
+    partes = []
+    if cortados:
+        seg = sum(t["hasta"] - t["desde"] for t in cortados)
+        partes.append(f"Se cortaron {len(cortados)} tramos con secretos en pantalla ({seg:.0f} s).")
+    if omitidos:
+        sitios = ", ".join(f"{minuto(t['desde'])}–{minuto(t['hasta'])}" for t in omitidos)
+        partes.append(f"SIN cortar por ser muy largos (revísalos en el vídeo original): {sitios}.")
+    partes.append(
+        "El escaneo solo ve lo que sale 3 s o más y legible: revisa el vídeo antes de publicarlo."
     )
+    return " ".join(partes)
 
 
 def palabras_dudosas(tsv: Path) -> list[str]:

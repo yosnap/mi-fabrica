@@ -31,6 +31,8 @@ def revisar(f: Ficha) -> list[str]:
         problemas.append(f"El título debe tener entre 1 y {TITULO_MAX} caracteres.")
     if not f.resumen.strip() or len(f.resumen) > RESUMEN_MAX:
         problemas.append(f"El resumen debe tener entre 1 y {RESUMEN_MAX} caracteres.")
+    if any(c in f.titulo + f.resumen for c in "<>"):
+        problemas.append("El título y el resumen no pueden llevar < ni >: YouTube los rechaza.")
     if len(f.etiquetas) > ETIQUETAS_MAX:
         problemas.append(f"Máximo {ETIQUETAS_MAX} etiquetas.")
     return problemas

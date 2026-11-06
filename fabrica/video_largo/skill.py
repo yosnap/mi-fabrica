@@ -6,6 +6,7 @@ hace falta tener la app abierta ni a nadie delante.
 
 import os
 import shutil
+import signal
 import subprocess
 from pathlib import Path
 
@@ -24,18 +25,22 @@ def lanzar(skill_dir: Path, paso: str, *args: str, timeout: int = TIMEOUT_PASO) 
     if not script.exists():
         raise ErrorSkill(f"No encuentro la skill en {script}")
     python = shutil.which("python3") or "python3"
+    # Grupo de procesos propio: al vencer el tiempo hay que matar también a filmcraft-cli, ffmpeg y whisper,
+    # que si no siguen trabajando (y guardando el proyecto) mientras el reintento hace lo mismo.
+    proc = subprocess.Popen(
+        [python, str(script), paso, *args],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env={**os.environ, "FC_SIN_APP": "1"},
+        start_new_session=True,
+    )
     try:
-        r = subprocess.run(
-            [python, str(script), paso, *args],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            env={**os.environ, "FC_SIN_APP": "1"},
-            check=False,
-        )
+        salida, error = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired as e:
+        os.killpg(proc.pid, signal.SIGTERM)
+        proc.communicate()
         raise ErrorSkill(f"El paso «{paso}» superó {timeout // HORAS} h") from e
-    if r.returncode != 0:
-        detalle = (r.stderr.strip() or r.stdout.strip())[-800:]
-        raise ErrorSkill(f"El paso «{paso}» falló: {detalle}")
-    return r.stdout
+    if proc.returncode != 0:
+        raise ErrorSkill(f"El paso «{paso}» falló: {(error.strip() or salida.strip())[-800:]}")
+    return salida

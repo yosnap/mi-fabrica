@@ -3,7 +3,13 @@ import os
 from types import SimpleNamespace
 
 from fabrica.video_largo import proceso
-from fabrica.video_largo.proceso import Resultado, aviso, nombre_de, palabras_dudosas
+from fabrica.video_largo.proceso import (
+    Resultado,
+    aviso,
+    nombre_de,
+    palabras_dudosas,
+    resumen_cortes,
+)
 from fabrica.video_largo.sensibles import resumen_sensibles
 
 
@@ -77,3 +83,77 @@ def test_el_aviso_no_muestra_valores_y_dice_que_lo_publicas_tu(tmp_path):
 def test_sin_hallazgos_el_resumen_queda_vacio(tmp_path):
     assert resumen_sensibles(tmp_path / "no-existe.tsv") == ""
     assert palabras_dudosas(tmp_path / "no-existe.tsv") == []
+
+
+def test_un_reintento_vuelve_al_estado_de_antes_del_paso(tmp_path, monkeypatch):
+    video = _video(tmp_path)
+    carpeta = tmp_path / video.stem
+    (carpeta / "analisis").mkdir(parents=True)
+    estado, proyecto = carpeta / "analisis" / "estado.json", carpeta / f"{nombre_de(video)}.fcproj"
+    estado.write_text("A")
+    proyecto.write_text("PROYECTO-A")
+    llamadas = []
+    monkeypatch.setattr(proceso, "lanzar", lambda *a, **k: llamadas.append(a[1]))
+    ajustes = SimpleNamespace(directos_skill_dir=tmp_path)
+    proceso.paso(ajustes, video, "montar")  # primer intento: guarda copia y lanza
+    proyecto.write_text("PROYECTO-A-A-MEDIO")  # el paso modificó el proyecto y falló
+    estado.write_text("B")
+    proceso.paso(ajustes, video, "montar")  # reintento: vuelve a la copia antes de lanzar
+    assert (proyecto.read_text(), estado.read_text()) == ("PROYECTO-A", "A")
+    assert llamadas == ["montar", "montar"]
+
+
+def test_los_pasos_de_solo_lectura_no_guardan_copia(tmp_path, monkeypatch):
+    video = _video(tmp_path)
+    (tmp_path / video.stem / "analisis").mkdir(parents=True)
+    monkeypatch.setattr(proceso, "lanzar", lambda *a, **k: None)
+    proceso.paso(SimpleNamespace(directos_skill_dir=tmp_path), video, "transcribir")
+    assert not list((tmp_path / video.stem / "analisis").glob("fabrica-antes-*"))
+
+
+def test_preparar_borra_un_proyecto_a_medio_hacer(tmp_path, monkeypatch):
+    video = _video(tmp_path)
+    carpeta = tmp_path / video.stem
+    carpeta.mkdir()
+    huerfano = carpeta / f"{nombre_de(video)}.fcproj"
+    huerfano.write_text("a medias")
+    monkeypatch.setattr(proceso, "lanzar", lambda *a, **k: None)
+    proceso.preparar(SimpleNamespace(directos_skill_dir=tmp_path), video)
+    assert not huerfano.exists()
+
+
+def test_publicar_dos_veces_no_sube_otra_vez(tmp_path, monkeypatch):
+    video = _video(tmp_path)
+    ajustes = SimpleNamespace(directos_skill_dir=tmp_path / "skill", video_largo_dir=tmp_path)
+    destino = tmp_path / "publicados" / nombre_de(video)
+    subidas = []
+
+    def falso(skill, paso, *args, **kw):
+        subidas.append(paso)
+        (destino / "analisis").mkdir(parents=True)
+        (destino / "analisis" / "estado.json").write_text(
+            json.dumps({"publicado": {"url": "https://youtu.be/abc"}})
+        )
+
+    monkeypatch.setattr(proceso, "lanzar", falso)
+    monkeypatch.setattr(proceso, "duracion", lambda ruta: 60.0)
+    primero = proceso.publicar(ajustes, video, "T", None)
+    segundo = proceso.publicar(ajustes, video, "T", None)  # el original ya se movió
+    assert subidas == ["publicar"]
+    assert segundo.url == primero.url
+
+
+def test_el_resumen_de_cortes_avisa_de_lo_que_no_se_corto(tmp_path):
+    f = tmp_path / "c.json"
+    f.write_text(
+        json.dumps(
+            {
+                "cortados": [{"desde": 10, "hasta": 25}],
+                "omitidos": [{"desde": 600, "hasta": 780}],
+            }
+        )
+    )
+    texto = resumen_cortes(f)
+    assert "1 tramos" in texto and "15 s" in texto
+    assert "SIN cortar" in texto and "10:00–13:00" in texto
+    assert resumen_cortes(tmp_path / "no.json") == ""

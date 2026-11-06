@@ -12,7 +12,7 @@ from fabrica.llm.clientes import crear_cliente
 from fabrica.orquestacion.flujo import enviar_mensaje
 from fabrica.settings import cargar, modelo_para
 from fabrica.video_largo import proceso
-from fabrica.video_largo.carpeta import id_flujo, videos_nuevos
+from fabrica.video_largo.carpeta import candidatos, id_flujo, nombre_valido
 from fabrica.video_largo.ficha import Ficha
 
 log = logging.getLogger("fabrica.video_largo")
@@ -38,8 +38,12 @@ paso_repetible = DBOS.step(retries_allowed=True, max_attempts=2, interval_second
 
 @DBOS.step()
 def listar_videos() -> list[tuple[str, str]]:
-    """(ruta, identificador del flujo) de cada vídeo listo en la carpeta vigilada."""
-    return [(str(v), id_flujo(v)) for v in videos_nuevos(cargar().video_largo_dir)]
+    """(ruta, identificador del flujo) de cada vídeo listo en la carpeta vigilada. El identificador va
+    vacío si el nombre no se puede procesar y hay que renombrar el fichero."""
+    return [
+        (str(v), id_flujo(v) if nombre_valido(v.name) else "")
+        for v in candidatos(cargar().video_largo_dir)
+    ]
 
 
 @DBOS.workflow()
@@ -47,9 +51,17 @@ def buscar_videos(hora: Any, contexto: Any) -> int:
     """Disparado a la hora programada: encola la edición de cada vídeo nuevo."""
     encontrados = listar_videos()
     for ruta, flujo_id in encontrados:
+        if not flujo_id:
+            enviar_mensaje(
+                "video-largo",
+                f"No edito {Path(ruta).name}: su nombre no puede ser «video» más números (es el de "
+                "Zoom) ni llevar $ ` \" ' \\ ; & | < > * ? ! # { } [ ] ( ) ~. Renómbralo y se "
+                "editará la próxima noche.",
+            )
+            continue
         with SetWorkflowID(flujo_id):
             DBOS.enqueue_workflow(COLA_VIDEO, procesar_video_largo, ruta)
-    return len(encontrados)
+    return len([f for _, f in encontrados if f])
 
 
 @paso_repetible
@@ -84,7 +96,8 @@ def miniatura_paso(ruta: str, ficha: dict) -> str:
     return str(proceso.crear_miniatura(ajustes, llm, modelo, Path(ruta), Ficha(**ficha)))
 
 
-@DBOS.step(retries_allowed=True, max_attempts=2, interval_seconds=120)
+# Sin reintentos automáticos: si falla después de subir, repetir crearía un segundo vídeo en YouTube.
+@DBOS.step()
 def subir_paso(ruta: str, titulo: str, miniatura: str) -> str:
     """Sube a YouTube como privado, archiva y devuelve el texto del aviso."""
     resultado = proceso.publicar(
@@ -117,8 +130,8 @@ def procesar_video_largo(ruta: str) -> str:
             enviar_mensaje(
                 flujo_id,
                 f"La edición del vídeo largo {Path(ruta).name} falló: {type(e).__name__}: "
-                f"{str(e)[:300]}\nEl vídeo sigue en la carpeta; se reintentará con "
-                "`fabrica video-largo encargar`.",
+                f"{str(e)[:300]}\nEl vídeo sigue en la carpeta. Antes de repetirlo, mira en YouTube "
+                "si ya se subió una copia privada. Para repetir: fabrica video-largo encargar <ruta>",
             )
         except Exception:  # no se pierde el error original por no poder avisar
             log.exception("No se pudo avisar del fallo por Telegram")
