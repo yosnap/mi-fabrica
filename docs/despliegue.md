@@ -21,6 +21,14 @@ La fábrica corre como servicio de launchd (`com.sn4p.fabrica`) y se gestiona co
 - Los shorts del vídeo largo están **desactivados** (`SHORTS_AUTOMATICOS=false`): en la primera prueba real inventaron opiniones en primera persona y no sonaban a Paulo. El código sigue ahí. Con `SHORTS_AUTOMATICOS=true`, tras subir el vídeo un modelo elige de 3 a 5 ideas de la transcripción y se produce un short explicativo de cada una (voz de ElevenLabs, unos 700 caracteres por short). Llegan a Telegram con sus botones y esperan aprobación 7 días; si se aprueban, quedan como borrador en YouTube Shorts y TikTok.
 - El coste de los modelos del vídeo largo no se anota en el registro de coste de las corridas.
 
+## Competencia
+
+- Hace falta `YOUTUBE_API_KEY` en `~/.config/mi-fabrica/env` (YouTube Data API v3, gratuita: 10.000 unidades al día; buscar canales cuesta 100 y leer vídeos 1). Sin ella, YouTube se omite y `fabrica estado` lo avisa. Aplica antes `migraciones/0004_competencia.sql`.
+- Los lunes a las 05:00 (`CRON_DESCUBRIMIENTO`) la fábrica busca candidatos a competidor en YouTube y Reddit y te los manda a Telegram con los botones «Vigilar» y «Descartar». Solo se vigila a los que apruebas. Un descartado no vuelve a proponerse. A mano: `fabrica competencia descubrir`, `listar`, `aprobar <id>` y `descartar <id>`.
+- Cada madrugada a las 04:00 (`CRON_VIGILANCIA`) se guardan los vídeos y publicaciones recientes de los vigilados, con sus métricas. A mano: `fabrica competencia vigilar`. Cada fuente y cada competidor fallan por separado: los fallos llegan por Telegram y no paran el resto.
+- Reddit: sus listados públicos devuelven 403 desde algunas conexiones. La fábrica no intenta saltarse ese bloqueo; si falla, se anota y se sigue con YouTube.
+- Estos flujos son nuevos y no cambian `VERSION_FLUJO`.
+
 ## Coste de los modelos
 
 - El coste de cada corrida se ve en `fabrica estado` y en el resumen de Telegram. Los precios por modelo están en `fabrica/llm/consumo.py` y hay que cotejarlos con la factura de OpenRouter.
