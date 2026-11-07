@@ -43,3 +43,11 @@ def test_los_comandos_de_competencia_estan_antes_del_guard_de_python_m():
 
     fuente = Path(principal.__file__).read_text(encoding="utf-8")
     assert fuente.rindex("@competencia_app.command") < fuente.index('if __name__ == "__main__"')
+
+
+def test_dejar_vigilar_avisa_si_no_estaba_aprobado(monkeypatch):
+    monkeypatch.setattr("fabrica.vigilancia.repositorio.dejar", lambda i: i == 3)
+    ok = CliRunner().invoke(cli.app, ["competencia", "dejar", "3"])
+    assert ok.exit_code == 0 and "ya no se vigila" in ok.output
+    mal = CliRunner().invoke(cli.app, ["competencia", "dejar", "9"])
+    assert mal.exit_code == 1 and "no estaba aprobado" in mal.output

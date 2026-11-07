@@ -355,5 +355,16 @@ def competencia_descartar(competidor_id: int) -> None:
     _decidir_competidor(competidor_id, "descartado")
 
 
+@competencia_app.command("dejar")
+def competencia_dejar(competidor_id: int) -> None:
+    """Deja de vigilar a un competidor ya aprobado."""
+    from fabrica.vigilancia import repositorio as competencia
+
+    if not competencia.dejar(competidor_id):
+        typer.echo("No existe o no estaba aprobado")
+        raise typer.Exit(1)
+    typer.echo(f"Competidor {competidor_id}: ya no se vigila")
+
+
 if __name__ == "__main__":
     app()
