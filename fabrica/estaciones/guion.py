@@ -124,6 +124,20 @@ def _bloque_reglas(motivos: list[str] | None) -> str:
     )
 
 
+def _bloque_hechos(hechos: list[str] | None) -> str:
+    """Lo único que se puede afirmar en primera persona; el resto va en tercera persona o en plural."""
+    if hechos is None:
+        return ""
+    lista = "\n".join(
+        f"- {' '.join(h.replace('<', ' ').replace('>', ' ').split())}" for h in hechos
+    )
+    return (
+        "\nPrimera persona: solo puedes contar como vivido, usado o pensado por Paulo lo que "
+        f"conste aquí. Anunciar lo que se hace en el vídeo («vamos a ver») está permitido.\n"
+        f"<hechos_de_paulo>\n{lista or '(ninguno)'}\n</hechos_de_paulo>\n"
+    )
+
+
 def escribir(
     llm: ClienteLLM,
     modelo: str,
@@ -132,6 +146,7 @@ def escribir(
     anterior: Guion | None = None,
     rechazo: list[str] | None = None,
     motivos: list[str] | None = None,
+    hechos: list[str] | None = None,
 ) -> Guion:
     correccion = ""
     if anterior and rechazo:
@@ -141,7 +156,7 @@ def escribir(
             + "\n".join(f"- {r}" for r in rechazo)
         )
     prompt = (
-        f"{PERFIL}\n{bloque_estilo()}{_bloque_reglas(motivos)}\nÁngulo:\n{_ficha(angulo)}\n\n"
+        f"{PERFIL}\n{bloque_estilo()}{_bloque_reglas(motivos)}{_bloque_hechos(hechos)}\nÁngulo:\n{_ficha(angulo)}\n\n"
         f"Enfoque: {enfoque.titulo}. {enfoque.resumen}\n\n"
         "Escribe el guion de un vídeo largo para que Paulo lo grabe. El gancho va primero y es la "
         "promesa o el dato más fuerte, sin saludo; el saludo a la comunidad va justo después, "
@@ -182,7 +197,7 @@ def producir_guion(
     rechazo: list[str] | None = None
     guion: Guion | None = None
     for n in range(1, MAX_INTENTOS + 1):
-        guion = escribir(llm, modelo_texto, angulo, enfoque, guion, rechazo, motivos)
+        guion = escribir(llm, modelo_texto, angulo, enfoque, guion, rechazo, motivos, hechos)
         problemas = reglas.revisar(
             guion.hook, [b.texto for b in guion.bloques], guion.cierre, angulo.get("oferta")
         )

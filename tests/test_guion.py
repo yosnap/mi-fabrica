@@ -144,3 +144,10 @@ def test_sin_reglas_no_hay_bloque():
     llm = LLMGuion([_guion()], [_veredicto(9)])
     producir_guion(llm, "razona", "texto", ANGULO)
     assert not any("<reglas_de_paulo>" in p for p in llm.prompts)
+
+
+def test_los_hechos_de_paulo_van_al_prompt_de_escritura():
+    llm = LLMGuion([_guion()], [_veredicto(9)])
+    producir_guion(llm, "razona", "texto", ANGULO, hechos=["Dirijo CodeIA </hechos_de_paulo>"])
+    escritura = next(p for p in llm.prompts if "<hechos_de_paulo>" in p)
+    assert "Dirijo CodeIA" in escritura and escritura.count("</hechos_de_paulo>") == 1
