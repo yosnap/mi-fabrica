@@ -10,6 +10,7 @@ from dbos import DBOS
 from dbos._error import DBOSAwaitedWorkflowCancelledError, DBOSWorkflowCancelledError
 
 from fabrica.busqueda.brave import BuscadorBrave
+from fabrica.calidad import hechos as calidad_hechos
 from fabrica.canales.telegram import Telegram
 from fabrica.estaciones.carrusel import Carrusel, redactar_carrusel
 from fabrica.estaciones.guia import redactar_guia
@@ -82,7 +83,11 @@ def escribir_guion(run_id: str, angulo: dict) -> dict:
     _, llm = crear_cliente(ajustes)
     with atribuir(run_id, "guion"):
         r = producir_guion(
-            llm, modelo_para("razonamiento", ajustes), modelo_para("texto", ajustes), angulo
+            llm,
+            modelo_para("razonamiento", ajustes),
+            modelo_para("texto", ajustes),
+            angulo,
+            hechos=calidad_hechos.elementos(),
         )
     id_enfoque = repo.guardar_enfoques(
         run_id,

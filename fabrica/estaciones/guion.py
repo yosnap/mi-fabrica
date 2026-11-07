@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 from pydantic import BaseModel, Field
 
+from fabrica.calidad import hechos as calidad_hechos
 from fabrica.calidad import reglas_guion as reglas
 from fabrica.estilo import bloque_estilo
 from fabrica.llm.clientes import ClienteLLM
@@ -152,8 +153,13 @@ def juzgar(llm: ClienteLLM, modelo: str, angulo: dict, guion: Guion) -> Veredict
 
 
 def producir_guion(
-    llm: ClienteLLM, modelo_razonamiento: str, modelo_texto: str, angulo: dict
+    llm: ClienteLLM,
+    modelo_razonamiento: str,
+    modelo_texto: str,
+    angulo: dict,
+    hechos: list[str] | None = None,
 ) -> ResultadoGuion:
+    """`hechos` activa el revisor de primera persona (None lo omite; [] bloquea toda vivencia)."""
     enfoques = proponer_enfoques(llm, modelo_razonamiento, angulo)
     enfoque = enfoques.enfoques[enfoques.elegido]
     versiones: list[Version] = []
@@ -162,6 +168,10 @@ def producir_guion(
     for n in range(1, MAX_INTENTOS + 1):
         guion = escribir(llm, modelo_texto, angulo, enfoque, guion, rechazo)
         problemas = reglas.revisar(guion.hook, [b.texto for b in guion.bloques], guion.cierre)
+        if hechos is not None:
+            problemas += calidad_hechos.revisar(
+                llm, modelo_razonamiento, guion.teleprompter(), hechos
+            )
         veredicto = juzgar(llm, modelo_razonamiento, angulo, guion)
         aprobado = not problemas and veredicto.pasa()
         versiones.append(Version(n, guion, problemas, veredicto, aprobado))
