@@ -148,6 +148,23 @@ def test_al_rechazar_se_descartan_las_publicaciones_pendientes(monkeypatch):
     assert reg.descartadas == ["fabrica-2026-11-04"]
 
 
+def test_al_rechazar_la_idea_vuelve_a_guardada(monkeypatch):
+    reg = Registro(monkeypatch, decision="rechazado")
+    reg.produccion_normal(monkeypatch)
+    assert _corrida() == "rechazado"
+    assert reg.devueltas == ["fabrica-2026-11-04"]
+
+
+def test_al_aprobar_la_idea_no_se_devuelve(monkeypatch):
+    reg = Registro(monkeypatch, decision="aprobado")
+    reg.produccion_normal(monkeypatch)
+    monkeypatch.setattr(
+        flujo, "publicar", lambda *a: {"modo": "borrador", "ok": ["x"], "fallidas": {}, "inciertas": []}
+    )
+    assert _corrida() == "aprobado"
+    assert reg.devueltas == []
+
+
 @pytest.mark.parametrize(
     ("pub", "estado_final"),
     [
