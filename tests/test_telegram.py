@@ -281,3 +281,41 @@ def test_clic_de_otro_usuario_en_competidor_se_ignora():
         lambda i, d: registrado.append(i) or True,
     )
     assert registrado == []
+
+
+def test_callback_de_idea_ida_y_vuelta_y_ajenos():
+    from fabrica.canales.telegram import datos_idea, leer_idea
+
+    assert leer_idea(datos_idea("guardada", 4)) == (4, "guardada")
+    assert len(datos_idea("descartada", 10**12).encode()) <= 64
+    for ajeno in ["", "cp:aprobado:4", "id:quizas:4", "id:guardada:x", "id:guardada"]:
+        assert leer_idea(ajeno) is None
+
+
+def test_enviar_idea_lleva_dos_botones():
+    pet: list = []
+    bot = Telegram(TOKEN, CHAT, cliente({"sendMessage": {"message_id": 1}}, pet))
+    bot.enviar_idea(9, "Idea propuesta")
+    teclado = pet[0][1]["reply_markup"]["inline_keyboard"]
+    assert [b[0]["callback_data"] for b in teclado] == ["id:guardada:9", "id:descartada:9"]
+
+
+def test_clic_en_idea_se_registra_y_no_toca_a_competidores():
+    pet: list = []
+    ideas: list = []
+    bot = Telegram(TOKEN, CHAT, cliente({}, pet))
+    bot._procesar(
+        _clic("id:guardada:9"),
+        lambda *a: pytest.fail("no es una corrida"),
+        lambda *a: pytest.fail("no es un competidor"),
+        lambda i, d: ideas.append((i, d)) or True,
+    )
+    assert ideas == [(9, "guardada")]
+    assert "Guardada" in next(c["text"] for m, c in pet if m == "editMessageText")
+
+
+def test_clic_en_idea_sin_gestor_responde_no_disponible():
+    pet: list = []
+    bot = Telegram(TOKEN, CHAT, cliente({}, pet))
+    bot._procesar(_clic("id:descartada:9"), lambda *a: None)
+    assert "No disponible" in next(c["text"] for m, c in pet if m == "answerCallbackQuery")

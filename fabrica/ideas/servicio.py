@@ -1,0 +1,73 @@
+"""Une el generador de ideas con los ajustes, la base y Telegram. Lo usa el CLI."""
+
+import logging
+
+from fabrica.canales.telegram import ErrorTelegram, Telegram
+from fabrica.ideas import repositorio as repo
+from fabrica.ideas.catalogo import elementos
+from fabrica.ideas.generar import IdeaPropuesta, generar
+from fabrica.ideas.repositorio import PiezaRef
+from fabrica.llm.clientes import crear_cliente
+from fabrica.settings import Settings, modelo_para
+
+log = logging.getLogger("fabrica.ideas")
+
+
+def texto_idea(
+    posicion: int, idea: IdeaPropuesta, piezas: dict[int, PiezaRef], total: int | None = None
+) -> str:
+    fuentes = "\n".join(
+        f"· {piezas[i].autor}: {piezas[i].titulo[:90]}\n  {piezas[i].url}"
+        for i in idea.piezas
+        if i in piezas
+    )
+    cabecera = f"Idea {posicion}" + (f" de {total}" if total else "") + f" · {idea.puntuacion}/10"
+    return (
+        f"{cabecera}\n{idea.titulo}\n\n"
+        f"Gancho: {idea.gancho}\n\n"
+        f"Por qué funciona: {idea.por_que_funciona}\n\n"
+        f"Cómo encaja contigo: {idea.encaje}\n\n"
+        f"Qué se ofrece: {idea.oferta}\n\n"
+        f"Fuentes:\n{fuentes}"
+    )
+
+
+def _bot(a: Settings) -> Telegram | None:
+    if not a.telegram_bot_token or a.telegram_chat_id is None:
+        return None
+    return Telegram(a.telegram_bot_token, a.telegram_chat_id)
+
+
+def generar_ideas(a: Settings) -> str:
+    """Genera el ranking, lo guarda y lo manda a Telegram con botones. Devuelve un resumen."""
+    piezas = repo.piezas_candidatas()
+    _, llm = crear_cliente(a)
+    ideas = generar(
+        llm, modelo_para("razonamiento", a), piezas, elementos(), repo.titulos_recientes()
+    )
+    if not ideas:
+        return "El modelo no propuso ninguna idea que cumpla las reglas (fuentes y catálogo)"
+    por_id = {p.id: p for p in piezas}
+    bot = _bot(a)
+    sin_enviar = 0
+    for posicion, idea in enumerate(ideas, start=1):
+        idea_id = repo.guardar(
+            idea.titulo,
+            idea.gancho,
+            idea.por_que_funciona,
+            idea.encaje,
+            idea.oferta,
+            idea.puntuacion,
+            idea.piezas,
+        )
+        if bot is None:
+            continue
+        try:
+            bot.enviar_idea(idea_id, texto_idea(posicion, idea, por_id, len(ideas)))
+        except ErrorTelegram as e:
+            sin_enviar += 1
+            log.warning("No se pudo enviar la idea %s: %s", idea_id, e)
+    resumen = f"{len(ideas)} ideas guardadas"
+    if sin_enviar:
+        resumen += f"; {sin_enviar} sin enviar a Telegram (`fabrica ideas listar`)"
+    return resumen

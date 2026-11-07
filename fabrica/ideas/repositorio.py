@@ -1,0 +1,100 @@
+"""Piezas candidatas e ideas guardadas en Supabase."""
+
+from dataclasses import dataclass
+from datetime import datetime
+
+from fabrica.estado.repositorio import conexion
+
+
+@dataclass(frozen=True)
+class PiezaRef:
+    id: int
+    autor: str
+    titulo: str
+    url: str
+    publicado: datetime | None
+    vistas: int | None
+    ritmo: float | None  # visitas de la pieza entre la media de visitas de su autor
+
+
+@dataclass(frozen=True)
+class IdeaGuardada:
+    id: int
+    titulo: str
+    gancho: str
+    por_que_funciona: str
+    encaje: str
+    oferta: str
+    puntuacion: int
+    piezas: list[int]
+    estado: str
+
+
+def piezas_candidatas(dias: int = 60, limite: int = 40) -> list[PiezaRef]:
+    """Piezas recientes de competidores aprobados, las que más superan la media de su autor primero."""
+    with conexion() as con:
+        filas = con.execute(
+            """
+            select id, nombre, titulo, url, publicado, vistas, ritmo from (
+              select p.id, c.nombre, p.titulo, p.url, p.publicado, p.vistas,
+                     p.vistas::float / nullif(avg(p.vistas) over (partition by p.competidor_id), 0) as ritmo
+              from fabrica.piezas_vigiladas p
+              join fabrica.competidores c on c.id = p.competidor_id
+              where c.estado = 'aprobado'
+            ) t
+            where publicado >= now() - make_interval(days => %s)
+            order by ritmo desc nulls last, vistas desc nulls last
+            limit %s
+            """,
+            (dias, limite),
+        ).fetchall()
+    return [PiezaRef(*f) for f in filas]
+
+
+def titulos_recientes(limite: int = 20) -> list[str]:
+    with conexion() as con:
+        filas = con.execute(
+            "select titulo from fabrica.ideas order by creada_en desc limit %s", (limite,)
+        ).fetchall()
+    return [f[0] for f in filas]
+
+
+def guardar(
+    titulo: str,
+    gancho: str,
+    por_que_funciona: str,
+    encaje: str,
+    oferta: str,
+    puntuacion: int,
+    piezas: list[int],
+) -> int:
+    with conexion() as con:
+        fila = con.execute(
+            "insert into fabrica.ideas (titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas)"
+            " values (%s, %s, %s, %s, %s, %s, %s) returning id",
+            (titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas),
+        ).fetchone()
+    return int(fila[0])
+
+
+def decidir(idea_id: int, estado: str) -> bool:
+    """Guarda o descarta una idea propuesta. False si no existe o ya estaba decidida."""
+    if estado not in ("guardada", "descartada"):
+        raise ValueError(f"estado no válido: {estado}")
+    with conexion() as con:
+        cur = con.execute(
+            "update fabrica.ideas set estado = %s, decidida_en = now()"
+            " where id = %s and estado = 'propuesta'",
+            (estado, idea_id),
+        )
+        return cur.rowcount == 1
+
+
+def por_estado(estado: str) -> list[IdeaGuardada]:
+    with conexion() as con:
+        filas = con.execute(
+            "select id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, estado"
+            " from fabrica.ideas where estado = %s order by puntuacion desc, id desc",
+            (estado,),
+        ).fetchall()
+    return [IdeaGuardada(*f) for f in filas]

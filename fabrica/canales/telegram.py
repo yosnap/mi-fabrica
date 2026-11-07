@@ -19,6 +19,8 @@ API = "https://api.telegram.org"
 PREFIJO = "ap"
 PREFIJO_COMPETIDOR = "cp"  # botones de aprobación de competidores propuestos
 DECISIONES_COMPETIDOR = ("aprobado", "descartado")
+PREFIJO_IDEA = "id"  # botones de las ideas propuestas
+DECISIONES_IDEA = ("guardada", "descartada")
 VIDEO_MAX_BYTES = 50 * 1024 * 1024  # límite de Telegram para vídeos enviados por un bot
 ALBUM_MAX = 10  # imágenes por álbum que admite Telegram
 log = logging.getLogger("fabrica.telegram")
@@ -36,6 +38,7 @@ RESUMEN = {
 
 
 RESUMEN_COMPETIDOR = {"aprobado": "Se vigilará", "descartado": "Descartado"}
+RESUMEN_IDEA = {"guardada": "Guardada", "descartada": "Descartada"}
 
 
 class ErrorTelegram(RuntimeError):
@@ -50,17 +53,31 @@ def datos_competidor(decision: str, competidor_id: int) -> str:
     return f"{PREFIJO_COMPETIDOR}:{decision}:{competidor_id}"
 
 
-def leer_competidor(datos: str) -> tuple[int, str] | None:
-    """Devuelve (competidor_id, decision) o None si no es un botón de competidores."""
+def _leer_boton(prefijo: str, decisiones: tuple[str, ...], datos: str) -> tuple[int, str] | None:
+    """Devuelve (id, decision) si `datos` es un botón de ese prefijo y decisión conocida."""
     partes = datos.split(":", 2)
     if (
         len(partes) != 3
-        or partes[0] != PREFIJO_COMPETIDOR
-        or partes[1] not in DECISIONES_COMPETIDOR
+        or partes[0] != prefijo
+        or partes[1] not in decisiones
         or not partes[2].isdigit()
     ):
         return None
     return int(partes[2]), partes[1]
+
+
+def leer_competidor(datos: str) -> tuple[int, str] | None:
+    """Devuelve (competidor_id, decision) o None si no es un botón de competidores."""
+    return _leer_boton(PREFIJO_COMPETIDOR, DECISIONES_COMPETIDOR, datos)
+
+
+def datos_idea(decision: str, idea_id: int) -> str:
+    return f"{PREFIJO_IDEA}:{decision}:{idea_id}"
+
+
+def leer_idea(datos: str) -> tuple[int, str] | None:
+    """Devuelve (idea_id, decision) o None si no es un botón de ideas."""
+    return _leer_boton(PREFIJO_IDEA, DECISIONES_IDEA, datos)
 
 
 def leer_callback(datos: str) -> tuple[str, str] | None:
@@ -161,23 +178,36 @@ class Telegram:
         )
         return int(r["message_id"])
 
-    def enviar_competidor(self, competidor_id: int, texto: str) -> None:
-        """Propone un competidor con los botones para vigilarlo o descartarlo."""
-        botones = [
-            [{"text": "✅ Vigilar", "callback_data": datos_competidor("aprobado", competidor_id)}],
-            [
-                {
-                    "text": "❌ Descartar",
-                    "callback_data": datos_competidor("descartado", competidor_id),
-                }
-            ],
-        ]
+    def _enviar_decidible(self, texto: str, botones: list[tuple[str, str]]) -> None:
+        """Mensaje con un botón por fila: (etiqueta, callback_data)."""
         self._llamar(
             "sendMessage",
             chat_id=self._chat_id,
             text=texto[:4000],
-            reply_markup={"inline_keyboard": botones},
+            reply_markup={
+                "inline_keyboard": [[{"text": t, "callback_data": d}] for t, d in botones]
+            },
             disable_web_page_preview=True,
+        )
+
+    def enviar_competidor(self, competidor_id: int, texto: str) -> None:
+        """Propone un competidor con los botones para vigilarlo o descartarlo."""
+        self._enviar_decidible(
+            texto,
+            [
+                ("✅ Vigilar", datos_competidor("aprobado", competidor_id)),
+                ("❌ Descartar", datos_competidor("descartado", competidor_id)),
+            ],
+        )
+
+    def enviar_idea(self, idea_id: int, texto: str) -> None:
+        """Propone una idea con los botones para guardarla o descartarla."""
+        self._enviar_decidible(
+            texto,
+            [
+                ("✅ Guardar", datos_idea("guardada", idea_id)),
+                ("❌ Descartar", datos_idea("descartada", idea_id)),
+            ],
         )
 
     def enviar_texto(self, texto: str) -> None:
@@ -202,10 +232,12 @@ class Telegram:
         al_decidir: Callable[[str, str, str], None],
         parar: threading.Event,
         al_competidor: Callable[[int, str], bool] | None = None,
+        al_idea: Callable[[int, str], bool] | None = None,
     ) -> None:
         """Bucle de sondeo largo. al_decidir(run_id, decision, nombre) reenvía la decisión al flujo.
 
         al_competidor(competidor_id, decision) registra si se vigila o no a un competidor propuesto.
+        al_idea(idea_id, decision) registra si se guarda o se descarta una idea propuesta.
         """
         offset = None
         while not parar.is_set():
@@ -215,7 +247,7 @@ class Telegram:
                 )
                 for u in novedades:
                     offset = u["update_id"] + 1
-                    self._procesar(u.get("callback_query"), al_decidir, al_competidor)
+                    self._procesar(u.get("callback_query"), al_decidir, al_competidor, al_idea)
             except ErrorTelegram as e:
                 log.warning("Telegram no responde (%s); reintento en 5 s", e)
                 parar.wait(5)
@@ -228,6 +260,7 @@ class Telegram:
         cb: dict | None,
         al_decidir: Callable[[str, str, str], None],
         al_competidor: Callable[[int, str], bool] | None = None,
+        al_idea: Callable[[int, str], bool] | None = None,
     ) -> None:
         if not cb:
             return
@@ -239,7 +272,11 @@ class Telegram:
             return
         competidor = leer_competidor(cb.get("data", ""))
         if competidor is not None:
-            self._procesar_competidor(cb, chat, competidor, al_competidor)
+            self._procesar_elemento(cb, chat, competidor, al_competidor, RESUMEN_COMPETIDOR)
+            return
+        idea = leer_idea(cb.get("data", ""))
+        if idea is not None:
+            self._procesar_elemento(cb, chat, idea, al_idea, RESUMEN_IDEA)
             return
         leido = leer_callback(cb.get("data", ""))
         if leido is None:
@@ -263,21 +300,23 @@ class Telegram:
         except ErrorTelegram as e:
             log.warning("No se pudo actualizar el mensaje: %s", e)
 
-    def _procesar_competidor(
+    def _procesar_elemento(
         self,
         cb: dict,
         chat: int,
         leido: tuple[int, str],
-        al_competidor: Callable[[int, str], bool] | None,
+        manejador: Callable[[int, str], bool] | None,
+        resumen: dict[str, str],
     ) -> None:
-        competidor_id, decision = leido
+        """Clic en un botón de competidor o de idea: registra la decisión y marca el mensaje."""
+        elemento_id, decision = leido
         try:
-            registrado = al_competidor(competidor_id, decision) if al_competidor else False
+            registrado = manejador(elemento_id, decision) if manejador else False
         except Exception:
-            log.exception("No se pudo registrar la decisión sobre el competidor %s", competidor_id)
+            log.exception("No se pudo registrar la decisión %s sobre %s", decision, elemento_id)
             self._responder(cb["id"], "Error al registrar la decisión")
             return
-        if al_competidor is None:
+        if manejador is None:
             self._responder(cb["id"], "No disponible ahora")
             return
         self._responder(cb["id"], "Registrado" if registrado else "Ya estaba decidido")
@@ -289,7 +328,7 @@ class Telegram:
                 "editMessageText",
                 chat_id=chat,
                 message_id=cb["message"]["message_id"],
-                text=f"{cb['message'].get('text', '')}\n\n{RESUMEN_COMPETIDOR[decision]} ({nombre})",
+                text=f"{cb['message'].get('text', '')}\n\n{resumen[decision]} ({nombre})",
             )
         except ErrorTelegram as e:
             log.warning("No se pudo actualizar el mensaje: %s", e)
