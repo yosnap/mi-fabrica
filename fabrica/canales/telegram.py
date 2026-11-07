@@ -233,21 +233,28 @@ class Telegram:
         parar: threading.Event,
         al_competidor: Callable[[int, str], bool] | None = None,
         al_idea: Callable[[int, str], bool] | None = None,
+        al_texto: Callable[[str], str | None] | None = None,
     ) -> None:
         """Bucle de sondeo largo. al_decidir(run_id, decision, nombre) reenvía la decisión al flujo.
 
         al_competidor(competidor_id, decision) registra si se vigila o no a un competidor propuesto.
         al_idea(idea_id, decision) registra si se guarda o se descarta una idea propuesta.
+        al_texto(texto) recibe los mensajes de texto del chat autorizado (p. ej. el motivo de un
+        rechazo) y devuelve, si procede, la respuesta que se le envía.
         """
         offset = None
         while not parar.is_set():
             try:
                 novedades = self._llamar(
-                    "getUpdates", offset=offset, timeout=50, allowed_updates=["callback_query"]
+                    "getUpdates",
+                    offset=offset,
+                    timeout=50,
+                    allowed_updates=["callback_query", "message"],
                 )
                 for u in novedades:
                     offset = u["update_id"] + 1
                     self._procesar(u.get("callback_query"), al_decidir, al_competidor, al_idea)
+                    self._procesar_texto(u.get("message"), al_texto)
             except ErrorTelegram as e:
                 log.warning("Telegram no responde (%s); reintento en 5 s", e)
                 parar.wait(5)
@@ -299,6 +306,31 @@ class Telegram:
             )
         except ErrorTelegram as e:
             log.warning("No se pudo actualizar el mensaje: %s", e)
+
+    def _procesar_texto(
+        self, msg: dict | None, manejador: Callable[[str], str | None] | None
+    ) -> None:
+        """Mensaje de texto libre del chat autorizado; los comandos («/...») y los demás se ignoran."""
+        if not msg or manejador is None or self._chat_id is None:
+            return
+        texto = (msg.get("text") or "").strip()
+        if (
+            msg.get("from", {}).get("id") != self._chat_id
+            or msg.get("chat", {}).get("id") != self._chat_id
+            or not texto
+            or texto.startswith("/")
+        ):
+            return
+        try:
+            respuesta = manejador(texto[:500])
+        except Exception:
+            log.exception("No se pudo procesar el mensaje de texto")
+            return
+        if respuesta:
+            try:
+                self.enviar_texto(respuesta)
+            except ErrorTelegram as e:
+                log.warning("No se pudo responder al mensaje: %s", e)
 
     def _procesar_elemento(
         self,

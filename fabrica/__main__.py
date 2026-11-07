@@ -133,9 +133,17 @@ def servir() -> None:
 
             return ideas.decidir(idea_id, decision)
 
+        def registrar_motivo(texto: str) -> str | None:
+            from fabrica.estado import repositorio as estado
+
+            run_id = estado.run_rechazado_sin_motivo()
+            if run_id is None or not estado.guardar_motivo(run_id, texto):
+                return None
+            return "Anotado. Lo tendré en cuenta en los próximos guiones."
+
         hilo_bot = threading.Thread(
             target=bot.escuchar,
-            args=(reenviar, parar, decidir_competidor, decidir_idea),
+            args=(reenviar, parar, decidir_competidor, decidir_idea, registrar_motivo),
             daemon=True,
         )
         hilo_bot.start()

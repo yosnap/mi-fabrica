@@ -84,6 +84,7 @@ def escribir_guion(run_id: str, angulo: dict) -> dict:
             modelo_para("texto", ajustes),
             angulo,
             hechos=calidad_hechos.elementos(),
+            motivos=repo.motivos_de_rechazo(),
         )
     id_enfoque = repo.guardar_enfoques(
         run_id,
@@ -629,6 +630,13 @@ def _corrida(run_id: str, fecha: str) -> str:
     decision = mensaje["decision"]
     guardar_aprobacion(run_id, decision, mensaje.get("canal", "desconocido"), mensaje.get("por"))
     if not decision.startswith("aprobado"):
+        if decision == "rechazado":
+            _aviso(
+                enviar_mensaje,
+                run_id,
+                "Rechazado. ¿Qué ha fallado? Respóndeme con una frase (tono, un dato, la "
+                "estructura...) y lo aplicaré en los próximos guiones.",
+            )
         descartar_publicaciones(run_id)
         marcar_estado(run_id, "archivada", terminado=True)
         return decision
