@@ -29,3 +29,24 @@ def test_el_recuento_de_palabras_coincide_con_el_texto_original():
 def test_no_toca_frases_parecidas():
     palabras = _habladas("Codeía punto final dev")
     assert [p.texto for p in restaurar(palabras)] == ["Codeía", "punto", "final", "dev"]
+
+
+def test_los_terminos_tecnicos_se_escriben_como_se_pronuncian():
+    assert para_voz("Crea un worktree en GitHub.") == "Crea un uórktri en Guitjab."
+    assert para_voz("Claude, no claudeando.") == "Clod, no claudeando."
+    assert para_voz("Un commit, otro Commit.") == "Un cómit, otro Cómit."
+
+
+def test_los_terminos_vuelven_a_su_grafia_con_tiempos_y_puntuacion():
+    original = "Crea un Worktree en GitHub, con la API."
+    habladas = _habladas(para_voz(original))
+    restauradas = restaurar(habladas)
+    assert [p.texto for p in restauradas] == original.split()
+    assert [(p.inicio, p.fin) for p in restauradas] == [(p.inicio, p.fin) for p in habladas]
+
+
+def test_cada_forma_hablada_es_una_sola_palabra():
+    from fabrica.voz.pronunciacion import TERMINOS
+
+    assert all(len(h.split()) == 1 and h.isalpha() for h in TERMINOS.values())
+    assert len({h.lower() for h in TERMINOS.values()}) == len(TERMINOS)

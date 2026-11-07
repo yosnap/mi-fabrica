@@ -21,8 +21,8 @@ mitigado», «no me gusta cómo dispara aquí los agentes». Nada de promesas ex
 develop) y los explica con un ejemplo concreto. La única excepción es «agentes»: siempre en \
 español («agentes», «cada agente»), nunca «agent» ni «agents».
 - Razona las decisiones en voz alta: por qué usa main y no develop en un proyecto personal.
-- Cierra invitando a la comunidad sin presión: dudas en los comentarios, un like si quieren más \
-contenido, codeia.dev y el Discord, «nada más y muchas gracias».
+- Cierra invitando a la comunidad sin presión (codeia.dev, el Discord, dudas en los comentarios); \
+la forma concreta del cierre cambia de un vídeo a otro y se indica en cada encargo.
 
 Cuando escribas el guion: conserva esa cadencia y esos marcadores, pero quita las muletillas \
 de improvisación (los «eh», las repeticiones y los tartamudeos) y compacta lo que en el \

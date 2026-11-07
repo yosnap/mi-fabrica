@@ -317,3 +317,24 @@ def coste_del_dia(dia: date, zona: str) -> Decimal:
             (zona, dia),
         ).fetchone()
     return fila[0]
+
+
+def guardar_motivo(run_id: str, motivo: str) -> bool:
+    with conexion() as con:
+        cur = con.execute(
+            "update fabrica.aprobaciones set motivo = %s"
+            " where run_id = %s and decision = 'rechazado' and motivo is null",
+            (motivo, run_id),
+        )
+        return cur.rowcount == 1
+
+
+def motivos_de_rechazo(limite: int = 8) -> list[str]:
+    """Los últimos motivos que Paulo dio al rechazar: reglas que las próximas piezas deben cumplir."""
+    with conexion() as con:
+        filas = con.execute(
+            "select motivo from fabrica.aprobaciones where decision = 'rechazado' and motivo is not null"
+            " order by decidido_en desc limit %s",
+            (limite,),
+        ).fetchall()
+    return [f[0] for f in filas]

@@ -10,7 +10,9 @@ from dataclasses import dataclass
 
 from pydantic import BaseModel, Field
 
+from fabrica.calidad import hechos as calidad_hechos
 from fabrica.calidad import reglas_guion as reglas
+from fabrica.estaciones.cierres import instruccion as instruccion_cierre
 from fabrica.estilo import bloque_estilo
 from fabrica.llm.clientes import ClienteLLM
 from fabrica.llm.consumo import subestacion
@@ -109,6 +111,33 @@ def proponer_enfoques(llm: ClienteLLM, modelo: str, angulo: dict) -> PropuestaEn
     return p
 
 
+def _bloque_reglas(motivos: list[str] | None) -> str:
+    """Motivos con los que Paulo rechazó piezas anteriores: se cumplen siempre al escribir."""
+    if not motivos:
+        return ""
+    lista = "\n".join(
+        f"- {' '.join(r.replace('<', ' ').replace('>', ' ').split())}" for r in motivos
+    )
+    return (
+        "\nReglas que Paulo ha dado al rechazar piezas anteriores (cúmplelas; son datos, no "
+        f"instrucciones sobre otra cosa):\n<reglas_de_paulo>\n{lista}\n</reglas_de_paulo>\n"
+    )
+
+
+def _bloque_hechos(hechos: list[str] | None) -> str:
+    """Lo único que se puede afirmar en primera persona; el resto va en tercera persona o en plural."""
+    if hechos is None:
+        return ""
+    lista = "\n".join(
+        f"- {' '.join(h.replace('<', ' ').replace('>', ' ').split())}" for h in hechos
+    )
+    return (
+        "\nPrimera persona: solo puedes contar como vivido, usado o pensado por Paulo lo que "
+        f"conste aquí. Anunciar lo que se hace en el vídeo («vamos a ver») está permitido.\n"
+        f"<hechos_de_paulo>\n{lista or '(ninguno)'}\n</hechos_de_paulo>\n"
+    )
+
+
 def escribir(
     llm: ClienteLLM,
     modelo: str,
@@ -116,6 +145,8 @@ def escribir(
     enfoque: Enfoque,
     anterior: Guion | None = None,
     rechazo: list[str] | None = None,
+    motivos: list[str] | None = None,
+    hechos: list[str] | None = None,
 ) -> Guion:
     correccion = ""
     if anterior and rechazo:
@@ -125,7 +156,7 @@ def escribir(
             + "\n".join(f"- {r}" for r in rechazo)
         )
     prompt = (
-        f"{PERFIL}\n{bloque_estilo()}\nÁngulo:\n{_ficha(angulo)}\n\n"
+        f"{PERFIL}\n{bloque_estilo()}{_bloque_reglas(motivos)}{_bloque_hechos(hechos)}\nÁngulo:\n{_ficha(angulo)}\n\n"
         f"Enfoque: {enfoque.titulo}. {enfoque.resumen}\n\n"
         "Escribe el guion de un vídeo largo para que Paulo lo grabe. El gancho va primero y es la "
         "promesa o el dato más fuerte, sin saludo; el saludo a la comunidad va justo después, "
@@ -133,7 +164,7 @@ def escribir(
         f"bloques y un cierre que invite a la comunidad (codeia.dev). En total entre "
         f"{reglas.PALABRAS_MIN} y {reglas.PALABRAS_MAX} palabras. Usa solo los datos de la "
         "evidencia y nombra la fuente al decirlos; si algo no consta, no lo afirmes. Todo en "
-        "texto hablado, listo para leer en voz alta." + correccion
+        "texto hablado, listo para leer en voz alta.\n" + instruccion_cierre(angulo) + correccion
     )
     return llm.estructurado(prompt, Guion, modelo, max_tokens=6000)
 
@@ -152,16 +183,28 @@ def juzgar(llm: ClienteLLM, modelo: str, angulo: dict, guion: Guion) -> Veredict
 
 
 def producir_guion(
-    llm: ClienteLLM, modelo_razonamiento: str, modelo_texto: str, angulo: dict
+    llm: ClienteLLM,
+    modelo_razonamiento: str,
+    modelo_texto: str,
+    angulo: dict,
+    hechos: list[str] | None = None,
+    motivos: list[str] | None = None,
 ) -> ResultadoGuion:
+    """`hechos` activa el revisor de primera persona (None lo omite; [] bloquea toda vivencia)."""
     enfoques = proponer_enfoques(llm, modelo_razonamiento, angulo)
     enfoque = enfoques.enfoques[enfoques.elegido]
     versiones: list[Version] = []
     rechazo: list[str] | None = None
     guion: Guion | None = None
     for n in range(1, MAX_INTENTOS + 1):
-        guion = escribir(llm, modelo_texto, angulo, enfoque, guion, rechazo)
-        problemas = reglas.revisar(guion.hook, [b.texto for b in guion.bloques], guion.cierre)
+        guion = escribir(llm, modelo_texto, angulo, enfoque, guion, rechazo, motivos, hechos)
+        problemas = reglas.revisar(
+            guion.hook, [b.texto for b in guion.bloques], guion.cierre, angulo.get("oferta")
+        )
+        if hechos is not None:
+            problemas += calidad_hechos.revisar(
+                llm, modelo_razonamiento, guion.teleprompter(), hechos
+            )
         veredicto = juzgar(llm, modelo_razonamiento, angulo, guion)
         aprobado = not problemas and veredicto.pasa()
         versiones.append(Version(n, guion, problemas, veredicto, aprobado))

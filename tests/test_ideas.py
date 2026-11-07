@@ -179,3 +179,23 @@ def test_si_telegram_cae_las_ideas_quedan_guardadas(monkeypatch):
 def test_sin_ideas_validas_no_guarda_nada_y_lo_dice(monkeypatch):
     servicio, guardadas, a = _preparar_servicio(monkeypatch, [idea([1])], None)
     assert "ninguna idea" in servicio.generar_ideas(a) and guardadas == []
+
+
+def test_angulo_desde_idea_usa_solo_fuentes_de_la_competencia():
+    from datetime import UTC, datetime
+
+    from fabrica.ideas.angulo import desde_idea
+    from fabrica.ideas.repositorio import IdeaGuardada, PiezaRef
+
+    idea = IdeaGuardada(
+        7, "T", "G", "Porque sí", "Para quien empieza", "Comunidad CodeIA", 8, [1, 2], "guardada"
+    )
+    piezas = [
+        PiezaRef(1, "Ana", "Vídeo A", "https://y.test/a", datetime.now(UTC), 12000, None),
+        PiezaRef(2, "Bea", "Vídeo B", "https://y.test/b", None, None, None),
+    ]
+    a = desde_idea(idea, piezas)
+    assert a["fuentes"] == ["https://y.test/a", "https://y.test/b"]
+    assert a["titulo"] == "T" and a["idea_id"] == 7
+    assert any("12.000 visitas" in e for e in a["evidencia"])
+    assert a["publico"] == "Para quien empieza"
