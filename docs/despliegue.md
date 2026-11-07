@@ -37,6 +37,16 @@ La fábrica corre como servicio de launchd (`com.sn4p.fabrica`) y se gestiona co
 - `fabrica ideas listar` muestra las propuestas y guardadas; `guardar <id>` y `descartar <id>` son el respaldo de los botones.
 - Requiere aplicar `migraciones/0005_ideas.sql`. No cambia `VERSION_FLUJO`.
 
+## Redacción publicable
+
+- **Tema de cada corrida:** la corrida nocturna toma la idea guardada con mejor puntuación que aún no se haya producido (pasa a «producida»). Sus fuentes son las piezas de la competencia que la respaldan. Si no queda ninguna idea guardada no se produce nada y llega un aviso a Telegram. Si la corrida falla, la idea vuelve a «guardada». Requiere aplicar `migraciones/0006_ideas_producidas.sql`. Ya no se hace la investigación web diaria.
+- **Primera persona:** solo se admite lo que conste en `docs/hechos-paulo.md` (una línea por hecho, con `- `). Un revisor clasifica cada frase en primera persona del guion; una vivencia u opinión sin hecho que la respalde, o una «narración» con cifras o marcas de experiencia, hace que el guion no pase el control de calidad. **Edita ese fichero**; con solo las 4 líneas de partida casi todo saldrá en tercera persona.
+- **Guía de estilo:** `docs/guia-estilo.md` es el borrador de cómo escribes. Aún no se lee desde el código (el prompt usa `fabrica/estilo.py`); cuando la corrijas hay que pasar su contenido a ese módulo.
+- **Cierre:** cada idea rota entre cinco estilos de cierre y debe ofrecer, tal cual, lo que diga su oferta del catálogo y mencionar codeia.dev.
+- **Rechazos:** al rechazar una corrida por Telegram el bot pregunta el motivo. Tu siguiente mensaje de texto queda guardado como regla y se pasa a los siguientes guiones (las ocho últimas). Solo vale para la última corrida rechazada de las últimas 72 horas.
+- **Pronunciación:** la voz recibe 14 términos técnicos (worktree, GitHub, API, Claude...) escritos como se pronuncian y los subtítulos conservan la grafía original. La lista está en `fabrica/voz/pronunciacion.py`; hay que afinarla escuchando el resultado.
+- La corrida nocturna sigue en pausa (`CORRIDA_NOCTURNA_ACTIVA=false`) hasta que des por publicables varias piezas seguidas.
+
 ## Coste de los modelos
 
 - El coste de cada corrida se ve en `fabrica estado` y en el resumen de Telegram. Los precios por modelo están en `fabrica/llm/consumo.py` y hay que cotejarlos con la factura de OpenRouter.
