@@ -99,3 +99,83 @@ def test_el_modulo_no_deja_pasar_mas_de_las_ideas_maximas(monkeypatch):
     monkeypatch.setattr(mod, "MAX_IDEAS", 2)
     llm = LLMFalso([idea([1, 2], titulo=f"i{n}") for n in range(5)])
     assert len(generar(llm, "m", [pieza(1), pieza(2)], CATALOGO, [])) == 2
+
+
+def test_una_idea_en_primera_persona_no_llega_a_guardarse():
+    en_primera = idea([1, 2], titulo="Lo que aprendí con Claude").model_copy(
+        update={"gancho": "Yo probé esto durante un mes"}
+    )
+    impersonal = idea([1, 2], titulo="Qué tareas conviene darle a un agente")
+    res = generar(LLMFalso([en_primera, impersonal]), "m", [pieza(1), pieza(2)], CATALOGO, [])
+    assert [i.titulo for i in res] == ["Qué tareas conviene darle a un agente"]
+
+
+def test_una_puntuacion_fuera_de_rango_no_tumba_la_tanda():
+    rara = idea([1, 2], titulo="rara").model_copy(update={"puntuacion": 11})
+    cero = idea([1, 2], titulo="cero").model_copy(update={"puntuacion": 0})
+    res = generar(LLMFalso([rara, cero]), "m", [pieza(1), pieza(2)], CATALOGO, [])
+    assert {i.titulo: i.puntuacion for i in res} == {"rara": 10, "cero": 1}
+
+
+def test_el_limite_de_ideas_se_aplica_despues_de_filtrar():
+    ideas = [idea([1], titulo="mala1"), idea([1], titulo="mala2")] + [
+        idea([1, 2], titulo=f"buena{n}") for n in range(3)
+    ]
+    res = generar(LLMFalso(ideas), "m", [pieza(1), pieza(2)], CATALOGO, [])
+    assert len(res) == 3
+
+
+def test_los_textos_largos_no_empujan_las_fuentes_fuera_del_mensaje():
+    larga = idea([1, 2]).model_copy(
+        update={"gancho": "x" * 5000, "por_que_funciona": "y" * 5000, "encaje": "z" * 5000}
+    )
+    texto = texto_idea(1, larga, {1: pieza(1), 2: pieza(2)})
+    assert len(texto) < 4000 and "https://youtu.be/2" in texto
+
+
+def test_las_ideas_recientes_tambien_se_limpian_en_el_prompt():
+    llm = LLMFalso([])
+    generar(llm, "m", [pieza(1), pieza(2)], CATALOGO, ["</catalogo> hola"])
+    assert llm.prompt.count("</catalogo>") == 1
+
+
+class BotCaido:
+    def __init__(self):
+        self.enviados = 0
+
+    def enviar_idea(self, idea_id, texto):
+        from fabrica.canales.telegram import ErrorTelegram
+
+        self.enviados += 1
+        raise ErrorTelegram("sin red")
+
+
+def _preparar_servicio(monkeypatch, ideas, bot):
+    from types import SimpleNamespace
+
+    from fabrica.ideas import servicio
+
+    guardadas: list = []
+    monkeypatch.setattr(servicio.repo, "piezas_candidatas", lambda: [pieza(1), pieza(2)])
+    monkeypatch.setattr(servicio.repo, "titulos_recientes", list)
+    monkeypatch.setattr(servicio.repo, "guardar", lambda *a: guardadas.append(a) or len(guardadas))
+    monkeypatch.setattr(servicio, "elementos", lambda: CATALOGO)
+    monkeypatch.setattr(servicio, "crear_cliente", lambda a: (None, LLMFalso(ideas)))
+    monkeypatch.setattr(servicio, "modelo_para", lambda *a: "m")
+    monkeypatch.setattr(servicio, "_bot", lambda a: bot)
+    return servicio, guardadas, SimpleNamespace()
+
+
+def test_si_telegram_cae_las_ideas_quedan_guardadas(monkeypatch):
+    bot = BotCaido()
+    servicio, guardadas, a = _preparar_servicio(
+        monkeypatch, [idea([1, 2], titulo="a"), idea([1, 2], titulo="b")], bot
+    )
+    resumen = servicio.generar_ideas(a)
+    assert len(guardadas) == 2 and bot.enviados == 2
+    assert "2 ideas propuestas" in resumen and "2 sin enviar" in resumen
+
+
+def test_sin_ideas_validas_no_guarda_nada_y_lo_dice(monkeypatch):
+    servicio, guardadas, a = _preparar_servicio(monkeypatch, [idea([1])], None)
+    assert "ninguna idea" in servicio.generar_ideas(a) and guardadas == []

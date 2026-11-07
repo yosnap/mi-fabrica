@@ -13,6 +13,13 @@ from fabrica.settings import Settings, modelo_para
 log = logging.getLogger("fabrica.ideas")
 
 
+CAMPO_MAX = 600  # los textos libres del modelo no pueden empujar las fuentes fuera del mensaje
+
+
+def _recorte(texto: str) -> str:
+    return texto if len(texto) <= CAMPO_MAX else texto[: CAMPO_MAX - 1] + "…"
+
+
 def texto_idea(
     posicion: int, idea: IdeaPropuesta, piezas: dict[int, PiezaRef], total: int | None = None
 ) -> str:
@@ -24,9 +31,9 @@ def texto_idea(
     cabecera = f"Idea {posicion}" + (f" de {total}" if total else "") + f" · {idea.puntuacion}/10"
     return (
         f"{cabecera}\n{idea.titulo}\n\n"
-        f"Gancho: {idea.gancho}\n\n"
-        f"Por qué funciona: {idea.por_que_funciona}\n\n"
-        f"Cómo encaja contigo: {idea.encaje}\n\n"
+        f"Gancho: {_recorte(idea.gancho)}\n\n"
+        f"Por qué funciona: {_recorte(idea.por_que_funciona)}\n\n"
+        f"Cómo encaja contigo: {_recorte(idea.encaje)}\n\n"
         f"Qué se ofrece: {idea.oferta}\n\n"
         f"Fuentes:\n{fuentes}"
     )
@@ -67,7 +74,7 @@ def generar_ideas(a: Settings) -> str:
         except ErrorTelegram as e:
             sin_enviar += 1
             log.warning("No se pudo enviar la idea %s: %s", idea_id, e)
-    resumen = f"{len(ideas)} ideas guardadas"
+    resumen = f"{len(ideas)} ideas propuestas"
     if sin_enviar:
         resumen += f"; {sin_enviar} sin enviar a Telegram (`fabrica ideas listar`)"
     return resumen

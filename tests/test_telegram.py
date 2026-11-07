@@ -319,3 +319,33 @@ def test_clic_en_idea_sin_gestor_responde_no_disponible():
     bot = Telegram(TOKEN, CHAT, cliente({}, pet))
     bot._procesar(_clic("id:descartada:9"), lambda *a: None)
     assert "No disponible" in next(c["text"] for m, c in pet if m == "answerCallbackQuery")
+
+
+def test_el_mensaje_editado_no_supera_el_limite_de_telegram():
+    pet: list = []
+    bot = Telegram(TOKEN, CHAT, cliente({}, pet))
+    clic = _clic("id:guardada:9")
+    clic["message"]["text"] = "á" * 4090
+    bot._procesar(clic, lambda *a: None, None, lambda i, d: True)
+    editado = next(c["text"] for m, c in pet if m == "editMessageText")
+    assert len(editado) < 4096
+
+
+@pytest.mark.parametrize("datos", ["id:guardada:²", "cp:aprobado:٣"])
+def test_digitos_raros_no_se_tratan_como_ids(datos):
+    from fabrica.canales.telegram import leer_competidor, leer_idea
+
+    assert leer_idea(datos) is None and leer_competidor(datos) is None
+
+
+def test_si_el_manejador_del_boton_falla_se_avisa_y_no_se_edita():
+    pet: list = []
+    bot = Telegram(TOKEN, CHAT, cliente({}, pet))
+
+    def falla(i, d):
+        raise RuntimeError("base caída")
+
+    bot._procesar(_clic("id:guardada:9"), lambda *a: None, None, falla)
+    metodos = [m for m, _ in pet]
+    assert "editMessageText" not in metodos
+    assert "Error" in next(c["text"] for m, c in pet if m == "answerCallbackQuery")

@@ -42,7 +42,7 @@ def piezas_candidatas(dias: int = 60, limite: int = 40) -> list[PiezaRef]:
               join fabrica.competidores c on c.id = p.competidor_id
               where c.estado = 'aprobado'
             ) t
-            where publicado >= now() - make_interval(days => %s)
+            where vistas is not null and publicado >= now() - make_interval(days => %s)
             order by ritmo desc nulls last, vistas desc nulls last
             limit %s
             """,

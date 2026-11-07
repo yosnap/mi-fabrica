@@ -60,7 +60,7 @@ def _leer_boton(prefijo: str, decisiones: tuple[str, ...], datos: str) -> tuple[
         len(partes) != 3
         or partes[0] != prefijo
         or partes[1] not in decisiones
-        or not partes[2].isdigit()
+        or not (partes[2].isascii() and partes[2].isdecimal())
     ):
         return None
     return int(partes[2]), partes[1]
@@ -328,7 +328,7 @@ class Telegram:
                 "editMessageText",
                 chat_id=chat,
                 message_id=cb["message"]["message_id"],
-                text=f"{cb['message'].get('text', '')}\n\n{resumen[decision]} ({nombre})",
+                text=f"{cb['message'].get('text', '')[:3800]}\n\n{resumen[decision]} ({nombre})",
             )
         except ErrorTelegram as e:
             log.warning("No se pudo actualizar el mensaje: %s", e)
