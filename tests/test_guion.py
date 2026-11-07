@@ -101,3 +101,26 @@ def test_muletilla_distingue_la_coletilla_interrogativa():
     assert problemas("Y lo leo, ¿eh? Vamos.") == []
     assert any("muletillas" in m for m in problemas("Eh, vamos a ver esto."))
     assert any("muletillas" in m for m in problemas("Pues eh, esto es así."))
+
+
+def test_cierre_exige_la_oferta_del_catalogo():
+    ok = reglas.revisar(
+        "Gancho.",
+        [_texto(250)] * 4,
+        "Pasaros por codeia.dev: Workshops y directos",
+        "workshops y directos",
+    )
+    assert ok == []
+    mal = reglas.revisar(
+        "Gancho.", [_texto(250)] * 4, "Pasaros por codeia.dev", "Workshops y directos"
+    )
+    assert any("ofrecer" in p for p in mal)
+
+
+def test_el_estilo_de_cierre_es_estable_y_rota():
+    from fabrica.estaciones.cierres import ESTILOS, estilo_para, instruccion
+
+    assert estilo_para({"idea_id": 3}) == estilo_para({"idea_id": 3})
+    assert len({estilo_para({"idea_id": i}) for i in range(len(ESTILOS))}) == len(ESTILOS)
+    assert "«X»" in instruccion({"idea_id": 1, "oferta": "X"})
+    assert "Ofrece" not in instruccion({})

@@ -31,7 +31,7 @@ def minutos_estimados(texto: str) -> float:
     return contar_palabras(texto) / PALABRAS_POR_MINUTO
 
 
-def revisar(hook: str, bloques: list[str], cierre: str) -> list[str]:
+def revisar(hook: str, bloques: list[str], cierre: str, oferta: str | None = None) -> list[str]:
     """Devuelve la lista de problemas; vacía si el guion cumple todas las reglas."""
     problemas: list[str] = []
     completo = "\n".join([hook, *bloques, cierre])
@@ -51,6 +51,8 @@ def revisar(hook: str, bloques: list[str], cierre: str) -> list[str]:
         problemas.append(f"Demasiado largo: {palabras} palabras; máximo {PALABRAS_MAX}.")
     if "codeia" not in cierre.lower():
         problemas.append("El cierre debe invitar a la comunidad mencionando codeia.dev.")
+    if oferta and oferta.lower() not in cierre.lower():
+        problemas.append(f"El cierre debe ofrecer, tal cual, «{oferta}».")
     prohibidas = [f for f in FRASES_PROHIBIDAS if f in completo.lower()]
     if prohibidas:
         problemas.append(f"Promesas exageradas: {', '.join(prohibidas)}.")

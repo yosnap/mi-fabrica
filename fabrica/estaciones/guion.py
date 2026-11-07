@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from fabrica.calidad import hechos as calidad_hechos
 from fabrica.calidad import reglas_guion as reglas
+from fabrica.estaciones.cierres import instruccion as instruccion_cierre
 from fabrica.estilo import bloque_estilo
 from fabrica.llm.clientes import ClienteLLM
 from fabrica.llm.consumo import subestacion
@@ -134,7 +135,7 @@ def escribir(
         f"bloques y un cierre que invite a la comunidad (codeia.dev). En total entre "
         f"{reglas.PALABRAS_MIN} y {reglas.PALABRAS_MAX} palabras. Usa solo los datos de la "
         "evidencia y nombra la fuente al decirlos; si algo no consta, no lo afirmes. Todo en "
-        "texto hablado, listo para leer en voz alta." + correccion
+        "texto hablado, listo para leer en voz alta.\n" + instruccion_cierre(angulo) + correccion
     )
     return llm.estructurado(prompt, Guion, modelo, max_tokens=6000)
 
@@ -167,7 +168,9 @@ def producir_guion(
     guion: Guion | None = None
     for n in range(1, MAX_INTENTOS + 1):
         guion = escribir(llm, modelo_texto, angulo, enfoque, guion, rechazo)
-        problemas = reglas.revisar(guion.hook, [b.texto for b in guion.bloques], guion.cierre)
+        problemas = reglas.revisar(
+            guion.hook, [b.texto for b in guion.bloques], guion.cierre, angulo.get("oferta")
+        )
         if hechos is not None:
             problemas += calidad_hechos.revisar(
                 llm, modelo_razonamiento, guion.teleprompter(), hechos
