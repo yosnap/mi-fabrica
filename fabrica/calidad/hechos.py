@@ -16,13 +16,15 @@ RUTA = Path(__file__).resolve().parents[2] / "docs" / "hechos-paulo.md"
 PRIMERA_PERSONA = re.compile(
     r"\b(yo|mi|mis|mío|mía|míos|mías|me|he|hemos|nosotros|nuestro|nuestra|nuestros|nuestras"
     r"|probé|probamos|aprendí|aprendimos|construí|construimos|descubrí|descubrimos"
-    r"|tengo|uso|utilizo|hago|trabajo|creo|pienso|opino|siempre uso)\b",
+    r"|tengo|utilizo|hago|trabajo|creo|pienso|opino|usé|usamos|hice|hicimos|llevo|llevamos|prefiero"
+    r"|personalmente|nos|conmigo|soy|estoy|vi|uso)\b",
     re.IGNORECASE,
 )
 # Una «narración» solo anuncia lo que ocurre en el propio vídeo; si lleva cifras o marcas de
 # experiencia pasada ya es una afirmación y se trata como tal.
 EXPERIENCIA = re.compile(
-    r"\d|\b(años|meses|siempre|nunca|cliente|clientes|empresa|empresas|en mi experiencia)\b",
+    r"\d+\s*(años|meses|veces|repos|proyectos|clientes)"
+    r"|\b(años|meses|siempre|nunca|cliente|clientes|empresa|empresas|en mi experiencia)\b",
     re.IGNORECASE,
 )
 
@@ -45,7 +47,7 @@ def frases(texto: str) -> list[str]:
 
 class Clasificacion(BaseModel):
     frase: int = Field(description="Número de la frase")
-    tipo: Literal["narracion", "vivencia", "opinion"]
+    tipo: Literal["narracion", "vivencia", "opinion", "tercera_persona"]
     hecho: int | None = Field(
         default=None, description="Número del hecho de Paulo que la respalda, si hay alguno"
     )
@@ -63,8 +65,11 @@ def _prompt(frases_: list[str], hechos: list[str]) -> str:
     lista = "\n".join(f"[{i}] {_limpio(f)}" for i, f in enumerate(frases_))
     permitido = "\n".join(f"[{i}] {_limpio(h)}" for i, h in enumerate(hechos)) or "(ninguno)"
     return (
-        "Clasifica solo las frases del guion que hablan en primera persona (yo, mi, me, nosotros, "
-        "«he probado», «tengo», «uso»...). Tipos: «narracion» si solo anuncia lo que se hace en el "
+        "Clasifica TODAS las frases del guion que cuenten o afirmen algo de Paulo o de su equipo en "
+        "primera persona, aunque no lleven «yo» (pretéritos como «usé», «hice», «llevo dos años», "
+        "«nos ha ahorrado horas», «para mí», «prefiero»). Las frases en tercera persona, "
+        "impersonales o generales («el uso de agentes», «creo un fichero» como ejemplo del "
+        "tutorial) no hace falta listarlas; si dudas, listalas como «tercera_persona». Tipos: «narracion» si solo anuncia lo que se hace en el "
         "propio vídeo («vamos a ver», «voy a enseñarte»); «vivencia» si cuenta algo que Paulo ha "
         "hecho, usa o ha vivido; «opinion» si expresa lo que Paulo piensa. Para vivencias y "
         "opiniones indica en «hecho» el número del hecho de Paulo que las respalda, o null si "
@@ -77,17 +82,21 @@ def revisar(llm: ClienteLLM, modelo: str, texto: str, hechos: list[str]) -> list
     """Problemas de primera persona sin respaldo; vacío si todo consta o no hay primera persona."""
     todas = frases(texto)
     marcadas = [i for i, f in enumerate(todas) if PRIMERA_PERSONA.search(f)]
-    if not marcadas:
+    if not todas:
         return []
     with subestacion("hechos"):
         respuesta = llm.estructurado(_prompt(todas, hechos), Clasificaciones, modelo)
     por_frase = {c.frase: c for c in respuesta.frases if 0 <= c.frase < len(todas)}
     problemas: list[str] = []
-    for i in marcadas:
+    # La expresión regular es una red de seguridad: lo que reconoce debe haber sido clasificado.
+    # Lo que el modelo clasifica como vivencia u opinión se exige aunque la expresión no lo vea.
+    for i in sorted(set(marcadas) | set(por_frase)):
         c = por_frase.get(i)
         frase = todas[i][:120]
         if c is None:
             problemas.append(f"Primera persona sin clasificar, quítala o respáldala: «{frase}»")
+        elif c.tipo == "tercera_persona":
+            continue
         elif c.tipo == "narracion":
             if EXPERIENCIA.search(todas[i]):
                 problemas.append(f"Afirmación personal disfrazada de narración: «{frase}»")

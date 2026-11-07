@@ -351,41 +351,57 @@ def test_si_el_manejador_del_boton_falla_se_avisa_y_no_se_edita():
     assert "Error" in next(c["text"] for m, c in pet if m == "answerCallbackQuery")
 
 
-def _mensaje(texto: str, usuario: int = CHAT, chat: int = CHAT) -> dict:
-    return {"from": {"id": usuario}, "chat": {"id": chat}, "text": texto}
+def _mensaje(
+    texto: str,
+    usuario: int = CHAT,
+    chat: int = CHAT,
+    cita: str | None = "Rechazado r1. ¿Qué ha fallado?",
+) -> dict:
+    msg = {"from": {"id": usuario}, "chat": {"id": chat}, "text": texto}
+    if cita is not None:
+        msg["reply_to_message"] = {"text": cita, "from": {"is_bot": True}}
+    return msg
 
 
-def test_texto_del_chat_autorizado_llega_al_manejador_y_se_responde():
+def test_respuesta_del_chat_autorizado_llega_al_manejador_con_el_texto_citado():
     pet: list = []
     recibidos: list = []
     bot = Telegram(TOKEN, CHAT, cliente({}, pet))
     bot._procesar_texto(
-        _mensaje("  Demasiado largo el gancho "), lambda t: recibidos.append(t) or "Anotado"
+        _mensaje("  Demasiado largo el gancho "),
+        lambda t, c: recibidos.append((t, c)) or "Anotado",
     )
-    assert recibidos == ["Demasiado largo el gancho"]
+    assert recibidos == [("Demasiado largo el gancho", "Rechazado r1. ¿Qué ha fallado?")]
     assert [m for m, _ in pet] == ["sendMessage"]
 
 
 @pytest.mark.parametrize(
     "msg",
-    [_mensaje("hola", usuario=7), _mensaje("hola", chat=7), _mensaje("/start"), _mensaje("   ")],
+    [
+        _mensaje("hola", usuario=7),
+        _mensaje("hola", chat=7),
+        _mensaje("/start"),
+        _mensaje("   "),
+        _mensaje("suelto", cita=None),
+        {**_mensaje("x"), "reply_to_message": {"text": "mío", "from": {"is_bot": False}}},
+    ],
 )
-def test_texto_ajeno_o_comando_se_ignora(msg):
+def test_texto_ajeno_comando_o_no_respondido_al_bot_se_ignora(msg):
     pet: list = []
     bot = Telegram(TOKEN, CHAT, cliente({}, pet))
-    bot._procesar_texto(msg, lambda t: pytest.fail("no debe llamarse"))
+    bot._procesar_texto(msg, lambda t, c: pytest.fail("no debe llamarse"))
     assert pet == []
 
 
 def test_texto_sin_manejador_o_con_manejador_roto_no_tumba_el_bot():
     bot = Telegram(TOKEN, CHAT, cliente({}, []))
     bot._procesar_texto(_mensaje("x"), None)
-    bot._procesar_texto(_mensaje("x"), lambda t: 1 / 0)
-    bot._procesar_texto(None, lambda t: "r")
+    bot._procesar_texto(_mensaje("x"), lambda t, c: 1 / 0)
+    bot._procesar_texto(None, lambda t, c: "r")
 
 
 def test_el_texto_se_recorta_a_500_caracteres():
     recibidos: list = []
     bot = Telegram(TOKEN, CHAT, cliente({}, []))
-    bot._procesar_texto(_mensaje("a" * 900), lambda t: recibidos.append(t))
+    bot._procesar_texto(_mensaje("a" * 900), lambda t, c: recibidos.append(t))
     assert len(recibidos[0]) == 500

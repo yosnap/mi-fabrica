@@ -103,6 +103,13 @@ def por_estado(estado: str) -> list[IdeaGuardada]:
 def tomar_para_produccion(run_id: str) -> IdeaGuardada | None:
     """Reserva la idea guardada mejor puntuada para esta corrida. None si no hay ninguna."""
     with conexion() as con:
+        previa = con.execute(
+            "select id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, estado"
+            " from fabrica.ideas where run_id = %s and estado = 'producida'",
+            (run_id,),
+        ).fetchone()
+        if previa:  # un reintento del paso devuelve la misma idea, no reserva otra
+            return IdeaGuardada(*previa)
         fila = con.execute(
             """
             update fabrica.ideas set estado = 'producida', run_id = %s, producida_en = now()
@@ -118,12 +125,14 @@ def tomar_para_produccion(run_id: str) -> IdeaGuardada | None:
 
 
 def devolver(run_id: str) -> int:
-    """Si la corrida falla, su idea vuelve a estar guardada para la siguiente."""
+    """Su idea vuelve a estar guardada para la siguiente, salvo que la corrida ya haya publicado."""
     with conexion() as con:
         cur = con.execute(
             "update fabrica.ideas set estado = 'guardada', run_id = null, producida_en = null"
-            " where run_id = %s and estado = 'producida'",
-            (run_id,),
+            " where run_id = %s and estado = 'producida'"
+            " and exists (select 1 from fabrica.runs where run_id = %s"
+            " and estado in ('programada', 'investigando', 'produciendo', 'esperando_aprobacion'))",
+            (run_id, run_id),
         )
         return cur.rowcount
 

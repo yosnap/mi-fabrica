@@ -319,18 +319,6 @@ def coste_del_dia(dia: date, zona: str) -> Decimal:
     return fila[0]
 
 
-def run_rechazado_sin_motivo(horas: int = 72) -> str | None:
-    """La corrida rechazada más reciente a la que Paulo aún no ha explicado el rechazo."""
-    with conexion() as con:
-        fila = con.execute(
-            "select run_id from fabrica.aprobaciones where decision = 'rechazado' and motivo is null"
-            " and decidido_en >= now() - make_interval(hours => %s)"
-            " order by decidido_en desc limit 1",
-            (horas,),
-        ).fetchone()
-    return fila[0] if fila else None
-
-
 def guardar_motivo(run_id: str, motivo: str) -> bool:
     with conexion() as con:
         cur = con.execute(

@@ -21,10 +21,27 @@ def test_leer_hechos(tmp_path):
     assert hechos.elementos(tmp_path / "no.md") == []
 
 
-def test_sin_primera_persona_no_llama_al_modelo():
+def test_sin_texto_no_llama_al_modelo():
     llm = LLM([])
-    assert hechos.revisar(llm, "m", "Esto pasa en Python. Vamos a verlo.", HECHOS) == []
+    assert hechos.revisar(llm, "m", "   ", HECHOS) == []
     assert llm.prompts == []
+
+
+def test_una_vivencia_sin_marcas_de_la_expresion_regular_tambien_se_bloquea():
+    # «Llevo dos años usándolo con clientes» y «Nos ha ahorrado horas» no tienen «yo» ni «mi».
+    llm = LLM([Clasificacion(frase=0, tipo="vivencia", hecho=None)])
+    p = hechos.revisar(llm, "m", "Nos ha ahorrado horas de trabajo.", HECHOS)
+    assert len(p) == 1 and "No consta" in p[0]
+
+
+def test_la_tercera_persona_clasificada_por_el_modelo_no_bloquea():
+    llm = LLM([Clasificacion(frase=0, tipo="tercera_persona")])
+    assert hechos.revisar(llm, "m", "El uso de agentes crece.", HECHOS) == []
+
+
+def test_narracion_con_numero_suelto_no_es_experiencia():
+    llm = LLM([Clasificacion(frase=0, tipo="narracion")])
+    assert hechos.revisar(llm, "m", "Hago el commit número 2.", HECHOS) == []
 
 
 def test_vivencia_respaldada_pasa():

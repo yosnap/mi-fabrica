@@ -537,6 +537,10 @@ def corre_la_fabrica(run_id: str, fecha: str) -> str:
     try:
         return _corrida(run_id, fecha)
     except CANCELACIONES:
+        try:
+            devolver_idea(run_id)
+        except Exception:  # cancelada: no hay que impedir que termine
+            log.exception("No se pudo devolver la idea de %s", run_id)
         raise
     except Exception as e:
         log.error("La corrida %s falló: %s: %s", run_id, type(e).__name__, e)
@@ -567,7 +571,7 @@ def _corrida(run_id: str, fecha: str) -> str:
             enviar_mensaje,
             run_id,
             "No hay ideas guardadas, así que hoy no produzco nada. Genera nuevas con "
-            "`fabrica ideas generar` y guarda las que te gusten.",
+            "`fabrica ideas generar` y guarda las que te gusten; después, `fabrica correr --forzar`.",
         )
         return "sin_ideas"
     marcar_estado(run_id, "produciendo")
@@ -624,6 +628,7 @@ def _corrida(run_id: str, fecha: str) -> str:
     mensaje = DBOS.recv(TEMA_APROBACION, timeout_seconds=plazo)
     if mensaje is None:
         guardar_aprobacion(run_id, "caducado", "sistema", None)
+        devolver_idea(run_id)
         marcar_estado(run_id, "caducada", terminado=True)
         return "caducada"
 
@@ -634,8 +639,8 @@ def _corrida(run_id: str, fecha: str) -> str:
             _aviso(
                 enviar_mensaje,
                 run_id,
-                "Rechazado. ¿Qué ha fallado? Respóndeme con una frase (tono, un dato, la "
-                "estructura...) y lo aplicaré en los próximos guiones.",
+                f"Rechazado {run_id}. ¿Qué ha fallado? Responde a este mensaje (con «Responder») con "
+                "una frase (tono, un dato, la estructura...) y lo aplicaré en los próximos guiones.",
             )
         descartar_publicaciones(run_id)
         marcar_estado(run_id, "archivada", terminado=True)

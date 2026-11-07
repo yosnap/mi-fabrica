@@ -50,6 +50,8 @@ class LLMGuion:
                 ],
                 elegido=7,  # fuera de rango: debe caer al primero
             )
+        if esquema.__name__ == "Clasificaciones":
+            return esquema(frases=[])
         if esquema is Guion:
             return self.guiones.pop(0)
         return self.veredictos.pop(0)

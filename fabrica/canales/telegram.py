@@ -233,14 +233,15 @@ class Telegram:
         parar: threading.Event,
         al_competidor: Callable[[int, str], bool] | None = None,
         al_idea: Callable[[int, str], bool] | None = None,
-        al_texto: Callable[[str], str | None] | None = None,
+        al_texto: Callable[[str, str], str | None] | None = None,
     ) -> None:
         """Bucle de sondeo largo. al_decidir(run_id, decision, nombre) reenvía la decisión al flujo.
 
         al_competidor(competidor_id, decision) registra si se vigila o no a un competidor propuesto.
         al_idea(idea_id, decision) registra si se guarda o se descarta una idea propuesta.
-        al_texto(texto) recibe los mensajes de texto del chat autorizado (p. ej. el motivo de un
-        rechazo) y devuelve, si procede, la respuesta que se le envía.
+        al_texto(texto, citado) recibe las respuestas de texto del chat autorizado a un mensaje del
+        bot (p. ej. el motivo de un rechazo), con el texto del mensaje citado, y devuelve, si
+        procede, la respuesta que se le envía.
         """
         offset = None
         while not parar.is_set():
@@ -308,21 +309,24 @@ class Telegram:
             log.warning("No se pudo actualizar el mensaje: %s", e)
 
     def _procesar_texto(
-        self, msg: dict | None, manejador: Callable[[str], str | None] | None
+        self, msg: dict | None, manejador: Callable[[str, str], str | None] | None
     ) -> None:
         """Mensaje de texto libre del chat autorizado; los comandos («/...») y los demás se ignoran."""
         if not msg or manejador is None or self._chat_id is None:
             return
         texto = (msg.get("text") or "").strip()
+        reply = msg.get("reply_to_message") or {}
+        citado = (reply.get("text") or "") if reply.get("from", {}).get("is_bot") else ""
         if (
             msg.get("from", {}).get("id") != self._chat_id
             or msg.get("chat", {}).get("id") != self._chat_id
             or not texto
             or texto.startswith("/")
+            or not citado
         ):
             return
         try:
-            respuesta = manejador(texto[:500])
+            respuesta = manejador(texto[:500], citado)
         except Exception:
             log.exception("No se pudo procesar el mensaje de texto")
             return
