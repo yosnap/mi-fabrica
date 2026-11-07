@@ -49,6 +49,17 @@ def decidir(competidor_id: int, estado: str) -> bool:
         return cur.rowcount == 1
 
 
+def dejar(competidor_id: int) -> bool:
+    """Deja de vigilar a un competidor aprobado (pasa a descartado). False si no estaba aprobado."""
+    with conexion() as con:
+        cur = con.execute(
+            "update fabrica.competidores set estado = 'descartado', decidido_en = now()"
+            " where id = %s and estado = 'aprobado'",
+            (competidor_id,),
+        )
+        return cur.rowcount == 1
+
+
 def por_estado(estado: str) -> list[Competidor]:
     with conexion() as con:
         filas = con.execute(

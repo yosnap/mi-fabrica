@@ -21,15 +21,19 @@ def _bot(a: Settings) -> Telegram | None:
 
 
 def fuentes_busqueda(a: Settings) -> dict[str, Buscar]:
-    """Búsquedas de candidatos por plataforma. YouTube solo si hay clave."""
-    fuentes: dict[str, Buscar] = {"reddit": Reddit().buscar_subreddits}
+    """Búsquedas de candidatos por plataforma. YouTube solo con clave; Reddit solo si está activo."""
+    fuentes: dict[str, Buscar] = {}
+    if a.reddit_activo:
+        fuentes["reddit"] = Reddit().buscar_subreddits
     if a.youtube_api_key:
         fuentes["youtube"] = YouTube(a.youtube_api_key).buscar_canales
     return fuentes
 
 
 def fuentes_piezas(a: Settings) -> dict[str, Obtener]:
-    fuentes: dict[str, Obtener] = {"reddit": Reddit().piezas_recientes}
+    fuentes: dict[str, Obtener] = {}
+    if a.reddit_activo:
+        fuentes["reddit"] = Reddit().piezas_recientes
     if a.youtube_api_key:
         fuentes["youtube"] = YouTube(a.youtube_api_key).piezas_recientes
     return fuentes

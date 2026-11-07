@@ -43,3 +43,33 @@ def test_los_comandos_de_competencia_estan_antes_del_guard_de_python_m():
 
     fuente = Path(principal.__file__).read_text(encoding="utf-8")
     assert fuente.rindex("@competencia_app.command") < fuente.index('if __name__ == "__main__"')
+
+
+def test_dejar_vigilar_avisa_si_no_estaba_aprobado(monkeypatch):
+    monkeypatch.setattr("fabrica.vigilancia.repositorio.dejar", lambda i: i == 3)
+    ok = CliRunner().invoke(cli.app, ["competencia", "dejar", "3"])
+    assert ok.exit_code == 0 and "ya no se vigila" in ok.output
+    mal = CliRunner().invoke(cli.app, ["competencia", "dejar", "9"])
+    assert mal.exit_code == 1 and "no estaba aprobado" in mal.output
+
+
+def test_ideas_listar_guardar_y_descartar(monkeypatch):
+    from fabrica.ideas import repositorio as ideas
+
+    monkeypatch.setattr(ideas, "por_estado", lambda e: [])
+    assert "propuesta (0)" in CliRunner().invoke(cli.app, ["ideas", "listar"]).output
+    monkeypatch.setattr(ideas, "decidir", lambda i, e: i == 1)
+    ok = CliRunner().invoke(cli.app, ["ideas", "guardar", "1"])
+    assert ok.exit_code == 0 and "guardada" in ok.output
+    mal = CliRunner().invoke(cli.app, ["ideas", "descartar", "2"])
+    assert mal.exit_code == 1 and "ya estaba decidida" in mal.output
+
+
+def test_ideas_generar_avisa_si_falta_catalogo_o_piezas(monkeypatch):
+    def falla(a):
+        raise ValueError("El catálogo está vacío")
+
+    monkeypatch.setattr("fabrica.ideas.servicio.generar_ideas", falla)
+    monkeypatch.setattr(cli, "cargar", lambda: object())
+    res = CliRunner().invoke(cli.app, ["ideas", "generar"])
+    assert res.exit_code == 1 and "catálogo" in res.output

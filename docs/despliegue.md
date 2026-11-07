@@ -26,8 +26,16 @@ La fábrica corre como servicio de launchd (`com.sn4p.fabrica`) y se gestiona co
 - Hace falta `YOUTUBE_API_KEY` en `~/.config/mi-fabrica/env` (YouTube Data API v3, gratuita: 10.000 unidades al día; buscar canales cuesta 100 y leer vídeos 1). Sin ella, YouTube se omite y `fabrica estado` lo avisa. Aplica antes `migraciones/0004_competencia.sql`.
 - Los lunes a las 05:00 (`CRON_DESCUBRIMIENTO`) la fábrica busca candidatos a competidor en YouTube y Reddit y te los manda a Telegram con los botones «Vigilar» y «Descartar». Solo se vigila a los que apruebas. Un descartado no vuelve a proponerse. A mano: `fabrica competencia descubrir`, `listar`, `aprobar <id>` y `descartar <id>`.
 - Cada madrugada a las 04:00 (`CRON_VIGILANCIA`) se guardan los vídeos y publicaciones recientes de los vigilados, con sus métricas. A mano: `fabrica competencia vigilar`. Cada fuente y cada competidor fallan por separado: los fallos llegan por Telegram y no paran el resto.
-- Reddit: sus listados públicos devuelven 403 desde algunas conexiones. La fábrica no intenta saltarse ese bloqueo; si falla, se anota y se sigue con YouTube.
+- Reddit está apagado por defecto (`REDDIT_ACTIVO=false`): sus listados públicos devuelven 403 desde algunas conexiones y la fábrica no intenta saltarse ese bloqueo. Se reactivará cuando haya acceso por OAuth.
+- Para dejar de vigilar a uno ya aprobado: `fabrica competencia dejar <id>` (ids con `fabrica competencia listar`).
 - Estos flujos son nuevos y no cambian `VERSION_FLUJO`.
+
+## Ideas con fuente
+
+- `fabrica ideas generar` cruza las piezas recientes de los competidores aprobados (las que más superan la media de su autor) con el catálogo de lo que ofreces, y manda el ranking a Telegram con los botones «Guardar» y «Descartar». Cuesta unos céntimos de modelo por ejecución.
+- Cada idea cita al menos dos piezas vigiladas reales y una oferta que conste literalmente en `docs/catalogo-codeia.md`; el código descarta las que no cumplan. **Edita ese catálogo**: es la única fuente de «qué se ofrece a la comunidad» y la fábrica no inventa nada fuera de él.
+- `fabrica ideas listar` muestra las propuestas y guardadas; `guardar <id>` y `descartar <id>` son el respaldo de los botones.
+- Requiere aplicar `migraciones/0005_ideas.sql`. No cambia `VERSION_FLUJO`.
 
 ## Coste de los modelos
 

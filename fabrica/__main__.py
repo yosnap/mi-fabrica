@@ -24,10 +24,12 @@ telegram_app = typer.Typer(help="Bot de Telegram para aprobar paquetes.")
 servicio_app = typer.Typer(help="Servicio de macOS que mantiene viva la fábrica.")
 video_app = typer.Typer(help="Edición automática del vídeo largo.")
 competencia_app = typer.Typer(help="Descubrimiento y vigilancia de la competencia.")
+ideas_app = typer.Typer(help="Ideas de contenido con fuente, a partir de la competencia.")
 app.add_typer(telegram_app, name="telegram")
 app.add_typer(servicio_app, name="servicio")
 app.add_typer(video_app, name="video-largo")
 app.add_typer(competencia_app, name="competencia")
+app.add_typer(ideas_app, name="ideas")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 # httpx escribe la URL de cada petición y la de Telegram lleva el token del bot: nunca debe llegar a un log.
 for _nombre in ("httpx", "httpx2", "httpcore"):
@@ -126,8 +128,15 @@ def servir() -> None:
 
             return competencia.decidir(competidor_id, decision)
 
+        def decidir_idea(idea_id: int, decision: str) -> bool:
+            from fabrica.ideas import repositorio as ideas
+
+            return ideas.decidir(idea_id, decision)
+
         hilo_bot = threading.Thread(
-            target=bot.escuchar, args=(reenviar, parar, decidir_competidor), daemon=True
+            target=bot.escuchar,
+            args=(reenviar, parar, decidir_competidor, decidir_idea),
+            daemon=True,
         )
         hilo_bot.start()
         typer.echo("Bot de Telegram escuchando")
@@ -353,6 +362,62 @@ def competencia_aprobar(competidor_id: int) -> None:
 def competencia_descartar(competidor_id: int) -> None:
     """Descarta un competidor propuesto."""
     _decidir_competidor(competidor_id, "descartado")
+
+
+@competencia_app.command("dejar")
+def competencia_dejar(competidor_id: int) -> None:
+    """Deja de vigilar a un competidor ya aprobado."""
+    from fabrica.vigilancia import repositorio as competencia
+
+    if not competencia.dejar(competidor_id):
+        typer.echo("No existe o no estaba aprobado")
+        raise typer.Exit(1)
+    typer.echo(f"Competidor {competidor_id}: ya no se vigila")
+
+
+@ideas_app.command("generar")
+def ideas_generar() -> None:
+    """Cruza la competencia vigilada con tu catálogo y manda el ranking a Telegram."""
+    from fabrica.ideas.servicio import generar_ideas
+
+    try:
+        typer.echo(generar_ideas(cargar()))
+    except ValueError as e:
+        typer.echo(str(e))
+        raise typer.Exit(1) from None
+
+
+@ideas_app.command("listar")
+def ideas_listar() -> None:
+    """Muestra las ideas propuestas y las guardadas, de mayor a menor puntuación."""
+    from fabrica.ideas import repositorio as ideas
+
+    for estado_ in ("propuesta", "guardada"):
+        filas = ideas.por_estado(estado_)
+        typer.echo(f"{estado_} ({len(filas)})")
+        for i in filas:
+            typer.echo(f"  {i.id}  {i.puntuacion}/10  {i.titulo}  ({len(i.piezas)} fuentes)")
+
+
+def _decidir_idea(idea_id: int, estado_: str) -> None:
+    from fabrica.ideas import repositorio as ideas
+
+    if not ideas.decidir(idea_id, estado_):
+        typer.echo("No existe o ya estaba decidida")
+        raise typer.Exit(1)
+    typer.echo(f"Idea {idea_id}: {estado_}")
+
+
+@ideas_app.command("guardar")
+def ideas_guardar(idea_id: int) -> None:
+    """Guarda una idea propuesta (alternativa al botón de Telegram)."""
+    _decidir_idea(idea_id, "guardada")
+
+
+@ideas_app.command("descartar")
+def ideas_descartar(idea_id: int) -> None:
+    """Descarta una idea propuesta."""
+    _decidir_idea(idea_id, "descartada")
 
 
 if __name__ == "__main__":
