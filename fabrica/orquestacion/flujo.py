@@ -636,6 +636,7 @@ def _corrida(run_id: str, fecha: str) -> str:
     guardar_aprobacion(run_id, decision, mensaje.get("canal", "desconocido"), mensaje.get("por"))
     if not decision.startswith("aprobado"):
         if decision == "rechazado":
+            devolver_idea(run_id)
             _aviso(
                 enviar_mensaje,
                 run_id,
