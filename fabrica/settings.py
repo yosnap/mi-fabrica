@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     brave_api_key: str = ""
     # Vigilancia de competencia: YouTube Data API v3 (Reddit no necesita clave).
     youtube_api_key: str = ""
+    # Reddit bloquea (403) los listados públicos: apagado hasta tener acceso por OAuth.
+    reddit_activo: bool = False
     socialbu_api_key: str = ""
     # Voz del reel: la clave y el id de la voz clonada («Paulo 1») en ElevenLabs.
     elevenlabs_api_key: str = ""
