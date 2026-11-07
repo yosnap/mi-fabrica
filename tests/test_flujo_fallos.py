@@ -28,6 +28,8 @@ class Registro:
             lambda r, e, terminado=False: self.estados.append((e, terminado)),
         )
         poner(flujo, "enviar_mensaje", self._mensaje)
+        self.devueltas = []
+        poner(flujo, "devolver_idea", self.devueltas.append)
         poner(flujo, "enviar_video", self._video)
         poner(flujo, "guardar_textos_reel", lambda r, t: textos_reel(t))
         poner(flujo, "linea_coste", lambda r: "Coste de la corrida: 0.1234 USD")
@@ -46,7 +48,7 @@ class Registro:
 
     def produccion_normal(self, monkeypatch: pytest.MonkeyPatch) -> None:
         poner = monkeypatch.setattr
-        poner(flujo, "investigar_nicho", lambda r: [{"titulo": "T", "fuentes": []}])
+        poner(flujo, "elegir_idea", lambda r: {"titulo": "T", "fuentes": []})
         poner(
             flujo,
             "escribir_guion",
@@ -95,10 +97,11 @@ def test_si_un_paso_falla_la_corrida_queda_fallida_y_se_avisa(monkeypatch):
     def investigar_roto(run_id):
         raise RuntimeError("Brave no responde")
 
-    monkeypatch.setattr(flujo, "investigar_nicho", investigar_roto)
+    monkeypatch.setattr(flujo, "elegir_idea", investigar_roto)
     with pytest.raises(RuntimeError, match="Brave no responde"):
         _corrida()
     assert reg.estados[-1] == ("fallida", True)
+    assert reg.devueltas == ["fabrica-2026-11-04"]
     assert len(reg.mensajes) == 1
     assert "falló" in reg.mensajes[0] and "Brave no responde" in reg.mensajes[0]
     assert "--forzar" in reg.mensajes[0]
@@ -106,7 +109,7 @@ def test_si_un_paso_falla_la_corrida_queda_fallida_y_se_avisa(monkeypatch):
 
 def test_un_fallo_al_anotar_el_estado_no_oculta_el_error_original(monkeypatch):
     reg = Registro(monkeypatch)
-    monkeypatch.setattr(flujo, "investigar_nicho", lambda r: 1 / 0)
+    monkeypatch.setattr(flujo, "elegir_idea", lambda r: 1 / 0)
 
     def marcar_roto(run_id, estado, terminado=False):
         if estado == "fallida":
@@ -201,3 +204,11 @@ def test_un_fallo_del_reel_no_tumba_el_carrusel_ya_enviado(monkeypatch):
     assert resultado["ok"] == ["x"]
     assert set(resultado["reel"]["fallidas"]) == set(REEL)
     assert not flujo._publicacion_fallida(resultado)
+
+
+def test_sin_ideas_guardadas_no_se_produce_y_se_avisa(monkeypatch):
+    reg = Registro(monkeypatch)
+    monkeypatch.setattr(flujo, "elegir_idea", lambda r: None)
+    assert _corrida() == "sin_ideas"
+    assert reg.estados[-1] == ("archivada", True)
+    assert "no hay ideas guardadas" in reg.mensajes[0].lower()

@@ -98,3 +98,51 @@ def por_estado(estado: str) -> list[IdeaGuardada]:
             (estado,),
         ).fetchall()
     return [IdeaGuardada(*f) for f in filas]
+
+
+def tomar_para_produccion(run_id: str) -> IdeaGuardada | None:
+    """Reserva la idea guardada mejor puntuada para esta corrida. None si no hay ninguna."""
+    with conexion() as con:
+        previa = con.execute(
+            "select id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, estado"
+            " from fabrica.ideas where run_id = %s and estado = 'producida'",
+            (run_id,),
+        ).fetchone()
+        if previa:  # un reintento del paso devuelve la misma idea, no reserva otra
+            return IdeaGuardada(*previa)
+        fila = con.execute(
+            """
+            update fabrica.ideas set estado = 'producida', run_id = %s, producida_en = now()
+            where id = (
+              select id from fabrica.ideas where estado = 'guardada'
+              order by puntuacion desc, id limit 1 for update skip locked
+            )
+            returning id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, estado
+            """,
+            (run_id,),
+        ).fetchone()
+    return IdeaGuardada(*fila) if fila else None
+
+
+def devolver(run_id: str) -> int:
+    """Su idea vuelve a estar guardada para la siguiente, salvo que la corrida ya haya publicado."""
+    with conexion() as con:
+        cur = con.execute(
+            "update fabrica.ideas set estado = 'guardada', run_id = null, producida_en = null"
+            " where run_id = %s and estado = 'producida'"
+            " and exists (select 1 from fabrica.runs where run_id = %s"
+            " and estado in ('programada', 'investigando', 'produciendo', 'esperando_aprobacion'))",
+            (run_id, run_id),
+        )
+        return cur.rowcount
+
+
+def piezas_de(ids: list[int]) -> list[PiezaRef]:
+    with conexion() as con:
+        filas = con.execute(
+            "select p.id, c.nombre, p.titulo, p.url, p.publicado, p.vistas, null::float"
+            " from fabrica.piezas_vigiladas p join fabrica.competidores c on c.id = p.competidor_id"
+            " where p.id = any(%s) order by p.id",
+            (ids,),
+        ).fetchall()
+    return [PiezaRef(*f) for f in filas]

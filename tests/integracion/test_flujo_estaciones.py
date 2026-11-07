@@ -43,6 +43,8 @@ class LLMFalso:
 
     def estructurado(self, prompt, esquema, modelo, max_tokens=2048):
         nombre = esquema.__name__
+        if nombre == "Clasificaciones":
+            return esquema(frases=[])
         if nombre == "Consultas":
             return Consultas(consultas=["novedades ia", "ai agents"])
         if nombre == "Propuesta":
@@ -186,6 +188,21 @@ def _montar_falso(rutas, tramos, audio, ass, mp4):
     return SimpleNamespace(duracion=12.0, avisos=[])
 
 
+def _elegir_idea_falsa(rid: str) -> dict:
+    from fabrica.estado import repositorio as repo
+
+    angulo = {
+        "titulo": TITULO,
+        "por_que_ahora": "motivo",
+        "publico": "principiantes",
+        "evidencia": ["dato"],
+        "fuentes": [URL],
+        "puntuacion": 9,
+    }
+    repo.guardar_angulos(rid, [angulo])
+    return angulo
+
+
 @pytest.fixture(scope="module")
 def dbos_activo(tmp_path_factory):
     from fabrica.orquestacion import flujo
@@ -204,7 +221,8 @@ def dbos_activo(tmp_path_factory):
     parches = pytest.MonkeyPatch()
     parches.setattr(flujo, "cargar", lambda: ajustes)
     parches.setattr(flujo, "crear_cliente", lambda a=None: ("falso", LLMFalso()))
-    parches.setattr(flujo, "BuscadorBrave", BuscadorFalso)
+    parches.setattr(flujo, "elegir_idea", _elegir_idea_falsa)
+    parches.setattr(flujo, "devolver_idea", lambda rid: 0)
     parches.setattr(flujo, "Telegram", TelegramFalso)
     parches.setattr(flujo, "SocialBu", SocialBuFalso)
     parches.setattr(reel_modulo, "cargar", lambda: ajustes)

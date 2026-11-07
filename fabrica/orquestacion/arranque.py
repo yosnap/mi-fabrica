@@ -12,7 +12,7 @@ POOL_DBOS = 4
 # se añadan después de ella no rompen las corridas que esperan). La versión 3 añadió el reel antes
 # de la espera. Las corridas pendientes de la versión anterior no se recuperan con la nueva: revisa
 # que no haya ninguna esperando antes de subirla.
-VERSION_FLUJO = "3"
+VERSION_FLUJO = "4"
 
 
 def iniciar_dbos() -> None:

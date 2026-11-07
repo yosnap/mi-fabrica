@@ -37,7 +37,7 @@ def dbos_activo():
     from fabrica.orquestacion.arranque import iniciar_dbos
 
     parches = pytest.MonkeyPatch()
-    parches.setattr(flujo, "investigar_nicho", lambda run_id: [ANGULO])
+    parches.setattr(flujo, "elegir_idea", lambda run_id: ANGULO)
     parches.setattr(
         flujo,
         "escribir_guion",

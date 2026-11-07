@@ -133,9 +133,19 @@ def servir() -> None:
 
             return ideas.decidir(idea_id, decision)
 
+        def registrar_motivo(texto: str, citado: str) -> str | None:
+            import re
+
+            from fabrica.estado import repositorio as estado
+
+            m = re.match(r"Rechazado (\S+)\. ¿Qué ha fallado\?", citado)
+            if m is None or not estado.guardar_motivo(m.group(1), texto):
+                return None
+            return f"Anotado para {m.group(1)}. Lo tendré en cuenta en los próximos guiones."
+
         hilo_bot = threading.Thread(
             target=bot.escuchar,
-            args=(reenviar, parar, decidir_competidor, decidir_idea),
+            args=(reenviar, parar, decidir_competidor, decidir_idea, registrar_motivo),
             daemon=True,
         )
         hilo_bot.start()
