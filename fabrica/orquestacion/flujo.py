@@ -9,16 +9,16 @@ from pathlib import Path
 from dbos import DBOS
 from dbos._error import DBOSAwaitedWorkflowCancelledError, DBOSWorkflowCancelledError
 
-from fabrica.busqueda.brave import BuscadorBrave
 from fabrica.calidad import hechos as calidad_hechos
 from fabrica.canales.telegram import Telegram
 from fabrica.estaciones.carrusel import Carrusel, redactar_carrusel
 from fabrica.estaciones.guia import redactar_guia
 from fabrica.estaciones.guion import producir_guion
-from fabrica.estaciones.investigacion import investigar
 from fabrica.estaciones.miniatura import redactar_miniaturas
 from fabrica.estaciones.textos_redes import redactar_textos
 from fabrica.estado import repositorio as repo
+from fabrica.ideas import repositorio as ideas_repo
+from fabrica.ideas.angulo import desde_idea
 from fabrica.llm.clientes import crear_cliente
 from fabrica.llm.consumo import atribuir, formatear_usd
 from fabrica.orquestacion.eventos import TEMA_APROBACION
@@ -56,24 +56,20 @@ def marcar_estado(run_id: str, estado: str, terminado: bool = False) -> None:
     repo.actualizar_estado(run_id, estado, terminado)
 
 
-@DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=30)
-def investigar_nicho(run_id: str) -> list[dict]:
-    """Busca novedades del nicho, propone ángulos y los guarda. Devuelve los ángulos ordenados."""
-    ajustes = cargar()
-    _, llm = crear_cliente(ajustes)
-    with atribuir(run_id, "investigacion"):
-        angulos = investigar(
-            llm,
-            BuscadorBrave(ajustes.brave_api_key),
-            modelo_para("razonamiento", ajustes),
-            modelo_para("simple", ajustes),
-            repo.titulos_recientes(),
-        )
-    if not angulos:
-        raise RuntimeError("La investigación no produjo ningún ángulo con fuentes reales")
-    datos = [a.model_dump() for a in angulos]
-    repo.guardar_angulos(run_id, datos)
-    return datos
+@DBOS.step()
+def elegir_idea(run_id: str) -> dict | None:
+    """Reserva la mejor idea guardada de Paulo como tema del día. None si no queda ninguna."""
+    idea = ideas_repo.tomar_para_produccion(run_id)
+    if idea is None:
+        return None
+    angulo = desde_idea(idea, ideas_repo.piezas_de(idea.piezas))
+    repo.guardar_angulos(run_id, [angulo])
+    return angulo
+
+
+@DBOS.step()
+def devolver_idea(run_id: str) -> int:
+    return ideas_repo.devolver(run_id)
 
 
 @DBOS.step(retries_allowed=True, max_attempts=2, interval_seconds=30)
@@ -544,6 +540,10 @@ def corre_la_fabrica(run_id: str, fecha: str) -> str:
     except Exception as e:
         log.error("La corrida %s falló: %s: %s", run_id, type(e).__name__, e)
         try:
+            devolver_idea(run_id)
+        except Exception:  # la idea se podrá recuperar a mano; no tapa el error original
+            log.exception("No se pudo devolver la idea de %s", run_id)
+        try:
             marcar_estado(run_id, "fallida", terminado=True)
         except Exception:  # no se pierde el error original por no poder anotarlo
             log.exception("No se pudo marcar %s como fallida", run_id)
@@ -559,9 +559,17 @@ def corre_la_fabrica(run_id: str, fecha: str) -> str:
 def _corrida(run_id: str, fecha: str) -> str:
     registrar_run(run_id, fecha)
     marcar_estado(run_id, "investigando")
-    angulos = investigar_nicho(run_id)
+    elegido = elegir_idea(run_id)
+    if elegido is None:
+        marcar_estado(run_id, "archivada", terminado=True)
+        _aviso(
+            enviar_mensaje,
+            run_id,
+            "No hay ideas guardadas, así que hoy no produzco nada. Genera nuevas con "
+            "`fabrica ideas generar` y guarda las que te gusten.",
+        )
+        return "sin_ideas"
     marcar_estado(run_id, "produciendo")
-    elegido = angulos[0]
     guion = escribir_guion(run_id, elegido)
     carrusel = producir_carrusel(run_id)
     _aviso(enviar_album, run_id, carrusel["rutas"])
