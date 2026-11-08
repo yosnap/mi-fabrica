@@ -215,6 +215,7 @@ def dbos_activo(tmp_path_factory):
             "brave_api_key": "falsa",
             "socialbu_api_key": "falsa",
             "publicacion_modo": "borrador",
+            "miniaturas_activas": True,  # apagadas por defecto
             "artefactos_dir": tmp_path_factory.mktemp("artefactos"),
         }
     )

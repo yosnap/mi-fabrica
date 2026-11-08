@@ -133,7 +133,7 @@ def test_renderiza_con_una_foto_recortada(tmp_path, monkeypatch):
     monkeypatch.setattr(carrusel_png, "_fotos", lambda semilla: (None, None))
     rutas_sin = renderizar(_carrusel(3), sin)
     monkeypatch.setattr(carrusel_png, "_fotos", lambda semilla: (foto, foto))
-    rutas = renderizar(_carrusel(3), tmp_path / "con")
+    rutas = renderizar(_carrusel(3), tmp_path / "con", con_foto=True)
     assert rutas[0].read_bytes() != rutas_sin[0].read_bytes()  # la foto se ve en la imagen
 
 
@@ -203,13 +203,10 @@ def test_excluir_de_escrito_como_cadena_no_rompe_la_eleccion(tmp_path):
     assert {elegir("serio", str(i), tmp_path)["archivo"] for i in range(20)} == {"a.png", "b.png"}
 
 
-def test_el_reel_no_dibuja_el_panel_de_pasos_porque_ahi_van_los_subtitulos():
+def test_sin_foto_no_hay_panel_de_pasos_porque_el_visual_y_los_subtitulos_ocupan_esa_franja():
     d = Diapositiva(antetitulo="El error", titulo="Gasta menos", puntos=["Uno", "Dos"])
-    normal = html_diapositiva(d, 2, 6)
-    reel = html_diapositiva(d, 2, 6, para_reel=True)
-    assert 'id="panel"' in normal and "<b>1.</b>" in normal
-    assert 'id="panel"' not in reel and "<b>1.</b>" not in reel
-    assert "Gasta menos" in reel and "EL ERROR" in reel  # el titular sí se queda
-    assert carrusel_png._alturas_foto(d, True) == carrusel_png._alturas_foto(
-        Diapositiva(titulo="t"), True
-    )  # sin panel la figura puede ser más grande
+    con_foto = html_diapositiva(d, 2, 6, con_foto=True)
+    sin_foto = html_diapositiva(d, 2, 6, para_reel=True)
+    assert 'id="panel"' in con_foto and "<b>1.</b>" in con_foto
+    assert 'id="panel"' not in sin_foto and 'id="visual"' in sin_foto
+    assert "Gasta menos" in sin_foto and "EL ERROR" in sin_foto  # el titular sí se queda
