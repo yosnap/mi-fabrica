@@ -17,7 +17,7 @@ def conocidas(fuente: str, ids: list[str]) -> set[str]:
 
 
 def guardar(senales: list[Senal]) -> int:
-    """Inserta las nuevas y devuelve cuántas se guardaron (las repetidas se ignoran)."""
+    """Inserta las nuevas (el ruido también, para no clasificarlo otra vez) y devuelve cuántas."""
     nuevas = 0
     with conexion() as con:
         for s in senales:
@@ -35,20 +35,9 @@ def recientes(dias: int = 60, limite: int = 30) -> list[SenalRef]:
     with conexion() as con:
         filas = con.execute(
             "select id, fuente, tipo, tema, texto, url from fabrica.senales"
-            " where capturada_en >= now() - make_interval(days => %s)"
+            " where tipo <> 'ruido' and capturada_en >= now() - make_interval(days => %s)"
             " order by capturada_en desc, id desc limit %s",
             (dias, limite),
-        ).fetchall()
-    return [SenalRef(*f) for f in filas]
-
-
-def por_ids(ids: list[int]) -> list[SenalRef]:
-    if not ids:
-        return []
-    with conexion() as con:
-        filas = con.execute(
-            "select id, fuente, tipo, tema, texto, url from fabrica.senales where id = any(%s)",
-            (ids,),
         ).fetchall()
     return [SenalRef(*f) for f in filas]
 

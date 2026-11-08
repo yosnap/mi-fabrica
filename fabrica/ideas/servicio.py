@@ -60,11 +60,7 @@ def generar_ideas(a: Settings) -> str:
     """Genera el ranking, lo guarda y lo manda a Telegram con botones. Devuelve un resumen."""
     piezas = repo.piezas_candidatas()
     _, llm = crear_cliente(a)
-    try:
-        senales = senales_repo.recientes()
-    except Exception as e:  # noqa: BLE001 - sin la tabla (migración pendiente) las ideas siguen saliendo
-        log.warning("Sin señales del mercado: %s", type(e).__name__)
-        senales = []
+    senales = senales_repo.recientes()
     ideas = generar(
         llm, modelo_para("razonamiento", a), piezas, elementos(), repo.titulos_recientes(), senales
     )

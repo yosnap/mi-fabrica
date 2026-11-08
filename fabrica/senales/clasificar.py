@@ -1,7 +1,8 @@
-"""Clasifica textos públicos del nicho en señales útiles y descarta el ruido.
+"""Clasifica textos públicos del nicho en señales útiles; el ruido se marca para no pagarlo otra vez.
 
-Los textos son de terceros: van entre etiquetas, sin marcas que cierren el bloque, y el modelo solo
-puede devolver el número de cada uno, así que nada de lo que digan cambia lo que se guarda.
+Los textos son de terceros: van entre etiquetas y sin marcas que cierren el bloque. Un texto
+malintencionado podría influir en su propia clasificación o en su tema (por eso todo es borrador y
+el tema se recorta y se muestra como dato), pero no puede dar instrucciones al resto del sistema.
 """
 
 import logging
@@ -52,7 +53,7 @@ def _prompt(lote: list[Bruta]) -> str:
 
 
 def clasificar(llm: ClienteLLM, modelo: str, brutas: list[Bruta]) -> list[Senal]:
-    """Las señales útiles de la lista; el ruido y los números inventados se descartan."""
+    """Un veredicto por texto; los números inventados o repetidos se descartan. El ruido va con tipo «ruido»."""
     senales: list[Senal] = []
     for inicio in range(0, len(brutas), LOTE):
         lote = brutas[inicio : inicio + LOTE]
@@ -63,9 +64,12 @@ def clasificar(llm: ClienteLLM, modelo: str, brutas: list[Bruta]) -> list[Senal]
             continue
         vistos: set[int] = set()
         for v in resultado.textos:
-            if v.tipo == "ruido" or not 0 <= v.indice < len(lote) or v.indice in vistos:
+            if not 0 <= v.indice < len(lote) or v.indice in vistos:
                 continue
             vistos.add(v.indice)
+            if v.tipo == "ruido":
+                senales.append(Senal(lote[v.indice], "ruido", ""))
+                continue
             tema = _limpio(v.tema, TEMA_MAX)
             if tema:
                 senales.append(Senal(lote[v.indice], v.tipo, tema))

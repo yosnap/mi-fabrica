@@ -8,7 +8,7 @@ from datetime import datetime
 
 import httpx
 
-from fabrica.senales.modelos import Bruta
+from fabrica.senales.modelos import Bruta, limpiar_texto
 from fabrica.vigilancia.modelos import Candidato, ErrorFuente, Pieza, parseo_seguro
 
 API = "https://www.googleapis.com/youtube/v3"
@@ -33,8 +33,10 @@ class YouTube:
             raise ErrorFuente(f"youtube {ruta}: {type(e).__name__}") from None
         if r.status_code != 200:
             try:
-                motivo = r.json().get("error", {}).get("message", "")[:120]
-            except ValueError:
+                error = r.json().get("error", {})
+                razon = (error.get("errors") or [{}])[0].get("reason", "")
+                motivo = f"{error.get('message', '')[:100]} {razon}".strip()
+            except (ValueError, AttributeError, IndexError, TypeError):
                 motivo = ""
             raise ErrorFuente(f"youtube {ruta}: HTTP {r.status_code} {motivo}".strip())
         try:
@@ -110,7 +112,9 @@ class YouTube:
                 textFormat="plainText",
             ).get("items", [])
         except ErrorFuente as e:
-            if "HTTP 403" in str(e) or "HTTP 404" in str(e):
+            # Solo estos dos motivos son «sin comentarios»; una cuota agotada o una clave mala también
+            # dan 403 y deben verse como fallo.
+            if "commentsDisabled" in str(e) or "videoNotFound" in str(e):
                 return []
             raise
         brutas = []
@@ -122,8 +126,8 @@ class YouTube:
                     Bruta(
                         fuente="youtube",
                         id_externo=h["id"],
-                        url=f"https://www.youtube.com/watch?v={video}&lc={c['id']}",
-                        texto=texto,
+                        url=f"https://www.youtube.com/watch?v={video}",
+                        texto=limpiar_texto(texto),
                         origen=titulo[:140],
                         publicado=datetime.fromisoformat(c["snippet"]["publishedAt"]),
                     )

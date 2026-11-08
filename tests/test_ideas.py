@@ -158,6 +158,7 @@ def _preparar_servicio(monkeypatch, ideas, bot):
     guardadas: list = []
     monkeypatch.setattr(servicio.repo, "piezas_candidatas", lambda: [pieza(1), pieza(2)])
     monkeypatch.setattr(servicio.repo, "titulos_recientes", list)
+    monkeypatch.setattr(servicio.senales_repo, "recientes", list)
     monkeypatch.setattr(servicio.repo, "guardar", lambda *a: guardadas.append(a) or len(guardadas))
     monkeypatch.setattr(servicio, "elementos", lambda: CATALOGO)
     monkeypatch.setattr(servicio, "crear_cliente", lambda a: (None, LLMFalso(ideas)))

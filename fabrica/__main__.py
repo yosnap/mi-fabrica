@@ -367,7 +367,11 @@ def senales_listar(
 ) -> None:
     """Muestra las señales guardadas más recientes."""
     from fabrica.senales import repositorio as senales
+    from fabrica.senales.modelos import TIPOS
 
+    if tipo and tipo not in TIPOS:
+        typer.echo(f"Tipo no válido: usa {', '.join(TIPOS)}.")
+        raise typer.Exit(1)
     filas = [s for s in senales.recientes(dias=365, limite=60) if not tipo or s.tipo == tipo]
     if not filas:
         typer.echo("Sin señales guardadas: ejecuta `fabrica senales recoger`.")

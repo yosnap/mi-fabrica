@@ -15,12 +15,20 @@ from fabrica.vigilancia.youtube import YouTube
 log = logging.getLogger("fabrica.senales")
 
 
-def _comentarios(a: Settings) -> list[Bruta]:
+def _comentarios(a: Settings) -> tuple[list[Bruta], list[str]]:
+    """Comentarios de los vídeos con más conversación. Un vídeo que falla no pierde los demás."""
     youtube = YouTube(a.youtube_api_key)
     brutas: list[Bruta] = []
+    fallos: list[str] = []
     for video, titulo in repo.videos_con_comentarios():
-        brutas += youtube.comentarios(video, titulo)
-    return brutas
+        try:
+            brutas += youtube.comentarios(video, titulo)
+        except ErrorFuente as e:
+            fallos.append(str(e))
+    if fallos:
+        avisos = f"comentarios de YouTube: {len(fallos)} vídeos fallaron ({fallos[0]})"
+        return brutas, [avisos]
+    return brutas, []
 
 
 def _nuevas(brutas: list[Bruta]) -> list[Bruta]:
@@ -41,10 +49,9 @@ def recoger_senales(a: Settings) -> str:
     brutas: list[Bruta] = []
     avisos: list[str] = []
     if a.youtube_api_key:
-        try:
-            brutas += _comentarios(a)
-        except ErrorFuente as e:
-            avisos.append(f"comentarios de YouTube: {e}")
+        recogidos, fallos_youtube = _comentarios(a)
+        brutas += recogidos
+        avisos += fallos_youtube
     else:
         avisos.append("YouTube omitido: falta YOUTUBE_API_KEY")
     if a.brave_api_key:
@@ -57,8 +64,7 @@ def recoger_senales(a: Settings) -> str:
         avisos.append("Web omitida: falta BRAVE_API_KEY")
     nuevas = _nuevas(brutas)
     senales = clasificar(llm, modelo_para("texto", a), nuevas)
-    guardadas = repo.guardar(senales)
-    partes = [
-        f"{len(brutas)} textos recogidos, {len(nuevas)} nuevos, {guardadas} señales guardadas"
-    ]
+    repo.guardar(senales)
+    utiles = sum(1 for x in senales if x.tipo != "ruido")
+    partes = [f"{len(brutas)} textos recogidos, {len(nuevas)} nuevos, {utiles} señales guardadas"]
     return "; ".join(partes + avisos)
