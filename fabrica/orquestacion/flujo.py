@@ -123,7 +123,9 @@ def _renderizar_para_reel(run_id: str, carrusel: Carrusel) -> None:
     el reel usará las diapositivas normales."""
     ajustes = cargar()
     try:
-        rutas = renderizar(carrusel, ajustes.artefactos_dir / run_id / "carrusel_reel", True)
+        rutas = renderizar(
+            carrusel, ajustes.artefactos_dir / run_id / "carrusel_reel", True, run_id
+        )
         for i, ruta in enumerate(rutas):
             repo.registrar_artefacto(
                 run_id,
@@ -133,7 +135,7 @@ def _renderizar_para_reel(run_id: str, carrusel: Carrusel) -> None:
                 ruta.stat().st_size,
                 {
                     "pagina": i + 1,
-                    "alt": f"{carrusel.diapositivas[i].titulo}. {carrusel.diapositivas[i].texto}".strip(),
+                    "alt": carrusel.diapositivas[i].resumen(),
                 },
             )
     except Exception as e:  # noqa: BLE001 - las diapositivas del vídeo nunca tumban el carrusel
@@ -155,7 +157,7 @@ def producir_carrusel(run_id: str) -> dict:
             llm, modelo_para("texto", ajustes), repo.teleprompter_final(run_id)
         )
     carpeta = ajustes.artefactos_dir / run_id / "carrusel"
-    rutas = renderizar(carrusel, carpeta)
+    rutas = renderizar(carrusel, carpeta, semilla=run_id)
     for i, ruta in enumerate(rutas):
         repo.registrar_artefacto(
             run_id,
@@ -166,7 +168,7 @@ def producir_carrusel(run_id: str) -> dict:
             {
                 "pagina": i + 1,
                 "pie_de_post": carrusel.pie_de_post,
-                "alt": f"{carrusel.diapositivas[i].titulo}. {carrusel.diapositivas[i].texto}".strip(),
+                "alt": carrusel.diapositivas[i].resumen(),
             },
         )
     _renderizar_para_reel(run_id, carrusel)
@@ -174,7 +176,7 @@ def producir_carrusel(run_id: str) -> dict:
         "diapositivas": len(rutas),
         "rutas": [str(r) for r in rutas],
         "pie_de_post": carrusel.pie_de_post,
-        "textos": [f"{d.titulo}. {d.texto}".strip() for d in carrusel.diapositivas],
+        "textos": [d.resumen() for d in carrusel.diapositivas],
     }
 
 
