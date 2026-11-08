@@ -8,6 +8,8 @@ from fabrica.ideas.catalogo import elementos
 from fabrica.ideas.generar import IdeaPropuesta, generar
 from fabrica.ideas.repositorio import PiezaRef
 from fabrica.llm.clientes import crear_cliente
+from fabrica.senales import repositorio as senales_repo
+from fabrica.senales.modelos import SenalRef
 from fabrica.settings import Settings, modelo_para
 
 log = logging.getLogger("fabrica.ideas")
@@ -21,12 +23,21 @@ def _recorte(texto: str) -> str:
 
 
 def texto_idea(
-    posicion: int, idea: IdeaPropuesta, piezas: dict[int, PiezaRef], total: int | None = None
+    posicion: int,
+    idea: IdeaPropuesta,
+    piezas: dict[int, PiezaRef],
+    total: int | None = None,
+    senales: dict[int, SenalRef] | None = None,
 ) -> str:
     fuentes = "\n".join(
         f"· {piezas[i].autor}: {piezas[i].titulo[:90]}\n  {piezas[i].url}"
         for i in idea.piezas
         if i in piezas
+    )
+    publico = "\n".join(
+        f"· {senales[i].tipo}: {senales[i].tema[:90]}\n  {senales[i].url}"
+        for i in idea.senales
+        if senales and i in senales
     )
     cabecera = f"Idea {posicion}" + (f" de {total}" if total else "") + f" · {idea.puntuacion}/10"
     return (
@@ -35,7 +46,7 @@ def texto_idea(
         f"Por qué funciona: {_recorte(idea.por_que_funciona)}\n\n"
         f"Cómo encaja contigo: {_recorte(idea.encaje)}\n\n"
         f"Qué se ofrece: {idea.oferta}\n\n"
-        f"Fuentes:\n{fuentes}"
+        f"Fuentes:\n{fuentes}" + (f"\n\nLo que pide tu público:\n{publico}" if publico else "")
     )
 
 
@@ -49,12 +60,18 @@ def generar_ideas(a: Settings) -> str:
     """Genera el ranking, lo guarda y lo manda a Telegram con botones. Devuelve un resumen."""
     piezas = repo.piezas_candidatas()
     _, llm = crear_cliente(a)
+    try:
+        senales = senales_repo.recientes()
+    except Exception as e:  # noqa: BLE001 - sin la tabla (migración pendiente) las ideas siguen saliendo
+        log.warning("Sin señales del mercado: %s", type(e).__name__)
+        senales = []
     ideas = generar(
-        llm, modelo_para("razonamiento", a), piezas, elementos(), repo.titulos_recientes()
+        llm, modelo_para("razonamiento", a), piezas, elementos(), repo.titulos_recientes(), senales
     )
     if not ideas:
         return "El modelo no propuso ninguna idea que cumpla las reglas (fuentes y catálogo)"
     por_id = {p.id: p for p in piezas}
+    senales_por_id = {s.id: s for s in senales}
     bot = _bot(a)
     sin_enviar = 0
     for posicion, idea in enumerate(ideas, start=1):
@@ -66,11 +83,12 @@ def generar_ideas(a: Settings) -> str:
             idea.oferta,
             idea.puntuacion,
             idea.piezas,
+            idea.senales,
         )
         if bot is None:
             continue
         try:
-            bot.enviar_idea(idea_id, texto_idea(posicion, idea, por_id, len(ideas)))
+            bot.enviar_idea(idea_id, texto_idea(posicion, idea, por_id, len(ideas), senales_por_id))
         except ErrorTelegram as e:
             sin_enviar += 1
             log.warning("No se pudo enviar la idea %s: %s", idea_id, e)

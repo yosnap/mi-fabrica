@@ -25,11 +25,13 @@ servicio_app = typer.Typer(help="Servicio de macOS que mantiene viva la fábrica
 video_app = typer.Typer(help="Edición automática del vídeo largo.")
 competencia_app = typer.Typer(help="Descubrimiento y vigilancia de la competencia.")
 ideas_app = typer.Typer(help="Ideas de contenido con fuente, a partir de la competencia.")
+senales_app = typer.Typer(help="Señales del mercado: lo que pide y pregunta tu público.")
 app.add_typer(telegram_app, name="telegram")
 app.add_typer(servicio_app, name="servicio")
 app.add_typer(video_app, name="video-largo")
 app.add_typer(competencia_app, name="competencia")
 app.add_typer(ideas_app, name="ideas")
+app.add_typer(senales_app, name="senales")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 # httpx escribe la URL de cada petición y la de Telegram lleva el token del bot: nunca debe llegar a un log.
 for _nombre in ("httpx", "httpx2", "httpcore"):
@@ -101,6 +103,16 @@ def estado() -> None:
             )
         except Exception:  # noqa: BLE001 - sin las tablas (migración pendiente) `estado` sigue funcionando
             typer.echo("Competencia: tablas sin crear (aplica migraciones/0004_competencia.sql)")
+        from fabrica.senales import repositorio as senales
+
+        try:
+            r = senales.resumen()
+            typer.echo(
+                f"Señales del mercado: {r['aprendizaje']} de aprendizaje, {r['necesidad']} de "
+                f"necesidad, {r['queja']} quejas, {r['tendencia']} tendencias"
+            )
+        except Exception:  # noqa: BLE001 - sin la tabla (migración pendiente) `estado` sigue funcionando
+            typer.echo("Señales del mercado: tabla sin crear (aplica migraciones/0008_senales.sql)")
 
 
 @app.command()
@@ -339,6 +351,28 @@ def competencia_vigilar() -> None:
     from fabrica.vigilancia.servicio import resumen_vigilancia, vigilar_competidores
 
     typer.echo(resumen_vigilancia(vigilar_competidores(cargar())))
+
+
+@senales_app.command("recoger")
+def senales_recoger() -> None:
+    """Recoge comentarios de la competencia y búsquedas web, y guarda las señales útiles."""
+    from fabrica.senales.servicio import recoger_senales
+
+    typer.echo(recoger_senales(cargar()))
+
+
+@senales_app.command("listar")
+def senales_listar(
+    tipo: str = typer.Option("", help="aprendizaje, necesidad, queja o tendencia"),
+) -> None:
+    """Muestra las señales guardadas más recientes."""
+    from fabrica.senales import repositorio as senales
+
+    filas = [s for s in senales.recientes(dias=365, limite=60) if not tipo or s.tipo == tipo]
+    if not filas:
+        typer.echo("Sin señales guardadas: ejecuta `fabrica senales recoger`.")
+    for s in filas:
+        typer.echo(f"[{s.id}] {s.tipo} · {s.tema}\n    {s.url}")
 
 
 @competencia_app.command("listar")

@@ -8,6 +8,7 @@ from datetime import datetime
 
 import httpx
 
+from fabrica.senales.modelos import Bruta
 from fabrica.vigilancia.modelos import Candidato, ErrorFuente, Pieza, parseo_seguro
 
 API = "https://www.googleapis.com/youtube/v3"
@@ -94,3 +95,37 @@ class YouTube:
             )
             for v in videos
         ]
+
+    @parseo_seguro
+    def comentarios(self, video: str, titulo: str = "", maximo: int = 30) -> list[Bruta]:
+        """Comentarios principales de un vídeo, los más relevantes primero. Sin autor: solo el texto.
+        Un vídeo con los comentarios cerrados devuelve una lista vacía, no un fallo."""
+        try:
+            hilos = self._get(
+                "commentThreads",
+                part="snippet",
+                videoId=video,
+                maxResults=maximo,
+                order="relevance",
+                textFormat="plainText",
+            ).get("items", [])
+        except ErrorFuente as e:
+            if "HTTP 403" in str(e) or "HTTP 404" in str(e):
+                return []
+            raise
+        brutas = []
+        for h in hilos:
+            c = h["snippet"]["topLevelComment"]
+            texto = c["snippet"]["textDisplay"].strip()
+            if texto:
+                brutas.append(
+                    Bruta(
+                        fuente="youtube",
+                        id_externo=h["id"],
+                        url=f"https://www.youtube.com/watch?v={video}&lc={c['id']}",
+                        texto=texto,
+                        origen=titulo[:140],
+                        publicado=datetime.fromisoformat(c["snippet"]["publishedAt"]),
+                    )
+                )
+        return brutas
