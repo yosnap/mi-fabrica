@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     anthropic_base_url: str = ""
     openrouter_api_key: str = ""
     openrouter_base_url: str = ""
+    kie_api_key: str = ""
+    kie_base_url: str = ""
     openai_compat_api_key: str = ""
     openai_compat_base_url: str = ""
     # Opcionales: fuerzan un modelo concreto para un nivel (si no, se usa el de MODELOS).
@@ -60,10 +62,11 @@ class Settings(BaseSettings):
     fotos_dir: Path = FICHERO_USUARIO.parent / "fotos"
 
 
-PROVEEDORES = ("anthropic", "openrouter", "openai_compat")
+PROVEEDORES = ("anthropic", "openrouter", "kie", "openai_compat")
 URL_POR_DEFECTO = {
     "anthropic": "https://api.anthropic.com",
     "openrouter": "https://openrouter.ai/api",
+    "kie": "https://api.kie.ai/anthropic",
     "openai_compat": "",
 }
 
@@ -90,6 +93,11 @@ MODELOS = {
         "razonamiento": "anthropic/claude-opus-5.5",
         "texto": "anthropic/claude-sonnet-5.5",
         "simple": "anthropic/claude-haiku-5.5",
+    },
+    "kie": {
+        "razonamiento": "claude-opus-5-5",
+        "texto": "claude-sonnet-5-5",
+        "simple": "claude-haiku-5-5",
     },
     "openai_compat": {},
 }
