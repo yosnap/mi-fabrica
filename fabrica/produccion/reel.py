@@ -78,8 +78,12 @@ def producir_reel(run_id: str, nueva_voz: bool = False) -> ResultadoReel:
     else:
         _, llm = crear_cliente(ajustes)
         with atribuir(run_id, "reel"):
+            # Con nivel de texto el modelo se pasa de palabras de forma sistemática (101 y 120 frente a 85).
             texto = redactar_reel(
-                llm, modelo_para("texto", ajustes), repo.teleprompter_final(run_id), descripciones
+                llm,
+                modelo_para("razonamiento", ajustes),
+                repo.teleprompter_final(run_id),
+                descripciones,
             )
             hablada = sintetizar(para_voz(" ".join(f.strip() for f in texto.fragmentos)), ajustes)
             voz = Voz(hablada.audio, restaurar(hablada.palabras), hablada.caracteres)
