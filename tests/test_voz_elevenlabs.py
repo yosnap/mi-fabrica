@@ -5,7 +5,7 @@ import httpx
 import pytest
 
 from fabrica.settings import Settings
-from fabrica.voz.elevenlabs import ErrorVoz, con_pausas, palabras_de_alineacion, sintetizar
+from fabrica.voz.elevenlabs import ErrorVoz, palabras_de_alineacion, sintetizar
 
 CLAVE = "clave-secreta-123"
 
@@ -54,9 +54,10 @@ def test_sintetiza_con_la_peticion_esperada_y_registra_caracteres(monkeypatch):
     assert req.url.params["output_format"] == "mp3_44100_128"
     assert req.headers["xi-api-key"] == CLAVE
     cuerpo = json.loads(req.content)
-    assert cuerpo["model_id"] == "eleven_multilingual_v2" and cuerpo["language_code"] == "es"
+    assert cuerpo["model_id"] == "eleven_v4"
+    assert "voice_settings" not in cuerpo and "language_code" not in cuerpo
     assert voz.audio == b"mp3" and len(voz.palabras) == 2 and voz.caracteres == 10
-    assert usos == [("elevenlabs/eleven_multilingual_v2", 10, None)]
+    assert usos == [("elevenlabs/eleven_v4", 10, None)]
 
 
 def test_un_error_http_no_filtra_la_clave():
@@ -80,26 +81,3 @@ def test_un_fallo_de_red_no_filtra_la_clave():
 def test_sin_credenciales_falla_sin_llamar():
     with pytest.raises(ErrorVoz):
         sintetizar("Hola", Settings(_env_file=None))
-
-
-def test_con_pausas_marca_silencio_tras_comas_y_puntos():
-    assert con_pausas("Hola, mundo. Fin") == (
-        'Hola, <break time="0.2s" /> mundo. <break time="0.5s" /> Fin'
-    )
-
-
-def test_las_etiquetas_de_pausa_no_llegan_a_las_palabras():
-    enviado = con_pausas("Hola, mundo")
-
-    def manejador(req: httpx.Request):
-        assert json.loads(req.content)["text"] == enviado
-        return httpx.Response(
-            200,
-            json={
-                "audio_base64": base64.b64encode(b"mp3").decode(),
-                "alignment": _alineacion(enviado),
-            },
-        )
-
-    voz = sintetizar("Hola, mundo", _ajustes(), httpx.MockTransport(manejador))
-    assert [p.texto for p in voz.palabras] == ["Hola,", "mundo"]
