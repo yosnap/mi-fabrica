@@ -10,7 +10,7 @@ from typing import Protocol, TypeVar
 
 import anthropic
 import httpx
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from fabrica.llm.consumo import registrar_uso
 from fabrica.settings import Settings, cargar, proveedor_activo
@@ -18,6 +18,7 @@ from fabrica.settings import Settings, cargar, proveedor_activo
 # Los modelos razonan antes de responder y ese razonamiento no se puede desactivar: gasta del mismo
 # límite de salida. Sin reserva, una respuesta larga se corta a medias. El límite es un tope, no un coste.
 RESERVA_RAZONAMIENTO = 10000
+REINTENTOS_KIE = 6
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -31,11 +32,17 @@ class ClienteLLM(Protocol):
 
 
 class ClienteAnthropic:
-    """Anthropic directo (x-api-key) u OpenRouter (Bearer), ambos con el protocolo de Anthropic."""
+    """Anthropic directo (x-api-key), OpenRouter o KIE (Bearer), todos con el protocolo de Anthropic.
+
+    KIE no aplica la salida estructurada nativa (devuelve texto suelto), así que allí el esquema se
+    pide dentro del prompt y se valida aquí."""
 
     def __init__(self, nombre: str, clave: str, url: str) -> None:
-        if nombre == "openrouter":
-            self._c = anthropic.Anthropic(auth_token=clave, base_url=url)
+        self._json_en_prompt = nombre == "kie"
+        if nombre in ("openrouter", "kie"):
+            # KIE devuelve 500 de forma intermitente (hasta la mitad de las llamadas con algunos modelos).
+            reintentos = REINTENTOS_KIE if nombre == "kie" else 2
+            self._c = anthropic.Anthropic(auth_token=clave, base_url=url, max_retries=reintentos)
         else:
             self._c = anthropic.Anthropic(api_key=clave, base_url=url)
 
@@ -55,7 +62,29 @@ class ClienteAnthropic:
         self._anotar(modelo, r)
         return next(b.text for b in r.content if b.type == "text")
 
+    def _estructurado_por_json(
+        self, prompt: str, esquema: type[T], modelo: str, max_tokens: int
+    ) -> T:
+        instruccion = (
+            f"{prompt}\n\nResponde únicamente con un objeto JSON válido que cumpla este esquema, "
+            "sin texto extra ni bloques de código:\n"
+            f"{json.dumps(esquema.model_json_schema(), ensure_ascii=False)}"
+        )
+        ultimo: ValidationError | None = None
+        for _ in range(2):  # un reintento: el modelo a veces rompe el JSON
+            texto = self.texto(instruccion, modelo, max_tokens)
+            try:
+                return esquema.model_validate_json(_extraer_json(texto))
+            except ValidationError as e:
+                ultimo = e
+                instruccion += (
+                    "\n\nLa respuesta anterior no era un JSON válido para el esquema; corrígelo."
+                )
+        raise RuntimeError(f"Respuesta sin estructura válida: {ultimo}")
+
     def estructurado(self, prompt: str, esquema: type[T], modelo: str, max_tokens: int = 2048) -> T:
+        if self._json_en_prompt:
+            return self._estructurado_por_json(prompt, esquema, modelo, max_tokens)
         r = self._c.messages.parse(
             model=modelo,
             max_tokens=max_tokens + RESERVA_RAZONAMIENTO,
