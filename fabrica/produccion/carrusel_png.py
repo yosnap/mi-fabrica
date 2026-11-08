@@ -133,7 +133,7 @@ def _cabe(page: Page, limite: int) -> bool:
         "(limite) => { const c = document.getElementById('cabeza'); const p = document.getElementById('panel'); const v = document.getElementById('visual');"
         " return c.getBoundingClientRect().bottom <= limite && c.scrollWidth <= c.clientWidth + 1"
         " && (!p || p.scrollHeight <= p.clientHeight + 1)"
-        " && (!v || (v.scrollHeight <= v.clientHeight + 1 && v.scrollWidth <= v.clientWidth + 1)); }",
+        " && (!v || (v.firstElementChild.getBoundingClientRect().height <= v.clientHeight + 1 && v.scrollWidth <= v.clientWidth + 1)); }",
         limite,
     )
 
@@ -169,6 +169,19 @@ def _ajustar(
     return False
 
 
+def _variantes(d: Diapositiva, n: int, total: int, para_reel: bool) -> list[Diapositiva]:
+    """Versiones de la diapositiva de la más completa a la más simple. En el reel, si el visual del modelo
+    no cabe se prueba la lista de respaldo y, si tampoco, solo el titular: una diapositiva floja no
+    debe hacer que todo el reel vuelva a las diapositivas con foto y panel."""
+    if not para_reel:
+        return [d]
+    portada_o_cierre = n in (1, total)  # llevan solo el titular; el prompt no les pide visual
+    sin_visual = d.model_copy(update={"visual": None})
+    solo_titular = d.model_copy(update={"visual": None, "puntos": [], "texto": ""})
+    variantes = [sin_visual] if portada_o_cierre else [d, sin_visual]
+    return [*variantes, solo_titular]
+
+
 def renderizar(
     carrusel: Carrusel, destino: Path, para_reel: bool = False, semilla: str = ""
 ) -> list[Path]:
@@ -184,7 +197,14 @@ def renderizar(
             page = navegador.new_page(viewport={"width": ANCHO, "height": ALTO})
             for n, d in enumerate(carrusel.diapositivas, 1):
                 foto = portada if n == 1 else interior
-                if not _ajustar(page, d, n, total, foto, para_reel):
+                for i, variante in enumerate(_variantes(d, n, total, para_reel)):
+                    if _ajustar(page, variante, n, total, foto, para_reel):
+                        if i and para_reel and variante.visual is None and d.visual:
+                            log.warning(
+                                "Diapositiva %d del reel: el visual no cabe, se simplifica", n
+                            )
+                        break
+                else:
                     raise RuntimeError(
                         f"La diapositiva {n} no cabe ni con el texto más pequeño legible"
                     )

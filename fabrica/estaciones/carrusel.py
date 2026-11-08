@@ -26,6 +26,8 @@ TEXTO_MAX = 170
 VISUAL_LINEAS_MAX = 5
 VISUAL_LINEA_MAX = 46
 VISUAL_ETIQUETA_MAX = 24
+CHAT_LINEAS_MAX = 4  # con 5 burbujas no cabe en la franja del visual
+CIFRA_MAX = 10  # el dato grande («200.000», «3 pasos») debe caber en una línea
 
 
 class Visual(BaseModel):
@@ -92,10 +94,17 @@ def _problemas_visual(i: int, v: Visual) -> list[str]:
         problemas.append(
             f"Diapositiva {i}: la etiqueta del visual no pasa de {VISUAL_ETIQUETA_MAX} caracteres."
         )
+    if v.tipo == "chat" and len(v.lineas) > CHAT_LINEAS_MAX:
+        problemas.append(f"Diapositiva {i}: el chat lleva como mucho {CHAT_LINEAS_MAX} líneas.")
     if v.tipo == "antes_despues" and len(v.lineas) != 2:
         problemas.append(f"Diapositiva {i}: antes_despues lleva exactamente 2 líneas.")
-    if v.tipo == "cifra" and len(v.lineas) != 2:
-        problemas.append(f"Diapositiva {i}: cifra lleva 2 líneas (el dato y su significado).")
+    if v.tipo == "cifra":
+        if len(v.lineas) != 2:
+            problemas.append(f"Diapositiva {i}: cifra lleva 2 líneas (el dato y su significado).")
+        elif len(v.lineas[0]) > CIFRA_MAX:
+            problemas.append(
+                f"Diapositiva {i}: el dato de la cifra no pasa de {CIFRA_MAX} caracteres."
+            )
     return problemas
 
 
@@ -136,6 +145,21 @@ def revisar(c: Carrusel) -> list[str]:
     return problemas
 
 
+def _sin_visuales_invalidos(c: Carrusel) -> Carrusel:
+    """El visual es un adorno del reel: uno mal formado se quita (se dibuja la lista de respaldo) en
+    vez de tumbar el carrusel."""
+    return c.model_copy(
+        update={
+            "diapositivas": [
+                d.model_copy(update={"visual": None})
+                if d.visual and _problemas_visual(i, d.visual)
+                else d
+                for i, d in enumerate(c.diapositivas, 1)
+            ]
+        }
+    )
+
+
 def _acotar(c: Carrusel) -> Carrusel:
     """Si sobran diapositivas, quita las de en medio y conserva el gancho y la invitación final."""
     if len(c.diapositivas) <= DIAPOSITIVAS_MAX:
@@ -167,7 +191,7 @@ def redactar_carrusel(llm: ClienteLLM, modelo: str, teleprompter: str) -> Carrus
         "o dato del guion y qué significa) o lista. Solo con datos que salgan del guion, nada inventado, "
         "y no repitas literalmente el titular."
     )
-    carrusel = llm.estructurado(base, Carrusel, modelo, max_tokens=3000)
+    carrusel = llm.estructurado(base, Carrusel, modelo, max_tokens=4000)
     problemas = revisar(carrusel)
     if problemas:
         log.warning("Carrusel con problemas, se reintenta: %s", problemas)
@@ -177,8 +201,8 @@ def redactar_carrusel(llm: ClienteLLM, modelo: str, teleprompter: str) -> Carrus
             + "\n- ".join(problemas),
             Carrusel,
             modelo,
-            max_tokens=3000,
+            max_tokens=4000,
         )
-        carrusel = _acotar(carrusel)
+        carrusel = _sin_visuales_invalidos(_acotar(carrusel))
         exigir("El carrusel", revisar(carrusel))
     return carrusel

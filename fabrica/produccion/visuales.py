@@ -10,7 +10,7 @@ from fabrica import marca
 from fabrica.estaciones.carrusel import Diapositiva, Visual
 
 # Zona vertical del visual en la diapositiva de 1080x1350: debajo del titular y por encima de los
-# subtítulos del reel (que ocupan aproximadamente desde y = 940).
+# subtítulos del reel; `test_visuales` comprueba que no llegan a pisarlos.
 VISUAL_TOP = 590
 VISUAL_ALTO = 330
 
@@ -33,7 +33,7 @@ font-family:ui-monospace,Menlo,monospace;color:#fff;line-height:1.25;overflow-wr
 .burbuja.yo{{align-self:flex-end;background:{marca.VIOLETA};border-bottom-right-radius:8px}}
 .burbuja.ia{{align-self:flex-start;background:#ffffff1f;border:2px solid #ffffff26;border-bottom-left-radius:8px}}
 .cifra{{text-align:center;color:#fff}}
-.cifra b{{display:block;font-size:150px;line-height:1;font-weight:900;color:{marca.MAGENTA};letter-spacing:-3px;
+.cifra b{{display:block;line-height:1;font-weight:900;color:{marca.MAGENTA};letter-spacing:-3px;
 text-shadow:0 0 40px {marca.MAGENTA}66;overflow-wrap:anywhere}}
 .cifra span{{display:block;margin-top:14px;line-height:1.2;overflow-wrap:anywhere}}
 .par{{display:flex;flex-direction:column;gap:16px}}
@@ -82,7 +82,11 @@ def _chat(v: Visual, px: int) -> str:
 def _cifra(v: Visual, px: int) -> str:
     dato = escape(v.lineas[0])
     sentido = escape(v.lineas[1]) if len(v.lineas) > 1 else ""
-    return f'<div class="cifra"><b>{dato}</b><span style="font-size:{px}px">{sentido}</span></div>'
+    grande = round(px * 3.9)  # baja con el resto del texto si hace falta
+    return (
+        f'<div class="cifra"><b style="font-size:{grande}px">{dato}</b>'
+        f'<span style="font-size:{px}px">{sentido}</span></div>'
+    )
 
 
 def _antes_despues(v: Visual, px: int) -> str:
@@ -95,8 +99,10 @@ def _antes_despues(v: Visual, px: int) -> str:
 
 
 def _lista(v: Visual, px: int) -> str:
+    numerar = len(v.lineas) > 1
     items = "".join(
-        f"<div><b>{i}.</b><span>{escape(x)}</span></div>" for i, x in enumerate(v.lineas, 1)
+        f"<div>{f'<b>{i}.</b>' if numerar else ''}<span>{escape(x)}</span></div>"
+        for i, x in enumerate(v.lineas, 1)
     )
     return f'<div class="lista" style="font-size:{px}px">{items}</div>'
 

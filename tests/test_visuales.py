@@ -16,7 +16,7 @@ def _diapositiva(**kw) -> Diapositiva:
         ("codigo", ["# Reglas", "+ Dilo y para", "- No inventes"], 'class="ventana"'),
         ("chat", ["¿Funciona?", "Sí, todo."], 'class="burbuja yo"'),
         ("antes_despues", ["Haz que funcione", "Explica por qué"], "DESPUÉS"),
-        ("cifra", ["1 regla", "evita que invente"], "<b>1 regla</b>"),
+        ("cifra", ["1 regla", "evita que invente"], "1 regla</b>"),
         ("lista", ["Uno", "Dos"], "<b>2.</b>"),
     ],
 )
@@ -55,11 +55,60 @@ def test_el_reel_no_lleva_foto_aunque_haya_catalogo(tmp_path, monkeypatch):
     assert len(rutas) == 2 and rutas[0].stat().st_size > 5_000
 
 
-def test_un_visual_que_no_cabe_falla_en_vez_de_cortarse(tmp_path):
+def _reel(d: Diapositiva, tmp_path):
+    """Renderiza `d` como diapositiva interior de un reel de tres."""
+    ds = [Diapositiva(titulo="Portada"), d, Diapositiva(titulo="Súmate en codeia.dev")]
+    return renderizar(Carrusel(diapositivas=ds, pie_de_post="p"), tmp_path, para_reel=True)
+
+
+def test_un_visual_que_no_cabe_se_simplifica_en_vez_de_tumbar_el_reel(tmp_path, caplog):
     largo = Visual(tipo="lista", lineas=["palabra " * 20] * 5)
-    c = Carrusel(diapositivas=[_diapositiva(visual=largo)], pie_de_post="p")
-    with pytest.raises(RuntimeError, match="no cabe"):
-        renderizar(c, tmp_path, para_reel=True)
+    rutas = _reel(_diapositiva(visual=largo, puntos=["Uno", "Dos"]), tmp_path)
+    assert len(rutas) == 3
+    assert "no cabe, se simplifica" in caplog.text
+
+
+PEOR_CASO = [
+    Visual(tipo="codigo", etiqueta="e" * 24, lineas=["x" * 46] * 5),
+    Visual(tipo="chat", lineas=["x" * 46] * 4),
+    Visual(tipo="antes_despues", lineas=["x" * 46] * 2),
+    Visual(tipo="cifra", lineas=["200.000 tk", "x" * 46]),
+    Visual(tipo="lista", lineas=["x" * 46] * 5),
+]
+
+
+@pytest.mark.parametrize("visual", PEOR_CASO, ids=lambda v: v.tipo)
+def test_el_peor_caso_valido_de_cada_tipo_cabe_sin_simplificarse(visual, tmp_path, caplog):
+    assert revisar(_con(visual)) == []
+    _reel(_diapositiva(visual=visual), tmp_path)
+    assert "se simplifica" not in caplog.text
+
+
+def test_el_visual_no_pisa_los_subtitulos_del_reel():
+    from fabrica.produccion.reel_ass import MARGEN_SUBTITULOS, TAMANO_LETRA
+    from fabrica.produccion.reel_mp4 import DIAPOSITIVA_Y
+    from fabrica.produccion.visuales import VISUAL_ALTO, VISUAL_TOP
+    from fabrica.produccion.zona_segura import ALTO
+
+    arriba_subtitulos = ALTO - MARGEN_SUBTITULOS - 2 * TAMANO_LETRA * 1.25 - DIAPOSITIVA_Y
+    assert VISUAL_TOP + VISUAL_ALTO <= arriba_subtitulos
+
+
+def test_la_portada_y_el_cierre_ignoran_el_visual_del_modelo():
+    from fabrica.produccion.carrusel_png import _variantes
+
+    d = _diapositiva(visual=Visual(tipo="chat", lineas=["a", "b"]))
+    assert all(v.visual is None for v in _variantes(d, 1, 6, True))
+    assert all(v.visual is None for v in _variantes(d, 6, 6, True))
+    assert _variantes(d, 3, 6, True)[0].visual is not None
+    assert _variantes(d, 3, 6, False) == [d]
+
+
+def test_un_visual_invalido_se_quita_en_vez_de_tumbar_el_carrusel():
+    from fabrica.estaciones.carrusel import _sin_visuales_invalidos
+
+    c = _con(Visual(tipo="chat", lineas=["x"] * 6))
+    assert revisar(c) and revisar(_sin_visuales_invalidos(c)) == []
 
 
 def _con(visual: Visual) -> Carrusel:
@@ -81,6 +130,10 @@ def test_revisar_acepta_un_visual_correcto():
         Visual(tipo="codigo", etiqueta="e" * 25, lineas=["x"]),
         Visual(tipo="antes_despues", lineas=["solo una"]),
         Visual(tipo="cifra", lineas=["solo el dato"]),
+        Visual(tipo="cifra", lineas=["200.000 tokens", "significa"]),
+        Visual(tipo="chat", lineas=["x"] * 5),
+        Visual(tipo="antes_despues", lineas=["a", "b", "c"]),
+        Visual(tipo="cifra", lineas=["1", "a", "b"]),
     ],
 )
 def test_revisar_rechaza_un_visual_fuera_de_las_reglas(visual):
