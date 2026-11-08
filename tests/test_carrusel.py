@@ -208,7 +208,7 @@ def test_el_reel_no_dibuja_el_panel_de_pasos_porque_ahi_van_los_subtitulos():
     normal = html_diapositiva(d, 2, 6)
     reel = html_diapositiva(d, 2, 6, para_reel=True)
     assert 'id="panel"' in normal and "<b>1.</b>" in normal
-    assert 'id="panel"' not in reel and "<b>1.</b>" not in reel
+    assert 'id="panel"' not in reel
     assert "Gasta menos" in reel and "EL ERROR" in reel  # el titular sí se queda
     assert carrusel_png._alturas_foto(d, True) == carrusel_png._alturas_foto(
         Diapositiva(titulo="t"), True

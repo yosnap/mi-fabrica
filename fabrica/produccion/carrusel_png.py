@@ -17,6 +17,8 @@ from playwright.sync_api import Page, sync_playwright
 from fabrica import marca
 from fabrica.estaciones.carrusel import Carrusel, Diapositiva
 from fabrica.produccion.fotos import foto_para
+from fabrica.produccion.visuales import CSS as CSS_VISUAL
+from fabrica.produccion.visuales import html_visual, visual_de
 
 log = logging.getLogger("fabrica.carrusel_png")
 
@@ -67,7 +69,8 @@ def html_diapositiva(
     para_reel: bool = False,
     alto_foto: int | None = None,
 ) -> str:
-    """HTML de una diapositiva con la foto de Paulo detrás. Con `para_reel` se omite el contador y la pista."""
+    """HTML de una diapositiva con la foto de Paulo detrás. Con `para_reel` se omite el contador y la pista,
+    no se dibuja la foto ni el panel y en su lugar va el visual que ilustra la idea."""
     primera, ultima = n == 1, n == total
     con_panel = _lleva_panel(d, para_reel)
     cuenta = "" if para_reel else f'<div class="cuenta">{n:02d}/{total:02d}</div>'
@@ -84,12 +87,14 @@ def html_diapositiva(
     else:
         items = f'<div class="punto"><span>{escape(d.texto)}</span></div>' if d.texto else ""
     panel = f'<div class="panel" id="panel">{items}</div>' if con_panel else ""
+    visual = visual_de(d) if para_reel else None
+    grafico = html_visual(visual, px_punto - 2) if visual else ""
     # Con panel la figura baja y se alterna de lado; sin panel (portada y cierre) manda la foto.
     lado = "left:-60px" if n % 2 else "right:-60px"
     alto_foto = alto_foto or _alturas_foto(d, para_reel)[0]
     img = (
         f'<img class="foto" alt="" src="{_foto_uri(foto)}" style="height:{alto_foto}px;{lado}">'
-        if foto
+        if foto and not para_reel
         else ""
     )
     titulo_px = round(px_titulo * 1.12) if primera else px_titulo
@@ -114,10 +119,10 @@ background:#0a0614b8;backdrop-filter:blur(14px);border:2px solid #ffffff26;displ
 .pie{{position:absolute;left:70px;right:70px;bottom:40px;z-index:5;display:flex;justify-content:space-between;
 font-size:32px;color:{marca.TEXTO_SUAVE}}}
 .pista{{color:{marca.MAGENTA};font-weight:700}}
-</style><body>
+{CSS_VISUAL}</style><body>
 <div class="cabecera"><img src="{_logo()}" alt="CodeIA">{cuenta}</div>
 <div class="cabeza" id="cabeza">{ante}<h1>{escape(d.titulo)}{acento}</h1></div>
-{img}{panel}
+{img}{panel}{grafico}
 <div class="pie"><span>{marca.WEB}</span>{pista}</div>
 </body></html>"""
 
@@ -125,9 +130,10 @@ font-size:32px;color:{marca.TEXTO_SUAVE}}}
 def _cabe(page: Page, limite: int) -> bool:
     """El titular acaba antes de donde empieza la cara, no se sale por los lados y el panel no desborda."""
     return page.evaluate(
-        "(limite) => { const c = document.getElementById('cabeza'); const p = document.getElementById('panel');"
+        "(limite) => { const c = document.getElementById('cabeza'); const p = document.getElementById('panel'); const v = document.getElementById('visual');"
         " return c.getBoundingClientRect().bottom <= limite && c.scrollWidth <= c.clientWidth + 1"
-        " && (!p || p.scrollHeight <= p.clientHeight + 1); }",
+        " && (!p || p.scrollHeight <= p.clientHeight + 1)"
+        " && (!v || (v.scrollHeight <= v.clientHeight + 1 && v.scrollWidth <= v.clientWidth + 1)); }",
         limite,
     )
 
@@ -169,7 +175,8 @@ def renderizar(
     """Escribe slide-01.png, slide-02.png... en `destino` y devuelve sus rutas."""
     destino.mkdir(parents=True, exist_ok=True)
     total = len(carrusel.diapositivas)
-    portada, interior = _fotos(semilla or destino.parent.name)
+    # El reel no lleva fotos: su imagen es el visual de cada diapositiva.
+    portada, interior = (None, None) if para_reel else _fotos(semilla or destino.parent.name)
     rutas: list[Path] = []
     with sync_playwright() as p:
         navegador = p.chromium.launch()

@@ -4,6 +4,7 @@ El renderizado a imagen vive en `fabrica.produccion.carrusel_png`.
 """
 
 import logging
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -22,6 +23,27 @@ ACENTO_MAX = 32
 PUNTO_MAX = 90
 PUNTOS_MAX = 3
 TEXTO_MAX = 170
+VISUAL_LINEAS_MAX = 5
+VISUAL_LINEA_MAX = 46
+VISUAL_ETIQUETA_MAX = 24
+
+
+class Visual(BaseModel):
+    """Gráfico que ilustra la idea de la diapositiva en el reel (en lugar de una foto)."""
+
+    tipo: Literal["codigo", "chat", "antes_despues", "cifra", "lista"] = Field(
+        description="codigo: ventana de editor con reglas, comandos o texto de un fichero; chat: conversación "
+        "corta (línea 1 la persona, línea 2 la IA, y así); antes_despues: exactamente 2 líneas (lo malo y lo "
+        "bueno); cifra: línea 1 un número o dato corto y línea 2 lo que significa; lista: pasos o ideas breves"
+    )
+    etiqueta: str = Field(
+        default="",
+        description=f"Nombre del fichero (codigo) o título de la tarjeta, máximo {VISUAL_ETIQUETA_MAX} caracteres",
+    )
+    lineas: list[str] = Field(
+        description=f"Hasta {VISUAL_LINEAS_MAX} líneas de máximo {VISUAL_LINEA_MAX} caracteres, "
+        "con datos que salgan del guion y nada inventado"
+    )
 
 
 class Diapositiva(BaseModel):
@@ -42,6 +64,11 @@ class Diapositiva(BaseModel):
         default="", description=f"Solo si no hay puntos; máximo {TEXTO_MAX} caracteres"
     )
 
+    visual: Visual | None = Field(
+        default=None,
+        description="Gráfico que ilustra la idea (lo que se ve en el reel); las diapositivas interiores lo llevan",
+    )
+
     def resumen(self) -> str:
         """Todo el texto de la diapositiva en una línea, para alt y para otras estaciones."""
         partes = [f"{self.titulo} {self.acento}".strip(), *self.puntos, self.texto]
@@ -51,6 +78,25 @@ class Diapositiva(BaseModel):
 class Carrusel(BaseModel):
     diapositivas: list[Diapositiva]
     pie_de_post: str = Field(description="Texto que acompaña al carrusel en la red social")
+
+
+def _problemas_visual(i: int, v: Visual) -> list[str]:
+    problemas: list[str] = []
+    if not v.lineas or len(v.lineas) > VISUAL_LINEAS_MAX:
+        problemas.append(f"Diapositiva {i}: el visual lleva de 1 a {VISUAL_LINEAS_MAX} líneas.")
+    if any(len(x) > VISUAL_LINEA_MAX for x in v.lineas):
+        problemas.append(
+            f"Diapositiva {i}: las líneas del visual no pasan de {VISUAL_LINEA_MAX} caracteres."
+        )
+    if len(v.etiqueta) > VISUAL_ETIQUETA_MAX:
+        problemas.append(
+            f"Diapositiva {i}: la etiqueta del visual no pasa de {VISUAL_ETIQUETA_MAX} caracteres."
+        )
+    if v.tipo == "antes_despues" and len(v.lineas) != 2:
+        problemas.append(f"Diapositiva {i}: antes_despues lleva exactamente 2 líneas.")
+    if v.tipo == "cifra" and len(v.lineas) != 2:
+        problemas.append(f"Diapositiva {i}: cifra lleva 2 líneas (el dato y su significado).")
+    return problemas
 
 
 def revisar(c: Carrusel) -> list[str]:
@@ -79,6 +125,8 @@ def revisar(c: Carrusel) -> list[str]:
             problemas.append(
                 f"Diapositiva {i}: usa puntos o texto, no los dos a la vez (el texto no se vería)."
             )
+        if d.visual:
+            problemas += _problemas_visual(i, d.visual)
         if len(d.texto) > TEXTO_MAX:
             problemas.append(
                 f"Diapositiva {i}: el texto tiene {len(d.texto)} caracteres (máx. {TEXTO_MAX})."
@@ -111,7 +159,13 @@ def redactar_carrusel(llm: ClienteLLM, modelo: str, teleprompter: str) -> Carrus
         f"la frase («Gasta menos» + «en cada mensaje»), y como mucho {PUNTOS_MAX} puntos concretos "
         f"(qué hacer exactamente) de máximo {PUNTO_MAX} caracteres, sin párrafos. La portada y la "
         "última no llevan puntos. Añade también el pie de post, que termine pidiendo comentar con "
-        "una palabra o frase, no solo emojis."
+        "una palabra o frase, no solo emojis.\n\nVisual: las diapositivas interiores (ni la portada ni la "
+        "última) llevan además un `visual` que ilustra lo que se cuenta, para verse en un vídeo sin foto. "
+        "Elige el tipo que mejor lo enseñe: codigo (ventana de editor con las reglas, comandos o texto "
+        "exacto de un fichero, etiqueta = su nombre, p. ej. CLAUDE.md), chat (la conversación persona/IA "
+        "que pasa), antes_despues (2 líneas: lo que se hace mal y lo que se hace bien), cifra (un número "
+        "o dato del guion y qué significa) o lista. Solo con datos que salgan del guion, nada inventado, "
+        "y no repitas literalmente el titular."
     )
     carrusel = llm.estructurado(base, Carrusel, modelo, max_tokens=3000)
     problemas = revisar(carrusel)
