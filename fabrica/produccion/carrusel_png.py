@@ -7,6 +7,7 @@ así cabe, falla en vez de entregar una imagen cortada.
 import base64
 import hashlib
 import logging
+from functools import lru_cache
 from html import escape
 from pathlib import Path
 
@@ -20,7 +21,8 @@ from fabrica.produccion.fotos import foto_para
 log = logging.getLogger("fabrica.carrusel_png")
 
 ANCHO, ALTO = 1080, 1350
-LIMITE_TITULAR = 560  # px desde arriba: más abajo empieza la cara
+MARGEN_CABEZA = 40  # el titular debe acabar al menos esto por encima de la cabeza
+LIMITE_SIN_FOTO = 560  # sin foto, el titular no baja de aquí para dejar sitio al panel
 TAMANO_TITULO = (84, 76, 68, 60)  # de mayor a menor
 TAMANO_PUNTO = (40, 37, 34, 32)  # 32 px sigue leyéndose en un móvil
 
@@ -31,14 +33,23 @@ def navegador_instalado() -> bool:
         return Path(p.chromium.executable_path).exists()
 
 
+@lru_cache(maxsize=1)
 def _logo() -> str:
     return "data:image/png;base64," + base64.b64encode(marca.LOGO.read_bytes()).decode()
 
 
+@lru_cache(maxsize=16)
 def _foto_uri(foto: Path | None) -> str:
+    """Data URI de la foto; se calcula una vez por proceso (se reintenta cada diapositiva varias veces)."""
     if foto is None:
         return ""
     return "data:image/png;base64," + base64.b64encode(foto.read_bytes()).decode()
+
+
+def _alturas_foto(d: Diapositiva) -> tuple[int, ...]:
+    """Altos posibles de la figura, de mayor a menor: con panel baja un poco, y si el titular no cabe
+    por encima de la cabeza se prueba una figura más pequeña antes de rendirse."""
+    return (840, 780, 720) if (d.puntos or d.texto) else (900, 830, 760)
 
 
 def html_diapositiva(
@@ -49,6 +60,7 @@ def html_diapositiva(
     px_titulo: int = 84,
     foto: Path | None = None,
     para_reel: bool = False,
+    alto_foto: int | None = None,
 ) -> str:
     """HTML de una diapositiva con la foto de Paulo detrás. Con `para_reel` se omite el contador y la pista."""
     primera, ultima = n == 1, n == total
@@ -67,7 +79,7 @@ def html_diapositiva(
     panel = f'<div class="panel" id="panel">{items}</div>' if con_panel else ""
     # Con panel la figura baja y se alterna de lado; sin panel (portada y cierre) manda la foto.
     lado = "left:-60px" if n % 2 else "right:-60px"
-    alto_foto = 900 if not con_panel else 840
+    alto_foto = alto_foto or _alturas_foto(d)[0]
     img = (
         f'<img class="foto" alt="" src="{_foto_uri(foto)}" style="height:{alto_foto}px;{lado}">'
         if foto
@@ -86,11 +98,11 @@ radial-gradient(circle at 5% 100%,{marca.MAGENTA}55,transparent 50%),{marca.FOND
 -webkit-mask-image:linear-gradient(to right,transparent,#000 9%,#000 91%,transparent)}}
 .cabeza{{position:absolute;left:70px;right:70px;top:150px;z-index:3}}
 .ante{{font-size:34px;font-weight:800;letter-spacing:4px;color:{marca.TEXTO};margin-bottom:18px}}
-h1{{font-size:{titulo_px}px;line-height:1.03;font-weight:900;letter-spacing:-2px;text-shadow:0 4px 18px #0008}}
+h1{{font-size:{titulo_px}px;line-height:1.03;font-weight:900;letter-spacing:-2px;text-shadow:0 4px 18px #0008;overflow-wrap:anywhere}}
 .acento{{display:block;color:{marca.MAGENTA}}}
 .panel{{position:absolute;left:60px;right:60px;bottom:96px;z-index:4;padding:34px 40px;border-radius:32px;
 background:#0a0614b8;backdrop-filter:blur(14px);border:2px solid #ffffff26;display:flex;flex-direction:column;gap:22px;max-height:430px}}
-.punto{{display:flex;gap:18px;font-size:{px_punto}px;line-height:1.22;color:#fff}}
+.punto{{display:flex;gap:18px;font-size:{px_punto}px;line-height:1.22;color:#fff;overflow-wrap:anywhere}}
 .punto b{{color:{marca.MAGENTA};min-width:46px}}
 .pie{{position:absolute;left:70px;right:70px;bottom:40px;z-index:5;display:flex;justify-content:space-between;
 font-size:32px;color:{marca.TEXTO_SUAVE}}}
@@ -103,13 +115,13 @@ font-size:32px;color:{marca.TEXTO_SUAVE}}}
 </body></html>"""
 
 
-def _cabe(page: Page) -> bool:
-    """El titular acaba antes de donde empieza la cara y el panel no desborda su caja."""
+def _cabe(page: Page, limite: int) -> bool:
+    """El titular acaba antes de donde empieza la cara, no se sale por los lados y el panel no desborda."""
     return page.evaluate(
         "(limite) => { const c = document.getElementById('cabeza'); const p = document.getElementById('panel');"
-        " return c.getBoundingClientRect().bottom <= limite"
+        " return c.getBoundingClientRect().bottom <= limite && c.scrollWidth <= c.clientWidth + 1"
         " && (!p || p.scrollHeight <= p.clientHeight + 1); }",
-        LIMITE_TITULAR,
+        limite,
     )
 
 
@@ -120,9 +132,28 @@ def _fotos(semilla: str) -> tuple[Path | None, Path | None]:
         return foto_para("sorpresa", semilla + "-p", uso="carrusel"), foto_para(
             "serio", semilla, uso="carrusel"
         )
-    except (RuntimeError, OSError) as e:
-        log.warning("Carrusel sin foto de Paulo: %s", e)
+    except Exception as e:  # noqa: BLE001 - la foto es decorativa: nada de lo suyo tumba el carrusel
+        log.warning("Carrusel sin foto de Paulo: %s: %s", type(e).__name__, e)
         return None, None
+
+
+def _ajustar(
+    page: Page, d: Diapositiva, n: int, total: int, foto: Path | None, para_reel: bool
+) -> bool:
+    """Deja la diapositiva puesta en la página con el texto más grande que quepa; False si no cabe.
+
+    Con foto, el titular debe acabar por encima de la cabeza (lo más alto de la figura): si no cabe
+    con ningún tamaño de texto se prueba una figura más pequeña."""
+    for alto_foto in _alturas_foto(d) if foto else (None,):
+        limite = ALTO - alto_foto - MARGEN_CABEZA if alto_foto else LIMITE_SIN_FOTO
+        for px_titulo in TAMANO_TITULO:
+            for px_punto in TAMANO_PUNTO:
+                page.set_content(
+                    html_diapositiva(d, n, total, px_punto, px_titulo, foto, para_reel, alto_foto)
+                )
+                if _cabe(page, limite):
+                    return True
+    return False
 
 
 def renderizar(
@@ -135,27 +166,19 @@ def renderizar(
     rutas: list[Path] = []
     with sync_playwright() as p:
         navegador = p.chromium.launch()
-        page = navegador.new_page(viewport={"width": ANCHO, "height": ALTO})
-        for n, d in enumerate(carrusel.diapositivas, 1):
-            foto = portada if n == 1 else interior
-            for px_titulo in TAMANO_TITULO:
-                for px_punto in TAMANO_PUNTO:
-                    page.set_content(
-                        html_diapositiva(d, n, total, px_punto, px_titulo, foto, para_reel)
+        try:
+            page = navegador.new_page(viewport={"width": ANCHO, "height": ALTO})
+            for n, d in enumerate(carrusel.diapositivas, 1):
+                foto = portada if n == 1 else interior
+                if not _ajustar(page, d, n, total, foto, para_reel):
+                    raise RuntimeError(
+                        f"La diapositiva {n} no cabe ni con el texto más pequeño legible"
                     )
-                    if _cabe(page):
-                        break
-                else:
-                    continue
-                break
-            else:
-                raise RuntimeError(
-                    f"La diapositiva {n} no cabe ni con el texto más pequeño legible"
-                )
-            ruta = destino / f"slide-{n:02d}.png"
-            page.screenshot(path=ruta)
-            rutas.append(ruta)
-        navegador.close()
+                ruta = destino / f"slide-{n:02d}.png"
+                page.screenshot(path=ruta)
+                rutas.append(ruta)
+        finally:
+            navegador.close()
     return rutas
 
 

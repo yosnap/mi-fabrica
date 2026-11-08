@@ -75,6 +75,10 @@ def revisar(c: Carrusel) -> list[str]:
             problemas.append(
                 f"Diapositiva {i}: como mucho {PUNTOS_MAX} puntos de {PUNTO_MAX} caracteres."
             )
+        if d.puntos and d.texto:
+            problemas.append(
+                f"Diapositiva {i}: usa puntos o texto, no los dos a la vez (el texto no se vería)."
+            )
         if len(d.texto) > TEXTO_MAX:
             problemas.append(
                 f"Diapositiva {i}: el texto tiene {len(d.texto)} caracteres (máx. {TEXTO_MAX})."

@@ -1,5 +1,8 @@
 import json
 
+import pytest
+from PIL import Image
+
 from fabrica.estaciones.carrusel import Carrusel, Diapositiva, redactar_carrusel, revisar
 from fabrica.produccion import carrusel_png
 from fabrica.produccion.carrusel_png import html_diapositiva, renderizar
@@ -104,17 +107,93 @@ def test_el_resumen_une_titular_puntos_y_texto():
     assert d.resumen() == "Gasta menos en cada mensaje. Uno. Dos"
 
 
-def test_sin_fotos_el_carrusel_se_renderiza_igualmente(tmp_path, monkeypatch):
-    def sin_catalogo(*a, **k):
-        raise RuntimeError("Falta el catálogo de fotos")
+@pytest.mark.parametrize(
+    "error",
+    [
+        RuntimeError("sin catálogo"),
+        KeyError("expresion"),
+        ValueError("json roto"),
+        ModuleNotFoundError("rembg"),
+    ],
+)
+def test_sin_fotos_el_carrusel_se_renderiza_igualmente(tmp_path, monkeypatch, error):
+    def falla(*a, **k):
+        raise error
 
-    monkeypatch.setattr(carrusel_png, "foto_para", sin_catalogo)
+    monkeypatch.setattr(carrusel_png, "foto_para", falla)
     assert carrusel_png._fotos("x") == (None, None)
+    rutas = renderizar(_carrusel(3), tmp_path, semilla="x")
+    assert len(rutas) == 3 and rutas[0].stat().st_size > 5_000
+
+
+def test_renderiza_con_una_foto_recortada(tmp_path, monkeypatch):
+    foto = tmp_path / "figura.png"
+    Image.new("RGBA", (400, 900), (200, 120, 90, 255)).save(foto)
+    sin = tmp_path / "sin"
+    monkeypatch.setattr(carrusel_png, "_fotos", lambda semilla: (None, None))
+    rutas_sin = renderizar(_carrusel(3), sin)
+    monkeypatch.setattr(carrusel_png, "_fotos", lambda semilla: (foto, foto))
+    rutas = renderizar(_carrusel(3), tmp_path / "con")
+    assert rutas[0].read_bytes() != rutas_sin[0].read_bytes()  # la foto se ve en la imagen
+
+
+def test_html_escapa_antetitulo_acento_y_puntos():
+    d = Diapositiva(antetitulo="<i>a</i>", titulo="t", acento="<b>x</b>", puntos=["<u>p</u>"])
+    html = html_diapositiva(d, 2, 6)
+    assert "<i>a" not in html and "<b>x" not in html and "<u>p" not in html
+    assert "&lt;u&gt;p&lt;/u&gt;" in html
+
+
+def test_un_titular_que_no_cabe_falla_en_vez_de_cortarse(tmp_path, monkeypatch):
+    monkeypatch.setattr(carrusel_png, "_fotos", lambda semilla: (None, None))
+    c = Carrusel(
+        diapositivas=[
+            Diapositiva(titulo="palabra " * 60),
+            Diapositiva(titulo="b"),
+            Diapositiva(titulo="c"),
+        ],
+        pie_de_post="pie",
+    )
+    with pytest.raises(RuntimeError, match="no cabe"):
+        renderizar(c, tmp_path)
+
+
+def test_una_palabra_larguisima_no_se_sale_por_los_lados(tmp_path, monkeypatch):
+    monkeypatch.setattr(carrusel_png, "_fotos", lambda semilla: (None, None))
+    c = Carrusel(
+        diapositivas=[
+            Diapositiva(titulo="Antiinflamatoriamente" * 2),
+            Diapositiva(titulo="b"),
+            Diapositiva(titulo="c"),
+        ],
+        pie_de_post="pie",
+    )
+    assert len(renderizar(c, tmp_path)) == 3  # parte la palabra en vez de cortarla
+
+
+def test_revisar_rechaza_puntos_y_texto_a_la_vez_y_puntos_largos():
+    c = _carrusel()
+    c.diapositivas[1] = Diapositiva(titulo="t", puntos=["a"], texto="se perdería")
+    assert any("no los dos" in p for p in revisar(c))
+    c.diapositivas[1] = Diapositiva(titulo="t", puntos=["x" * 200])
+    assert any("puntos de" in p for p in revisar(c))
 
 
 def test_el_catalogo_puede_excluir_una_foto_de_un_uso(tmp_path):
     fotos = [
         {"archivo": "a.png", "expresion": "serio", "usar": True, "excluir_de": ["carrusel"]},
+        {"archivo": "b.png", "expresion": "serio", "usar": True},
+    ]
+    (tmp_path / "catalogo.json").write_text(json.dumps({"fotos": fotos}))
+    assert {elegir("serio", str(i), tmp_path, "carrusel")["archivo"] for i in range(20)} == {
+        "b.png"
+    }
+    assert {elegir("serio", str(i), tmp_path)["archivo"] for i in range(20)} == {"a.png", "b.png"}
+
+
+def test_excluir_de_escrito_como_cadena_no_rompe_la_eleccion(tmp_path):
+    fotos = [
+        {"archivo": "a.png", "expresion": "serio", "usar": True, "excluir_de": "carrusel"},
         {"archivo": "b.png", "expresion": "serio", "usar": True},
     ]
     (tmp_path / "catalogo.json").write_text(json.dumps({"fotos": fotos}))

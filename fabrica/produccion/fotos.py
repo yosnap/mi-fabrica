@@ -25,6 +25,12 @@ def _catalogo(carpeta: Path) -> list[dict]:
     return permitidas
 
 
+def _excluidas(foto: dict) -> list[str]:
+    """Usos de los que el catálogo aparta una foto; admite una sola cadena escrita a mano."""
+    excl = foto.get("excluir_de") or []
+    return [excl] if isinstance(excl, str) else list(excl)
+
+
 def expresiones_disponibles(carpeta: Path | None = None) -> list[str]:
     """Etiquetas de expresión que existen entre las fotos permitidas, sin repetir."""
     carpeta = carpeta or cargar().fotos_dir
@@ -42,7 +48,7 @@ def elegir(
     Las fotos que el catálogo marca con `"excluir_de": ["carrusel"]` no se usan en ese uso.
     """
     carpeta = carpeta or cargar().fotos_dir
-    todas = [f for f in _catalogo(carpeta) if uso not in f.get("excluir_de", [])]
+    todas = [f for f in _catalogo(carpeta) if uso is None or uso not in _excluidas(f)]
     if not todas:
         raise RuntimeError(f"Ninguna foto del catálogo sirve para {uso}")
     candidatas = [f for f in todas if f["expresion"].lower().startswith(expresion.lower())] or todas
