@@ -159,7 +159,9 @@ def test_al_aprobar_la_idea_no_se_devuelve(monkeypatch):
     reg = Registro(monkeypatch, decision="aprobado")
     reg.produccion_normal(monkeypatch)
     monkeypatch.setattr(
-        flujo, "publicar", lambda *a: {"modo": "borrador", "ok": ["x"], "fallidas": {}, "inciertas": []}
+        flujo,
+        "publicar",
+        lambda *a: {"modo": "borrador", "ok": ["x"], "fallidas": {}, "inciertas": []},
     )
     assert _corrida() == "aprobado"
     assert reg.devueltas == []

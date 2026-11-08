@@ -25,6 +25,12 @@ def _catalogo(carpeta: Path) -> list[dict]:
     return permitidas
 
 
+def _excluidas(foto: dict) -> list[str]:
+    """Usos de los que el catálogo aparta una foto; admite una sola cadena escrita a mano."""
+    excl = foto.get("excluir_de") or []
+    return [excl] if isinstance(excl, str) else list(excl)
+
+
 def expresiones_disponibles(carpeta: Path | None = None) -> list[str]:
     """Etiquetas de expresión que existen entre las fotos permitidas, sin repetir."""
     carpeta = carpeta or cargar().fotos_dir
@@ -34,10 +40,17 @@ def expresiones_disponibles(carpeta: Path | None = None) -> list[str]:
     return list(visto)
 
 
-def elegir(expresion: str, semilla: str, carpeta: Path | None = None) -> dict:
-    """Foto permitida que encaja con la expresión; con varias, rota según la semilla (la corrida)."""
+def elegir(
+    expresion: str, semilla: str, carpeta: Path | None = None, uso: str | None = None
+) -> dict:
+    """Foto permitida que encaja con la expresión; con varias, rota según la semilla (la corrida).
+
+    Las fotos que el catálogo marca con `"excluir_de": ["carrusel"]` no se usan en ese uso.
+    """
     carpeta = carpeta or cargar().fotos_dir
-    todas = _catalogo(carpeta)
+    todas = [f for f in _catalogo(carpeta) if uso is None or uso not in _excluidas(f)]
+    if not todas:
+        raise RuntimeError(f"Ninguna foto del catálogo sirve para {uso}")
     candidatas = [f for f in todas if f["expresion"].lower().startswith(expresion.lower())] or todas
     indice = int(hashlib.sha256(semilla.encode()).hexdigest(), 16) % len(candidatas)
     return candidatas[indice]
@@ -83,9 +96,11 @@ def ancho_cabeza(im: Image.Image) -> int:
     return mejor
 
 
-def foto_para(expresion: str, semilla: str, carpeta: Path | None = None) -> Path:
+def foto_para(
+    expresion: str, semilla: str, carpeta: Path | None = None, uso: str | None = None
+) -> Path:
     """Recorte de la figura completa, listo para componer con la expresión pedida."""
     carpeta = carpeta or cargar().fotos_dir
-    f = elegir(expresion, semilla, carpeta)
+    f = elegir(expresion, semilla, carpeta, uso)
     origen = carpeta / f["archivo"]
     return recorte(origen, carpeta / "recortes" / f"{origen.stem}.png")
