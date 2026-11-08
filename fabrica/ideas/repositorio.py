@@ -67,12 +67,13 @@ def guardar(
     oferta: str,
     puntuacion: int,
     piezas: list[int],
+    senales: list[int] | None = None,
 ) -> int:
     with conexion() as con:
         fila = con.execute(
-            "insert into fabrica.ideas (titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas)"
-            " values (%s, %s, %s, %s, %s, %s, %s) returning id",
-            (titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas),
+            "insert into fabrica.ideas (titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, senales)"
+            " values (%s, %s, %s, %s, %s, %s, %s, %s) returning id",
+            (titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, senales or []),
         ).fetchone()
     return int(fila[0])
 

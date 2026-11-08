@@ -8,6 +8,7 @@ from datetime import datetime
 
 import httpx
 
+from fabrica.senales.modelos import Bruta, limpiar_texto
 from fabrica.vigilancia.modelos import Candidato, ErrorFuente, Pieza, parseo_seguro
 
 API = "https://www.googleapis.com/youtube/v3"
@@ -32,8 +33,10 @@ class YouTube:
             raise ErrorFuente(f"youtube {ruta}: {type(e).__name__}") from None
         if r.status_code != 200:
             try:
-                motivo = r.json().get("error", {}).get("message", "")[:120]
-            except ValueError:
+                error = r.json().get("error", {})
+                razon = (error.get("errors") or [{}])[0].get("reason", "")
+                motivo = f"{error.get('message', '')[:100]} {razon}".strip()
+            except (ValueError, AttributeError, IndexError, TypeError):
                 motivo = ""
             raise ErrorFuente(f"youtube {ruta}: HTTP {r.status_code} {motivo}".strip())
         try:
@@ -94,3 +97,39 @@ class YouTube:
             )
             for v in videos
         ]
+
+    @parseo_seguro
+    def comentarios(self, video: str, titulo: str = "", maximo: int = 30) -> list[Bruta]:
+        """Comentarios principales de un vídeo, los más relevantes primero. Sin autor: solo el texto.
+        Un vídeo con los comentarios cerrados devuelve una lista vacía, no un fallo."""
+        try:
+            hilos = self._get(
+                "commentThreads",
+                part="snippet",
+                videoId=video,
+                maxResults=maximo,
+                order="relevance",
+                textFormat="plainText",
+            ).get("items", [])
+        except ErrorFuente as e:
+            # Solo estos dos motivos son «sin comentarios»; una cuota agotada o una clave mala también
+            # dan 403 y deben verse como fallo.
+            if "commentsDisabled" in str(e) or "videoNotFound" in str(e):
+                return []
+            raise
+        brutas = []
+        for h in hilos:
+            c = h["snippet"]["topLevelComment"]
+            texto = c["snippet"]["textDisplay"].strip()
+            if texto:
+                brutas.append(
+                    Bruta(
+                        fuente="youtube",
+                        id_externo=h["id"],
+                        url=f"https://www.youtube.com/watch?v={video}",
+                        texto=limpiar_texto(texto),
+                        origen=titulo[:140],
+                        publicado=datetime.fromisoformat(c["snippet"]["publishedAt"]),
+                    )
+                )
+        return brutas
