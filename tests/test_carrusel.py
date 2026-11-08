@@ -201,3 +201,15 @@ def test_excluir_de_escrito_como_cadena_no_rompe_la_eleccion(tmp_path):
         "b.png"
     }
     assert {elegir("serio", str(i), tmp_path)["archivo"] for i in range(20)} == {"a.png", "b.png"}
+
+
+def test_el_reel_no_dibuja_el_panel_de_pasos_porque_ahi_van_los_subtitulos():
+    d = Diapositiva(antetitulo="El error", titulo="Gasta menos", puntos=["Uno", "Dos"])
+    normal = html_diapositiva(d, 2, 6)
+    reel = html_diapositiva(d, 2, 6, para_reel=True)
+    assert 'id="panel"' in normal and "<b>1.</b>" in normal
+    assert 'id="panel"' not in reel and "<b>1.</b>" not in reel
+    assert "Gasta menos" in reel and "EL ERROR" in reel  # el titular sí se queda
+    assert carrusel_png._alturas_foto(d, True) == carrusel_png._alturas_foto(
+        Diapositiva(titulo="t"), True
+    )  # sin panel la figura puede ser más grande

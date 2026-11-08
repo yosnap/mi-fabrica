@@ -46,10 +46,15 @@ def _foto_uri(foto: Path | None) -> str:
     return "data:image/png;base64," + base64.b64encode(foto.read_bytes()).decode()
 
 
-def _alturas_foto(d: Diapositiva) -> tuple[int, ...]:
+def _lleva_panel(d: Diapositiva, para_reel: bool) -> bool:
+    """En el reel no hay panel de pasos: los subtítulos karaoke ocupan esa franja y la voz ya los cuenta."""
+    return bool(d.puntos or d.texto) and not para_reel
+
+
+def _alturas_foto(d: Diapositiva, para_reel: bool = False) -> tuple[int, ...]:
     """Altos posibles de la figura, de mayor a menor: con panel baja un poco, y si el titular no cabe
     por encima de la cabeza se prueba una figura más pequeña antes de rendirse."""
-    return (840, 780, 720) if (d.puntos or d.texto) else (900, 830, 760)
+    return (840, 780, 720) if _lleva_panel(d, para_reel) else (900, 830, 760)
 
 
 def html_diapositiva(
@@ -64,12 +69,14 @@ def html_diapositiva(
 ) -> str:
     """HTML de una diapositiva con la foto de Paulo detrás. Con `para_reel` se omite el contador y la pista."""
     primera, ultima = n == 1, n == total
-    con_panel = bool(d.puntos or d.texto)
+    con_panel = _lleva_panel(d, para_reel)
     cuenta = "" if para_reel else f'<div class="cuenta">{n:02d}/{total:02d}</div>'
     pista = "" if ultima or para_reel else '<div class="pista">Desliza →</div>'
     ante = f'<div class="ante">{escape(d.antetitulo.upper())}</div>' if d.antetitulo else ""
     acento = f'<span class="acento">{escape(d.acento)}</span>' if d.acento else ""
-    if d.puntos:
+    if not con_panel:
+        items = ""
+    elif d.puntos:
         items = "".join(
             f'<div class="punto"><b>{i}.</b><span>{escape(p)}</span></div>'
             for i, p in enumerate(d.puntos, 1)
@@ -79,7 +86,7 @@ def html_diapositiva(
     panel = f'<div class="panel" id="panel">{items}</div>' if con_panel else ""
     # Con panel la figura baja y se alterna de lado; sin panel (portada y cierre) manda la foto.
     lado = "left:-60px" if n % 2 else "right:-60px"
-    alto_foto = alto_foto or _alturas_foto(d)[0]
+    alto_foto = alto_foto or _alturas_foto(d, para_reel)[0]
     img = (
         f'<img class="foto" alt="" src="{_foto_uri(foto)}" style="height:{alto_foto}px;{lado}">'
         if foto
@@ -144,7 +151,7 @@ def _ajustar(
 
     Con foto, el titular debe acabar por encima de la cabeza (lo más alto de la figura): si no cabe
     con ningún tamaño de texto se prueba una figura más pequeña."""
-    for alto_foto in _alturas_foto(d) if foto else (None,):
+    for alto_foto in _alturas_foto(d, para_reel) if foto else (None,):
         limite = ALTO - alto_foto - MARGEN_CABEZA if alto_foto else LIMITE_SIN_FOTO
         for px_titulo in TAMANO_TITULO:
             for px_punto in TAMANO_PUNTO:
