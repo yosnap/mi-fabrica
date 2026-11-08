@@ -184,6 +184,8 @@ def producir_carrusel(run_id: str) -> dict:
 def producir_miniaturas(run_id: str, titulo: str) -> dict:
     """Propone dos miniaturas A/B, las renderiza con la foto adecuada y registra los ficheros."""
     ajustes = cargar()
+    if not ajustes.miniaturas_activas:
+        return {"rutas": [], "resumen": ""}
     _limpiar(ajustes, run_id, "miniaturas", "miniatura_A", "miniatura_B")
     _, llm = crear_cliente(ajustes)
     with atribuir(run_id, "miniatura"):
@@ -585,8 +587,9 @@ def _corrida(run_id: str, fecha: str) -> str:
     marcar_estado(run_id, "produciendo")
     textos = producir_textos(run_id, elegido["titulo"], carrusel["pie_de_post"], carrusel["textos"])
     miniaturas = producir_miniaturas(run_id, elegido["titulo"])
-    _aviso(enviar_album, run_id, miniaturas["rutas"])
-    _aviso(enviar_mensaje, run_id, miniaturas["resumen"])
+    if miniaturas["rutas"]:
+        _aviso(enviar_album, run_id, miniaturas["rutas"])
+        _aviso(enviar_mensaje, run_id, miniaturas["resumen"])
     guia = producir_guia(run_id, elegido["titulo"], elegido["fuentes"])
     _aviso(enviar_documento, run_id, guia["ruta"], f"Guía en PDF: {guia['titulo']}")
     reel = _reel_no_fatal(run_id)

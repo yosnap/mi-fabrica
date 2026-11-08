@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     youtube_api_key: str = ""
     # Reddit bloquea (403) los listados públicos: apagado hasta tener acceso por OAuth.
     reddit_activo: bool = False
+    # Miniaturas A/B del vídeo largo: llevan la foto de Paulo y ahora no se quieren; se encienden con MINIATURAS_ACTIVAS=true.
+    miniaturas_activas: bool = False
     socialbu_api_key: str = ""
     # Voz del reel: la clave y el id de la voz clonada («Paulo 1») en ElevenLabs.
     elevenlabs_api_key: str = ""

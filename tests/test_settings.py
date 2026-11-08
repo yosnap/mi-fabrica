@@ -35,3 +35,7 @@ def test_la_conexion_a_la_base_de_datos_se_reintenta_si_falla(monkeypatch):
     with repositorio.conexion():
         pass
     assert len(llamadas) == 3
+
+
+def test_las_miniaturas_ab_estan_apagadas_por_defecto():
+    assert Settings().miniaturas_activas is False
