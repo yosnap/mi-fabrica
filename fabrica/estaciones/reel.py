@@ -23,12 +23,18 @@ PALABRAS_MIN_FRAGMENTO = 8  # por debajo suenan a pie de diapositiva, no a expli
 DIAPOSITIVAS_MIN = 3
 DIAPOSITIVAS_MAX = 4
 PALABRAS_TITULO = (3, 10)
+GANCHOS = 3
 
 
 class TextoReel(BaseModel):
     titulo: str = Field(
         description="Título del reel: pregunta o afirmación corta que nombra la idea y engancha; "
         "se ve como tarjeta de apertura mientras suena el gancho"
+    )
+    ganchos: list[str] = Field(
+        default_factory=list,
+        description="Tres ganchos distintos de apertura (pregunta, dato que sorprende, afirmación que "
+        "rompe una creencia); el título es el mejor de los tres, copiado tal cual",
     )
     diapositivas: list[int] = Field(
         description="Números (desde 1) de las 3 o 4 diapositivas del carrusel que explican la idea elegida, "
@@ -52,6 +58,10 @@ def revisar(t: TextoReel, diapositivas: int) -> list[str]:
         problemas.append(
             f"El título debe tener entre {PALABRAS_TITULO[0]} y {PALABRAS_TITULO[1]} palabras; "
             f"tiene {n_titulo}."
+        )
+    if len(t.ganchos) != GANCHOS or t.titulo.strip() not in [g.strip() for g in t.ganchos]:
+        problemas.append(
+            f"Escribe {GANCHOS} ganchos distintos y usa como título uno de ellos, copiado tal cual."
         )
     if not DIAPOSITIVAS_MIN <= len(t.diapositivas) <= DIAPOSITIVAS_MAX:
         problemas.append(
@@ -110,31 +120,27 @@ def redactar_reel(
         "fuera el resto aunque sea interesante: no hace falta cubrir el carrusel. El reel solo "
         "enseña esas diapositivas, así que lo que dices debe coincidir con lo que se ve en cada "
         f"una. Entre {PALABRAS_MIN} y {PALABRAS_MAX} palabras en total.\n\n"
-        "Primero el título del reel: una pregunta o afirmación corta (3 a 8 palabras) que nombre "
-        "la idea y enganche, como «¿Sabes lo que es un worktree?». Se verá como tarjeta de "
-        "apertura. El guion arranca con ese mismo gancho dicho en voz alta y, en la frase "
-        "siguiente, explica con palabras llanas qué es eso (la definición) antes de nada más.\n\n"
+        "Primero los ganchos: escribe tres distintos para abrir (una pregunta, un dato que "
+        "sorprende, una afirmación que rompe una creencia), de 3 a 8 palabras cada uno, y quédate "
+        "con el mejor como título, copiado tal cual. En los primeros tres segundos tiene que "
+        "quedar claro de qué va y por qué le importa a quien lo oye. El guion arranca con ese "
+        "gancho dicho en voz alta y, en la frase siguiente, explica con palabras llanas qué es "
+        "eso antes de nada más.\n\n"
         "Cómo explicarlo: gancho; qué es; qué problema resuelve y por qué ocurre, con "
         "UN ejemplo concreto y vívido (qué pasa de verdad); cómo se usa, paso a paso; y el "
         f"cierre corto y natural, sin presumir de comunidad ni de actividad: pásate por {WEB} y por "
-        "nuestra comunidad en Discord (di «Discord» sin dar ningún enlace). Una idea por frase y lenguaje llano: la "
-        "primera vez que uses un término técnico (worktree, merge, prompt...) explícalo en media "
-        "frase. Si la noticia no es la idea, resúmela en una sola frase o déjala fuera. Es UN solo "
-        "discurso continuo, con conectores (por eso, así que, pero, entonces) y razonando el "
-        "porqué en voz alta; los fragmentos solo cortan ese discurso en un tramo por diapositiva "
-        "elegida, de modo que leídos seguidos suenen como una sola charla. Frases completas de 10 "
-        "a 25 palabras; prohibidos los pies de diapositiva y las frases telegráficas.\n\n"
-        "Fluidez: que suene a alguien explicando de corrido, sin parones ni arranques bruscos. "
-        "Encadena las ideas con comas y conectores (y, pero, así que, por eso, entonces, de hecho) "
-        "en vez de cortarlas en frases sueltas; usa el punto solo cuando cambia de verdad el tema, "
-        "unas tres o cuatro veces en todo el reel. Nada de frases de una o dos palabras ni de "
-        "arranques secos («Mira.», «Ojo.», «Y ya.»): cada frase debe nacer de la anterior. "
-        "Cuando pases de un fragmento al siguiente, que la última frase del uno prepare la "
-        "primera del otro, para que el cambio de diapositiva no se note en la voz.\n\n"
+        "nuestra comunidad en Discord (di «Discord» sin dar ningún enlace). La primera vez que uses "
+        "un término técnico (worktree, merge, prompt...) explícalo en media frase. Si la noticia "
+        "no es la idea, resúmela en una sola frase o déjala fuera. Es UN solo discurso con hilo; "
+        "los fragmentos solo lo cortan en un tramo por diapositiva elegida.\n\n"
+        "Ritmo para la voz: escribe como se habla, no como se escribe. Frases cortas, de 6 a 15 "
+        "palabras, una idea por frase, con algún punto y aparte que deje respirar; alterna alguna "
+        "frase muy corta («Pasa más de lo que crees.») con otras más largas. El ritmo lo marcan "
+        "los puntos, las comas y las preguntas retóricas: la voz no entiende etiquetas de pausa ni "
+        "indicaciones, así que no las escribas. Evita las frases largas con muchas subordinadas.\n\n"
         "Escribe siempre «agentes», sin mezclar con anglicismos sueltos. En este reel háblale al "
         "espectador en singular («revisa», «pásate», «si quieres»), aunque el estilo de arriba use "
-        "el plural: un reel se oye de uno en uno. La entonación de la voz sale de la puntuación: "
-        "comas donde se respira, puntos donde se hace una pausa y alguna pregunta retórica. Tono "
+        "el plural: un reel se oye de uno en uno. Tono "
         "de Paulo hablando, sin muletillas de improvisación, solo lo que dice el guion: no "
         "inventes datos ni cifras. Sin emojis ni indicaciones escénicas: es texto para leer en "
         "voz alta."
