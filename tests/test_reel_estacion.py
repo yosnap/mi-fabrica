@@ -10,6 +10,7 @@ def _texto(n: int = 4, palabras: int = 80, cierre: str = "Pásate por codeia.dev
     frags.append(" ".join(["palabra"] * (por_frag - 3)) + " " + cierre)
     return TextoReel(
         titulo="¿Sabes qué es un worktree?",
+        ganchos=["¿Sabes qué es un worktree?", "Tu rama no es la única", "Dos ramas a la vez"],
         diapositivas=list(range(1, n + 1)),
         fragmentos=frags,
     )
@@ -31,6 +32,14 @@ def test_revisar_acepta_un_texto_correcto():
 def test_revisar_detecta_longitud_fragmentos_y_falta_de_invitacion():
     problemas = revisar(_texto(3, 40, cierre="Gracias"), 9)
     assert len(problemas) == 2  # palabras, sin codeia.dev
+
+
+def test_revisar_exige_tres_ganchos_y_titulo_entre_ellos():
+    t = _texto()
+    t.ganchos = ["uno", "dos"]
+    assert any("3 ganchos" in p for p in revisar(t, 9))
+    t.ganchos = ["uno", "dos", "tres"]
+    assert any("3 ganchos" in p for p in revisar(t, 9))
 
 
 def test_revisar_detecta_fragmentos_vacios():
@@ -89,7 +98,7 @@ def test_revisar_exige_un_titulo_de_3_a_10_palabras():
     assert any("título" in p for p in revisar(largo, 9))
 
 
-def test_el_prompt_pide_un_titulo_que_enganche_y_definir_el_concepto():
+def test_el_prompt_pide_tres_ganchos_y_ritmo_hablado():
     llm = LLM(_texto())
     redactar_reel(llm, "m", "guion", ["a", "b", "c", "d"])
-    assert "título del reel" in llm.prompts[0] and "la definición" in llm.prompts[0]
+    assert "tres distintos" in llm.prompts[0] and "Ritmo para la voz" in llm.prompts[0]
