@@ -38,20 +38,21 @@ def test_sin_visual_se_dibuja_una_lista_con_los_pasos_o_el_texto():
     assert visual_de(_diapositiva(puntos=["Uno"], visual=propio)) is propio
 
 
-def test_el_reel_lleva_el_visual_y_el_carrusel_no():
+def test_el_visual_va_en_el_carrusel_y_en_el_reel_y_la_foto_solo_si_se_pide():
     d = _diapositiva(visual=Visual(tipo="chat", lineas=["Hola", "Buenas"]))
+    assert 'id="visual"' in html_diapositiva(d, 2, 6)
     assert 'id="visual"' in html_diapositiva(d, 2, 6, para_reel=True)
-    assert 'id="visual"' not in html_diapositiva(d, 2, 6)
+    assert 'id="visual"' not in html_diapositiva(d, 2, 6, con_foto=True)
 
 
-def test_el_reel_no_lleva_foto_aunque_haya_catalogo(tmp_path, monkeypatch):
+def test_sin_con_foto_no_se_usan_fotos_aunque_haya_catalogo(tmp_path, monkeypatch):
     def no_debe_llamarse(semilla):
-        raise AssertionError("el reel no usa fotos")
+        raise AssertionError("por defecto no se usan fotos")
 
     monkeypatch.setattr(carrusel_png, "_fotos", no_debe_llamarse)
     ds = [_diapositiva(visual=Visual(tipo="cifra", lineas=["1", "regla"])) for _ in range(2)]
     c = Carrusel(diapositivas=ds, pie_de_post="p")
-    rutas = renderizar(c, tmp_path, para_reel=True)
+    rutas = renderizar(c, tmp_path)
     assert len(rutas) == 2 and rutas[0].stat().st_size > 5_000
 
 
@@ -98,10 +99,10 @@ def test_la_portada_y_el_cierre_ignoran_el_visual_del_modelo():
     from fabrica.produccion.carrusel_png import _variantes
 
     d = _diapositiva(visual=Visual(tipo="chat", lineas=["a", "b"]))
-    assert all(v.visual is None for v in _variantes(d, 1, 6, True))
-    assert all(v.visual is None for v in _variantes(d, 6, 6, True))
-    assert _variantes(d, 3, 6, True)[0].visual is not None
-    assert _variantes(d, 3, 6, False) == [d]
+    assert all(v.visual is None for v in _variantes(d, 1, 6))
+    assert all(v.visual is None for v in _variantes(d, 6, 6))
+    assert _variantes(d, 3, 6)[0].visual is not None
+    assert _variantes(d, 3, 6, True) == [d]
 
 
 def test_un_visual_invalido_se_quita_en_vez_de_tumbar_el_carrusel():

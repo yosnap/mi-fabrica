@@ -20,6 +20,7 @@ VERDE = "#3ddc97"
 CSS = f"""
 .visual{{position:absolute;left:70px;right:100px;top:{VISUAL_TOP}px;height:{VISUAL_ALTO}px;z-index:3;overflow:hidden;
 display:flex;flex-direction:column;justify-content:center}}
+.visual>*{{flex-shrink:0}}
 .ventana{{border-radius:28px;background:#0a0614d9;border:2px solid #ffffff2e;overflow:hidden;
 box-shadow:0 0 60px {marca.VIOLETA}66}}
 .barra{{display:flex;align-items:center;gap:12px;padding:16px 24px;background:#ffffff14;font-size:26px;color:{marca.TEXTO_SUAVE}}}

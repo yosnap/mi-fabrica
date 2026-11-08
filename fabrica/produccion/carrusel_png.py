@@ -48,15 +48,16 @@ def _foto_uri(foto: Path | None) -> str:
     return "data:image/png;base64," + base64.b64encode(foto.read_bytes()).decode()
 
 
-def _lleva_panel(d: Diapositiva, para_reel: bool) -> bool:
-    """En el reel no hay panel de pasos: los subtítulos karaoke ocupan esa franja y la voz ya los cuenta."""
-    return bool(d.puntos or d.texto) and not para_reel
+def _lleva_panel(d: Diapositiva, con_foto: bool) -> bool:
+    """El panel de pasos solo existe en el diseño con foto; sin ella manda el visual (y en el reel los
+    subtítulos ocupan esa franja)."""
+    return bool(d.puntos or d.texto) and con_foto
 
 
-def _alturas_foto(d: Diapositiva, para_reel: bool = False) -> tuple[int, ...]:
+def _alturas_foto(d: Diapositiva, con_foto: bool = False) -> tuple[int, ...]:
     """Altos posibles de la figura, de mayor a menor: con panel baja un poco, y si el titular no cabe
     por encima de la cabeza se prueba una figura más pequeña antes de rendirse."""
-    return (840, 780, 720) if _lleva_panel(d, para_reel) else (900, 830, 760)
+    return (840, 780, 720) if _lleva_panel(d, con_foto) else (900, 830, 760)
 
 
 def html_diapositiva(
@@ -68,11 +69,12 @@ def html_diapositiva(
     foto: Path | None = None,
     para_reel: bool = False,
     alto_foto: int | None = None,
+    con_foto: bool = False,
 ) -> str:
-    """HTML de una diapositiva con la foto de Paulo detrás. Con `para_reel` se omite el contador y la pista,
-    no se dibuja la foto ni el panel y en su lugar va el visual que ilustra la idea."""
+    """HTML de una diapositiva. Por defecto lleva el visual que ilustra la idea; con `con_foto` el diseño
+    antiguo (foto recortada de Paulo y panel de pasos). Con `para_reel` se omite el contador y la pista."""
     primera, ultima = n == 1, n == total
-    con_panel = _lleva_panel(d, para_reel)
+    con_panel = _lleva_panel(d, con_foto)
     cuenta = "" if para_reel else f'<div class="cuenta">{n:02d}/{total:02d}</div>'
     pista = "" if ultima or para_reel else '<div class="pista">Desliza →</div>'
     ante = f'<div class="ante">{escape(d.antetitulo.upper())}</div>' if d.antetitulo else ""
@@ -87,14 +89,14 @@ def html_diapositiva(
     else:
         items = f'<div class="punto"><span>{escape(d.texto)}</span></div>' if d.texto else ""
     panel = f'<div class="panel" id="panel">{items}</div>' if con_panel else ""
-    visual = visual_de(d) if para_reel else None
+    visual = None if con_foto else visual_de(d)
     grafico = html_visual(visual, px_punto - 2) if visual else ""
     # Con panel la figura baja y se alterna de lado; sin panel (portada y cierre) manda la foto.
     lado = "left:-60px" if n % 2 else "right:-60px"
-    alto_foto = alto_foto or _alturas_foto(d, para_reel)[0]
+    alto_foto = alto_foto or _alturas_foto(d, con_foto)[0]
     img = (
         f'<img class="foto" alt="" src="{_foto_uri(foto)}" style="height:{alto_foto}px;{lado}">'
-        if foto and not para_reel
+        if foto and con_foto
         else ""
     )
     titulo_px = round(px_titulo * 1.12) if primera else px_titulo
@@ -151,29 +153,37 @@ def _fotos(semilla: str) -> tuple[Path | None, Path | None]:
 
 
 def _ajustar(
-    page: Page, d: Diapositiva, n: int, total: int, foto: Path | None, para_reel: bool
+    page: Page,
+    d: Diapositiva,
+    n: int,
+    total: int,
+    foto: Path | None,
+    para_reel: bool,
+    con_foto: bool = False,
 ) -> bool:
     """Deja la diapositiva puesta en la página con el texto más grande que quepa; False si no cabe.
 
     Con foto, el titular debe acabar por encima de la cabeza (lo más alto de la figura): si no cabe
     con ningún tamaño de texto se prueba una figura más pequeña."""
-    for alto_foto in _alturas_foto(d, para_reel) if foto else (None,):
+    for alto_foto in _alturas_foto(d, con_foto) if foto else (None,):
         limite = ALTO - alto_foto - MARGEN_CABEZA if alto_foto else LIMITE_SIN_FOTO
         for px_titulo in TAMANO_TITULO:
             for px_punto in TAMANO_PUNTO:
                 page.set_content(
-                    html_diapositiva(d, n, total, px_punto, px_titulo, foto, para_reel, alto_foto)
+                    html_diapositiva(
+                        d, n, total, px_punto, px_titulo, foto, para_reel, alto_foto, con_foto
+                    )
                 )
                 if _cabe(page, limite):
                     return True
     return False
 
 
-def _variantes(d: Diapositiva, n: int, total: int, para_reel: bool) -> list[Diapositiva]:
+def _variantes(d: Diapositiva, n: int, total: int, con_foto: bool = False) -> list[Diapositiva]:
     """Versiones de la diapositiva de la más completa a la más simple. En el reel, si el visual del modelo
     no cabe se prueba la lista de respaldo y, si tampoco, solo el titular: una diapositiva floja no
     debe hacer que todo el reel vuelva a las diapositivas con foto y panel."""
-    if not para_reel:
+    if con_foto:
         return [d]
     portada_o_cierre = n in (1, total)  # llevan solo el titular; el prompt no les pide visual
     sin_visual = d.model_copy(update={"visual": None})
@@ -183,13 +193,17 @@ def _variantes(d: Diapositiva, n: int, total: int, para_reel: bool) -> list[Diap
 
 
 def renderizar(
-    carrusel: Carrusel, destino: Path, para_reel: bool = False, semilla: str = ""
+    carrusel: Carrusel,
+    destino: Path,
+    para_reel: bool = False,
+    semilla: str = "",
+    con_foto: bool = False,
 ) -> list[Path]:
     """Escribe slide-01.png, slide-02.png... en `destino` y devuelve sus rutas."""
     destino.mkdir(parents=True, exist_ok=True)
     total = len(carrusel.diapositivas)
-    # El reel no lleva fotos: su imagen es el visual de cada diapositiva.
-    portada, interior = (None, None) if para_reel else _fotos(semilla or destino.parent.name)
+    # Sin foto (lo normal) la imagen de cada diapositiva es su visual.
+    portada, interior = _fotos(semilla or destino.parent.name) if con_foto else (None, None)
     rutas: list[Path] = []
     with sync_playwright() as p:
         navegador = p.chromium.launch()
@@ -197,9 +211,9 @@ def renderizar(
             page = navegador.new_page(viewport={"width": ANCHO, "height": ALTO})
             for n, d in enumerate(carrusel.diapositivas, 1):
                 foto = portada if n == 1 else interior
-                for i, variante in enumerate(_variantes(d, n, total, para_reel)):
-                    if _ajustar(page, variante, n, total, foto, para_reel):
-                        if i and para_reel and variante.visual is None and d.visual:
+                for i, variante in enumerate(_variantes(d, n, total, con_foto)):
+                    if _ajustar(page, variante, n, total, foto, para_reel, con_foto):
+                        if i and variante.visual is None and d.visual:
                             log.warning(
                                 "Diapositiva %d del reel: el visual no cabe, se simplifica", n
                             )
