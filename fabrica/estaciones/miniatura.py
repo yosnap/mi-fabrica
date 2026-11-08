@@ -31,7 +31,9 @@ def revisar(m: Miniaturas, expresiones: list[str]) -> list[str]:
     for nombre, v in (("A", m.a), ("B", m.b)):
         if len(v.texto.split()) > PALABRAS_MAX or len(v.texto) > CARACTERES_MAX:
             problemas.append(
-                f"Variante {nombre}: el texto debe tener máximo {PALABRAS_MAX} palabras y {CARACTERES_MAX} caracteres."
+                f"Variante {nombre}: «{v.texto}» tiene {len(v.texto.split())} palabras y "
+                f"{len(v.texto)} caracteres; debe tener máximo {PALABRAS_MAX} palabras y "
+                f"{CARACTERES_MAX} caracteres. Recórtalo contando las palabras una a una."
             )
         if any(len(w) > PALABRA_MAX for w in v.texto.split()):
             problemas.append(

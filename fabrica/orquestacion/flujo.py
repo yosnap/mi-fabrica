@@ -187,9 +187,10 @@ def producir_miniaturas(run_id: str, titulo: str) -> dict:
     _limpiar(ajustes, run_id, "miniaturas", "miniatura_A", "miniatura_B")
     _, llm = crear_cliente(ajustes)
     with atribuir(run_id, "miniatura"):
+        # Con nivel de texto el modelo incumple el límite de palabras de forma sistemática.
         miniaturas = redactar_miniaturas(
             llm,
-            modelo_para("texto", ajustes),
+            modelo_para("razonamiento", ajustes),
             titulo,
             repo.teleprompter_final(run_id),
             expresiones_disponibles(ajustes.fotos_dir),
