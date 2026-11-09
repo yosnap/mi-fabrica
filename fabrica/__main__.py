@@ -353,6 +353,19 @@ def competencia_vigilar() -> None:
     typer.echo(resumen_vigilancia(vigilar_competidores(cargar())))
 
 
+@competencia_app.command("anadir-tiktok")
+def competencia_anadir_tiktok(usuario: str) -> None:
+    """Añade una cuenta de TikTok (por ejemplo `@midudev`) a la vigilancia, ya aprobada."""
+    from fabrica.vigilancia.modelos import ErrorFuente
+    from fabrica.vigilancia.servicio import anadir_tiktok
+
+    try:
+        typer.echo(anadir_tiktok(usuario))
+    except ErrorFuente as e:
+        typer.echo(f"No se pudo añadir: {e}")
+        raise typer.Exit(1) from None
+
+
 @senales_app.command("recoger")
 def senales_recoger() -> None:
     """Recoge comentarios de la competencia y búsquedas web, y guarda las señales útiles."""

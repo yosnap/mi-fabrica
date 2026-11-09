@@ -8,6 +8,7 @@ from fabrica.settings import Settings, modelo_para
 from fabrica.vigilancia.descubrir import Buscar, descubrir
 from fabrica.vigilancia.modelos import Candidato
 from fabrica.vigilancia.reddit import Reddit
+from fabrica.vigilancia.tiktok import TikTok
 from fabrica.vigilancia.vigilar import Obtener, ResultadoVigilancia, vigilar
 from fabrica.vigilancia.youtube import YouTube
 
@@ -36,6 +37,8 @@ def fuentes_piezas(a: Settings) -> dict[str, Obtener]:
         fuentes["reddit"] = Reddit().piezas_recientes
     if a.youtube_api_key:
         fuentes["youtube"] = YouTube(a.youtube_api_key).piezas_recientes
+    if a.tiktok_activo:
+        fuentes["tiktok"] = TikTok().piezas_recientes
     return fuentes
 
 
@@ -83,3 +86,15 @@ def resumen_vigilancia(res: ResultadoVigilancia) -> str:
 
 def vigilar_competidores(a: Settings) -> ResultadoVigilancia:
     return vigilar(fuentes_piezas(a))
+
+
+def anadir_tiktok(usuario: str) -> str:
+    """Da de alta una cuenta de TikTok como competidor ya aprobado (la elige Paulo, no hay que preguntar)."""
+    from fabrica.vigilancia import repositorio
+
+    candidato = TikTok().candidato(usuario)
+    competidor_id = repositorio.proponer(candidato, "añadido a mano por Paulo")
+    if competidor_id is None:
+        return f"{candidato.nombre} ya estaba en la lista (puede estar descartado: `fabrica competencia listar`)"
+    repositorio.decidir(competidor_id, "aprobado")
+    return f"{candidato.nombre} añadido y aprobado (id {competidor_id})"
