@@ -27,6 +27,17 @@ EXPERIENCIA = re.compile(
     r"|\b(años|meses|siempre|nunca|cliente|clientes|empresa|empresas|en mi experiencia)\b",
     re.IGNORECASE,
 )
+# Una frase que se dirige al espectador («si nunca has abierto una terminal») habla de él, no de Paulo:
+# «nunca» o «siempre» ahí no cuentan una experiencia suya.
+AL_ESPECTADOR = re.compile(
+    r"\b(has|hayas|habéis|hayáis|tienes|tu|tus|ti|contigo|vuestro|vuestra|vuestros|vuestras"
+    r"|vosotros|vosotras)\b",
+    re.IGNORECASE,
+)
+
+
+def _experiencia_de_paulo(frase: str) -> bool:
+    return bool(EXPERIENCIA.search(frase)) and not AL_ESPECTADOR.search(frase)
 
 
 def elementos(ruta: Path = RUTA) -> list[str]:
@@ -98,7 +109,7 @@ def revisar(llm: ClienteLLM, modelo: str, texto: str, hechos: list[str]) -> list
         elif c.tipo == "tercera_persona":
             continue
         elif c.tipo == "narracion":
-            if EXPERIENCIA.search(todas[i]):
+            if _experiencia_de_paulo(todas[i]):
                 problemas.append(f"Afirmación personal disfrazada de narración: «{frase}»")
         elif c.hecho is None or not 0 <= c.hecho < len(hechos):
             problemas.append(
