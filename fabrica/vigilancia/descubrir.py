@@ -22,6 +22,11 @@ MAX_CANDIDATOS_PROMPT = 40
 class Consultas(BaseModel):
     youtube: list[str] = Field(description="Búsquedas de canales de YouTube")
     reddit: list[str] = Field(description="Búsquedas de subreddits")
+    tiktok: list[str] = Field(default_factory=list, description="Búsquedas de cuentas de TikTok")
+    x: list[str] = Field(default_factory=list, description="Búsquedas de cuentas de X")
+    instagram: list[str] = Field(
+        default_factory=list, description="Búsquedas de cuentas de Instagram"
+    )
 
 
 class Eleccion(BaseModel):
@@ -42,12 +47,16 @@ def _consultas(llm: ClienteLLM, modelo: str) -> Consultas:
     prompt = (
         f"{PERFIL}\n\nNicho: {NICHO}.\n\n"
         f"Propón hasta {MAX_CONSULTAS} búsquedas para encontrar canales de YouTube y hasta "
-        f"{MAX_CONSULTAS} para encontrar subreddits que sean competencia o referentes de ese nicho: "
-        "quien enseña IA y automatización a programadores y creadores, en español o en inglés. "
-        "Mezcla temas (agentes, automatización, programar con IA, herramientas) y idiomas."
+        f"{MAX_CONSULTAS} para encontrar subreddits, y hasta {MAX_CONSULTAS} para cada una de estas redes: "
+        "TikTok, X e Instagram (palabras clave que usaría esa cuenta en su perfil o sus publicaciones). "
+        "Buscan competencia o referentes de ese nicho: quien enseña IA y automatización a programadores "
+        "y creadores, en español o en inglés. Mezcla temas (agentes, automatización, programar con IA, "
+        "herramientas) e idiomas."
     )
     c = llm.estructurado(prompt, Consultas, modelo)
-    return Consultas(youtube=c.youtube[:MAX_CONSULTAS], reddit=c.reddit[:MAX_CONSULTAS])
+    return Consultas(
+        **{campo: getattr(c, campo)[:MAX_CONSULTAS] for campo in Consultas.model_fields}
+    )
 
 
 def _reunir(
