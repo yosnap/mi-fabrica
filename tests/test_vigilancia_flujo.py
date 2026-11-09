@@ -157,9 +157,10 @@ def test_reddit_solo_entra_en_las_fuentes_si_esta_activo():
 
     from fabrica.vigilancia import servicio
 
-    apagado = SimpleNamespace(reddit_activo=False, youtube_api_key="")
+    apagado = SimpleNamespace(reddit_activo=False, youtube_api_key="", tiktok_activo=False)
     assert servicio.fuentes_busqueda(apagado) == {}
     assert servicio.fuentes_piezas(apagado) == {}
-    activo = SimpleNamespace(reddit_activo=True, youtube_api_key="k")
+    activo = SimpleNamespace(reddit_activo=True, youtube_api_key="k", tiktok_activo=True)
+    # TikTok no busca cuentas: solo vigila las que Paulo añade.
     assert set(servicio.fuentes_busqueda(activo)) == {"reddit", "youtube"}
-    assert set(servicio.fuentes_piezas(activo)) == {"reddit", "youtube"}
+    assert set(servicio.fuentes_piezas(activo)) == {"reddit", "youtube", "tiktok"}
