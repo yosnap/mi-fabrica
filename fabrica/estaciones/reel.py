@@ -9,6 +9,7 @@ import re
 
 from pydantic import BaseModel, Field
 
+from fabrica.calidad import hechos as calidad_hechos
 from fabrica.calidad.exigencia import exigir
 from fabrica.estilo import bloque_estilo
 from fabrica.llm.clientes import ClienteLLM
@@ -106,13 +107,34 @@ def revisar(t: TextoReel, diapositivas: int) -> list[str]:
     return problemas
 
 
+def _problemas(
+    llm: ClienteLLM,
+    modelo_revision: str,
+    texto: TextoReel,
+    diapositivas: int,
+    hechos: list[str] | None,
+) -> list[str]:
+    """Reglas del texto y, si se dan los hechos, primera persona sin respaldo en lo que dirá la voz."""
+    problemas = revisar(texto, diapositivas)
+    if hechos is not None:
+        problemas += calidad_hechos.revisar(llm, modelo_revision, texto_hablado(texto), hechos)
+    return problemas
+
+
 def redactar_reel(
-    llm: ClienteLLM, modelo: str, teleprompter: str, diapositivas: list[str]
+    llm: ClienteLLM,
+    modelo: str,
+    teleprompter: str,
+    diapositivas: list[str],
+    hechos: list[str] | None = None,
+    modelo_revision: str | None = None,
 ) -> TextoReel:
-    """Elige la idea y escribe lo que dirá la voz; si incumple las reglas, reintenta con los motivos."""
+    """Elige la idea y escribe lo que dirá la voz; si incumple las reglas, reintenta con los motivos.
+
+    `hechos` activa el revisor de primera persona (None lo omite; [] bloquea toda vivencia)."""
     listado = "\n".join(f"{i}. {d}" for i, d in enumerate(diapositivas, 1))
     base = (
-        f"{PERFIL}\n{bloque_estilo()}\nGuion del vídeo largo:\n{teleprompter}\n\n"
+        f"{PERFIL}\n{bloque_estilo()}{calidad_hechos.bloque_prompt(hechos)}\nGuion del vídeo largo:\n{teleprompter}\n\n"
         f"Diapositivas del carrusel:\n{listado}\n\n"
         "Escribe el guion hablado de un reel vertical de unos 35 segundos que explique UNA sola "
         "idea del carrusel, la más fácil de entender para alguien que no sabe del tema. Elige "
@@ -148,8 +170,9 @@ def redactar_reel(
         "inventes datos ni cifras. Sin emojis ni indicaciones escénicas: es texto para leer en "
         "voz alta."
     )
+    revisor = modelo_revision or modelo
     texto = llm.estructurado(base, TextoReel, modelo, max_tokens=2000)
-    problemas = revisar(texto, len(diapositivas))
+    problemas = _problemas(llm, revisor, texto, len(diapositivas), hechos)
     if problemas:
         log.warning("Texto del reel con problemas, se reintenta: %s", problemas)
         texto = llm.estructurado(
@@ -160,5 +183,5 @@ def redactar_reel(
             modelo,
             max_tokens=2000,
         )
-        exigir("El texto del reel", revisar(texto, len(diapositivas)))
+        exigir("El texto del reel", _problemas(llm, revisor, texto, len(diapositivas), hechos))
     return texto

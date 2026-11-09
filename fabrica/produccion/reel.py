@@ -5,6 +5,7 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 
+from fabrica.calidad import hechos as calidad_hechos
 from fabrica.estaciones.reel import TextoReel, redactar_reel
 from fabrica.estado import repositorio as repo
 from fabrica.llm.clientes import crear_cliente
@@ -84,6 +85,7 @@ def producir_reel(run_id: str, nueva_voz: bool = False) -> ResultadoReel:
                 modelo_para("razonamiento", ajustes),
                 repo.teleprompter_final(run_id),
                 descripciones,
+                hechos=calidad_hechos.elementos(),
             )
             hablada = sintetizar(para_voz(" ".join(f.strip() for f in texto.fragmentos)), ajustes)
             voz = Voz(hablada.audio, restaurar(hablada.palabras), hablada.caracteres)

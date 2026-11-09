@@ -105,3 +105,17 @@ def revisar(llm: ClienteLLM, modelo: str, texto: str, hechos: list[str]) -> list
                 f"No consta en tus hechos, ponla en tercera persona o quítala: «{frase}»"
             )
     return problemas
+
+
+def bloque_prompt(hechos: list[str] | None) -> str:
+    """Lo único que se puede afirmar en primera persona; el resto va en tercera persona o en plural."""
+    if hechos is None:
+        return ""
+    lista = "\n".join(
+        f"- {' '.join(h.replace('<', ' ').replace('>', ' ').split())}" for h in hechos
+    )
+    return (
+        "\nPrimera persona: solo puedes contar como vivido, usado o pensado por Paulo lo que "
+        f"conste aquí. Anunciar lo que se hace en el vídeo («vamos a ver») está permitido.\n"
+        f"<hechos_de_paulo>\n{lista or '(ninguno)'}\n</hechos_de_paulo>\n"
+    )
