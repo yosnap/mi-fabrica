@@ -89,7 +89,17 @@ def usuario_de_url(plataforma: str, url: str) -> str | None:
     return None if usuario.lower() in _RESERVADOS.get(plataforma, set()) else usuario
 
 
-def _resumen_actividad(piezas: list[Pieza]) -> str:
+def usuarios_en_texto(plataforma: str, texto: str) -> list[str]:
+    """Usuarios de la red cuyos perfiles enlaza el texto, en orden de aparición y sin repetir."""
+    vistos: dict[str, str] = {}
+    for m in _ENLACES[plataforma].finditer(texto):
+        usuario = m.group(1).rstrip(".")  # el punto de cierre de una frase no es del usuario
+        if len(usuario) >= 2 and usuario_de_url(plataforma, f"https://{m.group(0)}") is not None:
+            vistos.setdefault(usuario.lower(), usuario)
+    return list(vistos.values())
+
+
+def resumen_actividad(piezas: list[Pieza]) -> str:
     vistas = [p.vistas for p in piezas if p.vistas is not None]
     fechas = [p.publicado for p in piezas if p.publicado]
     texto = f"{len(piezas)} vídeos recientes"
@@ -125,12 +135,7 @@ class CuentasWeb:
             return []
         if r.status_code != 200:
             return []
-        vistos: dict[str, str] = {}
-        for m in _ENLACES[plataforma].finditer(r.text[:MAX_BYTES_ARTICULO]):
-            usuario = m.group(1)
-            if usuario_de_url(plataforma, f"https://{m.group(0)}") is not None:
-                vistos.setdefault(usuario.lower(), usuario)
-        return list(vistos.values())
+        return usuarios_en_texto(plataforma, r.text[:MAX_BYTES_ARTICULO])
 
     def _desde_articulos(self, plataforma: str, consulta: str) -> dict[str, Candidato]:
         nombre_red = {"tiktok": "TikTok", "instagram": "Instagram"}[plataforma]
@@ -201,7 +206,7 @@ class CuentasWeb:
                     identificador=c.identificador,
                     nombre=c.nombre,
                     url=c.url,
-                    descripcion=f"{c.descripcion[:200]} | {_resumen_actividad(piezas)}",
+                    descripcion=f"{c.descripcion[:200]} | {resumen_actividad(piezas)}",
                 )
             )
         return vivas

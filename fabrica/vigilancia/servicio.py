@@ -10,6 +10,7 @@ from fabrica.llm.clientes import crear_cliente
 from fabrica.settings import Settings, modelo_para
 from fabrica.vigilancia.cuentas_web import CuentasWeb
 from fabrica.vigilancia.descubrir import Buscar, descubrir
+from fabrica.vigilancia.enlaces import tiktok_enlazados
 from fabrica.vigilancia.modelos import Candidato
 from fabrica.vigilancia.reddit import Reddit
 from fabrica.vigilancia.tiktok import TikTok
@@ -86,6 +87,40 @@ def proponer_competidores(a: Settings) -> str:
     return "; ".join(partes)
 
 
+def proponer_tiktok_enlazados(a: Settings) -> str:
+    """Propone las cuentas de TikTok que enlazan los canales de YouTube vigilados (a Telegram para aprobar)."""
+    from fabrica.vigilancia import repositorio
+
+    if not a.tiktok_activo or not a.youtube_api_key:
+        return "TikTok por enlaces omitido: falta YOUTUBE_API_KEY o está desactivado"
+    canales = [c for c in repositorio.por_estado("aprobado") if c.plataforma == "youtube"]
+    nuevas, fallos = tiktok_enlazados(
+        canales,
+        YouTube(a.youtube_api_key).textos_de_canal,
+        TikTok().piezas_recientes,
+        repositorio.conocidos("tiktok"),
+    )
+    bot = _bot(a)
+    propuestas = sin_enviar = 0
+    for candidato, motivo in nuevas:
+        competidor_id = repositorio.proponer(candidato, motivo)
+        if competidor_id is None:
+            continue
+        propuestas += 1
+        if bot is None:
+            continue
+        try:
+            bot.enviar_competidor(competidor_id, _texto_candidato(candidato, motivo))
+        except ErrorTelegram as e:
+            sin_enviar += 1
+            log.warning("No se pudo enviar el competidor %s: %s", competidor_id, e)
+    partes = [f"{propuestas} cuentas de TikTok propuestas desde los enlaces de YouTube"]
+    if sin_enviar:
+        partes.append(f"{sin_enviar} sin enviar a Telegram (siguen propuestas)")
+    partes += [f"fallo: {f}" for f in fallos]
+    return "; ".join(partes)
+
+
 ENCABEZADO_FALLOS = "Fallos:"
 
 
@@ -155,7 +190,7 @@ def revisar_competidores(a: Settings) -> str:
     """
     from fabrica.vigilancia import repositorio
 
-    partes = [proponer_competidores(a)]
+    partes = [proponer_competidores(a), proponer_tiktok_enlazados(a)]
     flojas = cuentas_flojas(repositorio.rendimiento(), datetime.now(UTC))
     if flojas:
         lineas = "\n".join(f"- {n}: {m}" for n, m in flojas)

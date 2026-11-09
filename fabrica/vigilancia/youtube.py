@@ -73,6 +73,24 @@ class YouTube:
         ]
 
     @parseo_seguro
+    def textos_de_canal(self, canal: str, maximo: int = 5) -> str:
+        """Descripción del canal y de sus últimos vídeos: ahí suelen enlazar sus otras redes."""
+        if not canal.startswith("UC"):
+            raise ErrorFuente(f"youtube: identificador de canal no válido: {canal[:20]}")
+        textos = [
+            c["snippet"].get("description", "")
+            for c in self._get("channels", part="snippet", id=canal).get("items", [])
+        ]
+        subidas = self._get(
+            "playlistItems", part="contentDetails", playlistId="UU" + canal[2:], maxResults=maximo
+        ).get("items", [])
+        ids = [i["contentDetails"]["videoId"] for i in subidas if "videoId" in i["contentDetails"]]
+        if ids:
+            videos = self._get("videos", part="snippet", id=",".join(ids)).get("items", [])
+            textos += [v["snippet"].get("description", "") for v in videos]
+        return "\n".join(textos)
+
+    @parseo_seguro
     def piezas_recientes(self, canal: str, maximo: int = VIDEOS_POR_CANAL) -> list[Pieza]:
         """Últimos vídeos del canal. La lista de subidas de un canal es su id con UC cambiado por UU."""
         if not canal.startswith("UC"):
