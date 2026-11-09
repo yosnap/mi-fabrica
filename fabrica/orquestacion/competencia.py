@@ -1,4 +1,4 @@
-"""Flujos programados de la competencia: vigilar cada madrugada y proponer candidatos cada semana.
+"""Flujos programados de la competencia: vigilar cada madrugada y revisar la lista cada mes.
 
 Un fallo no se pierde: llega por Telegram. Son flujos nuevos, independientes de la corrida, así que
 no obligan a subir VERSION_FLUJO.
@@ -13,8 +13,8 @@ from fabrica.orquestacion.flujo import enviar_mensaje
 from fabrica.settings import cargar
 from fabrica.vigilancia.servicio import (
     ENCABEZADO_FALLOS,
-    proponer_competidores,
     resumen_vigilancia,
+    revisar_competidores,
     vigilar_competidores,
 )
 
@@ -27,8 +27,9 @@ def vigilar_paso() -> str:
 
 
 @DBOS.step()
-def proponer_paso() -> str:
-    return proponer_competidores(cargar())
+def revisar_paso() -> str:
+    """Cuentas nuevas por la web y por los enlaces de YouTube, y aviso de las que flojean."""
+    return revisar_competidores(cargar())
 
 
 @DBOS.workflow()
@@ -48,9 +49,9 @@ def vigilar_competencia(hora: Any, contexto: Any) -> str:
 @DBOS.workflow()
 def descubrir_competencia(hora: Any, contexto: Any) -> str:
     try:
-        texto = proponer_paso()
+        texto = revisar_paso()
     except Exception as e:
-        log.exception("Falló el descubrimiento de competidores")
-        texto = f"Falló el descubrimiento de competidores: {type(e).__name__}"
+        log.exception("Falló la revisión mensual de competidores")
+        texto = f"Falló la revisión mensual de competidores: {type(e).__name__}"
     enviar_mensaje("competencia", texto)
     return texto
