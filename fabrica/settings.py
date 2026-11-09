@@ -54,9 +54,9 @@ class Settings(BaseSettings):
     # que Paulo dé por publicables. `fabrica correr` sigue funcionando a mano.
     corrida_nocturna_activa: bool = False
     dias_caducidad_aprobacion: int = 7
-    # Competencia: vigilar a los aprobados cada madrugada y proponer candidatos nuevos los lunes.
+    # Competencia: vigilar a los aprobados cada madrugada y revisar la lista (cuentas nuevas y las que flojean) el día 1 de cada mes.
     cron_vigilancia: str = "0 4 * * *"
-    cron_descubrimiento: str = "0 5 * * 1"
+    cron_descubrimiento: str = "0 5 1 * *"
     # Vídeo largo: carpeta donde dejas el .mp4 para que se edite solo, hora de la edición y ubicación
     # de la skill `directos-codeia`, de la que se usan los scripts.
     video_largo_dir: Path = Path("/Volumes/EVO990/Video Projects/Codeia/Para editar")
