@@ -8,6 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from fabrica.calidad import hechos as calidad_hechos
 from fabrica.calidad.exigencia import exigir
 from fabrica.llm.clientes import ClienteLLM
 from fabrica.marca import WEB
@@ -169,10 +170,41 @@ def _acotar(c: Carrusel) -> Carrusel:
     )
 
 
-def redactar_carrusel(llm: ClienteLLM, modelo: str, teleprompter: str) -> Carrusel:
-    """Resume el guion en un carrusel; si incumple las reglas, lo reintenta una vez con los motivos."""
+def texto_visible(c: Carrusel) -> str:
+    """Todo lo que el carrusel afirma, una frase por línea: titulares, pasos, gráficos y pie de post."""
+    lineas: list[str] = []
+    for d in c.diapositivas:
+        lineas += [f"{d.titulo} {d.acento}".strip(), *d.puntos, d.texto]
+        if d.visual:
+            lineas += d.visual.lineas
+    lineas.append(c.pie_de_post)
+    return "\n".join(x for x in lineas if x)
+
+
+def _problemas_totales(
+    llm: ClienteLLM,
+    modelo_revision: str,
+    c: Carrusel,
+    hechos: list[str] | None,
+) -> list[str]:
+    problemas = revisar(c)
+    if hechos is not None:
+        problemas += calidad_hechos.revisar(llm, modelo_revision, texto_visible(c), hechos)
+    return problemas
+
+
+def redactar_carrusel(
+    llm: ClienteLLM,
+    modelo: str,
+    teleprompter: str,
+    hechos: list[str] | None = None,
+    modelo_revision: str | None = None,
+) -> Carrusel:
+    """Resume el guion en un carrusel; si incumple las reglas, lo reintenta una vez con los motivos.
+
+    `hechos` activa el revisor de primera persona (None lo omite; [] bloquea toda vivencia)."""
     base = (
-        f"{PERFIL}\nGuion del vídeo largo:\n{teleprompter}\n\n"
+        f"{PERFIL}{calidad_hechos.bloque_prompt(hechos)}\nGuion del vídeo largo:\n{teleprompter}\n\n"
         f"Convierte el guion en un carrusel de {DIAPOSITIVAS_MIN} a {DIAPOSITIVAS_MAX} diapositivas "
         "para redes. La primera es el gancho (una promesa concreta, no un título genérico). Cada "
         "una defiende una sola idea. La última invita a la comunidad con "
@@ -191,8 +223,9 @@ def redactar_carrusel(llm: ClienteLLM, modelo: str, teleprompter: str) -> Carrus
         "o dato del guion y qué significa) o lista. Solo con datos que salgan del guion, nada inventado, "
         "y no repitas literalmente el titular."
     )
+    revisor = modelo_revision or modelo
     carrusel = llm.estructurado(base, Carrusel, modelo, max_tokens=4000)
-    problemas = revisar(carrusel)
+    problemas = _problemas_totales(llm, revisor, carrusel, hechos)
     if problemas:
         log.warning("Carrusel con problemas, se reintenta: %s", problemas)
         carrusel = llm.estructurado(
@@ -204,5 +237,5 @@ def redactar_carrusel(llm: ClienteLLM, modelo: str, teleprompter: str) -> Carrus
             max_tokens=4000,
         )
         carrusel = _sin_visuales_invalidos(_acotar(carrusel))
-        exigir("El carrusel", revisar(carrusel))
+        exigir("El carrusel", _problemas_totales(llm, revisor, carrusel, hechos))
     return carrusel

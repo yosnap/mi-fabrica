@@ -154,7 +154,11 @@ def producir_carrusel(run_id: str) -> dict:
     _, llm = crear_cliente(ajustes)
     with atribuir(run_id, "carrusel"):
         carrusel = redactar_carrusel(
-            llm, modelo_para("texto", ajustes), repo.teleprompter_final(run_id)
+            llm,
+            modelo_para("texto", ajustes),
+            repo.teleprompter_final(run_id),
+            hechos=calidad_hechos.elementos(),
+            modelo_revision=modelo_para("razonamiento", ajustes),
         )
     carpeta = ajustes.artefactos_dir / run_id / "carrusel"
     rutas = renderizar(carrusel, carpeta, semilla=run_id)

@@ -9,7 +9,7 @@ Tomado de tu página profesional (sn4p.dev, revisada el 2026-11-08). **Corrígel
 - Soy desarrollador web e ingeniero de contexto, con más de 12 años de experiencia.
 - Vivo en Madrid y trabajo en remoto.
 - Tengo un máster en Ingeniería Blockchain (Codecrypto.academy, 2024) y nivel de inglés empresarial C1.
-- Dirijo la comunidad CodeIA (codeia.dev).
+- Dirijo la comunidad CodeIA (codeia.dev), que tiene su servidor de Discord.
 - Soy fundador de Context Engineering Academy y de CodeIA, una academia de programación con IA.
 
 ## Trabajo actual

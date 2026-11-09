@@ -231,7 +231,7 @@ def dbos_activo(tmp_path_factory):
     parches.setattr(
         reel_modulo,
         "redactar_reel",
-        lambda llm, modelo, guion, descripciones: TextoReel(
+        lambda llm, modelo, guion, descripciones, **kw: TextoReel(
             titulo="¿Sabes qué es un worktree?",
             diapositivas=[1, 2, 3],
             fragmentos=[f"Idea {i}." for i in range(3)],

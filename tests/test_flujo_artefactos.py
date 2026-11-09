@@ -53,7 +53,7 @@ def test_reintentar_el_carrusel_borra_las_diapositivas_del_intento_anterior(tmp_
     monkeypatch.setattr(flujo, "cargar", lambda: SimpleNamespace(artefactos_dir=tmp_path))
     monkeypatch.setattr(flujo, "crear_cliente", lambda a=None: ("falso", object()))
     monkeypatch.setattr(flujo, "modelo_para", lambda *a: "m")
-    monkeypatch.setattr(flujo, "redactar_carrusel", lambda *a: intentos.pop(0))
+    monkeypatch.setattr(flujo, "redactar_carrusel", lambda *a, **kw: intentos.pop(0))
     monkeypatch.setattr(flujo, "renderizar", renderizar)
 
     primero = flujo.producir_carrusel("r1")
