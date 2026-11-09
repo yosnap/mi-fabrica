@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     reddit_activo: bool = False
     # Miniaturas A/B del vídeo largo: llevan la foto de Paulo y ahora no se quieren; se encienden con MINIATURAS_ACTIVAS=true.
     miniaturas_activas: bool = False
+    # Si el guion no pasa el control de calidad se para; con true se produce y se pregunta igualmente.
+    producir_aunque_no_pase: bool = False
     socialbu_api_key: str = ""
     # Voz del reel: la clave y el id de la voz clonada («Paulo 1») en ElevenLabs.
     elevenlabs_api_key: str = ""

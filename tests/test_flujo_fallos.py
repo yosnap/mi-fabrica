@@ -231,3 +231,50 @@ def test_sin_ideas_guardadas_no_se_produce_y_se_avisa(monkeypatch):
     assert _corrida() == "sin_ideas"
     assert reg.estados[-1] == ("archivada", True)
     assert "no hay ideas guardadas" in reg.mensajes[0].lower()
+
+
+def _guion_suspenso(monkeypatch, producir_aunque_no_pase: bool):
+    reg = Registro(monkeypatch, decision="rechazado")
+    reg.produccion_normal(monkeypatch)
+    monkeypatch.setattr(
+        flujo,
+        "escribir_guion",
+        lambda r, a: {
+            "enfoque": "e",
+            "hook": "h",
+            "version": 3,
+            "aprobado": False,
+            "notas": {"voz": 7, "sin_humo": 3, "claridad": 8},
+            "problemas": ["No consta en tus hechos: «lo hago yo»"],
+        },
+    )
+    monkeypatch.setattr(
+        flujo,
+        "cargar",
+        lambda: SimpleNamespace(
+            dias_caducidad_aprobacion=1, producir_aunque_no_pase=producir_aunque_no_pase
+        ),
+    )
+    producidos: list[str] = []
+    for paso in ("producir_carrusel", "producir_textos", "producir_guia", "pedir_aprobacion"):
+        monkeypatch.setattr(flujo, paso, lambda *a, _p=paso, **k: producidos.append(_p))
+    return reg, producidos
+
+
+def test_si_el_guion_no_pasa_no_se_produce_nada_mas_ni_se_pide_aprobacion(monkeypatch):
+    reg, producidos = _guion_suspenso(monkeypatch, producir_aunque_no_pase=False)
+    assert _corrida() == "guion_no_paso"
+    assert producidos == []  # ni carrusel, ni textos, ni guía, ni aprobación
+    assert reg.devueltas == ["fabrica-2026-11-04"]
+    assert reg.estados[-1] == ("archivada", True)
+    [aviso] = reg.mensajes
+    assert "no pasó el control" in aviso and "sin_humo 3" in aviso
+    assert "No consta en tus hechos" in aviso and "PRODUCIR_AUNQUE_NO_PASE" in aviso
+
+
+def test_con_producir_aunque_no_pase_se_produce_y_se_pregunta_como_antes(monkeypatch):
+    _, producidos = _guion_suspenso(monkeypatch, producir_aunque_no_pase=True)
+    monkeypatch.setattr(flujo, "producir_carrusel", lambda r: 1 / 0)  # corta el flujo tras empezar
+    with pytest.raises(ZeroDivisionError):
+        _corrida()
+    assert producidos == []  # no se paró antes de llegar al carrusel
