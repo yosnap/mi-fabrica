@@ -570,6 +570,27 @@ def corre_la_fabrica(run_id: str, fecha: str) -> str:
         raise
 
 
+def _parar_si_no_pasa(run_id: str, guion: dict) -> str:
+    """El guion no pasó el control tras los reintentos: no se produce nada más ni se pide aprobación.
+    La idea vuelve a «guardada» para poder reintentarla."""
+    notas = guion["notas"]
+    media = sum(notas.values()) / len(notas)
+    flojas = ", ".join(f"{k} {v}" for k, v in sorted(notas.items(), key=lambda kv: kv[1])[:2])
+    devolver_idea(run_id)
+    marcar_estado(run_id, "archivada", terminado=True)
+    pendientes = "; ".join(guion["problemas"]) or "sin problemas de reglas, solo notas bajas"
+    _aviso(
+        enviar_mensaje,
+        run_id,
+        f"El guion v{guion['version']} no pasó el control de calidad (nota media {media:.1f}/10; "
+        f"lo más flojo: {flojas}). No he producido carrusel, reel ni textos y no hay nada que aprobar.\n"
+        f"Pendiente: {pendientes[:600]}\n"
+        "La idea sigue guardada. Para verlo igualmente: PRODUCIR_AUNQUE_NO_PASE=true y "
+        "`fabrica correr --forzar`.",
+    )
+    return "guion_no_paso"
+
+
 def _corrida(run_id: str, fecha: str) -> str:
     registrar_run(run_id, fecha)
     marcar_estado(run_id, "investigando")
@@ -585,6 +606,8 @@ def _corrida(run_id: str, fecha: str) -> str:
         return "sin_ideas"
     marcar_estado(run_id, "produciendo")
     guion = escribir_guion(run_id, elegido)
+    if not guion["aprobado"] and not cargar().producir_aunque_no_pase:
+        return _parar_si_no_pasa(run_id, guion)
     carrusel = producir_carrusel(run_id)
     _aviso(enviar_album, run_id, carrusel["rutas"])
     _aviso(enviar_mensaje, run_id, f"Pie de post para {run_id}:\n\n{carrusel['pie_de_post']}")
