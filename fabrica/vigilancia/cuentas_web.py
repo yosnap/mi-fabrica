@@ -69,8 +69,10 @@ _PATRONES = {
 _ENLACES = {
     "tiktok": re.compile(r"tiktok\.com/@([A-Za-z0-9_.]{2,24})(?![A-Za-z0-9_.])"),
     "instagram": re.compile(r"instagram\.com/([A-Za-z0-9_.]{1,30})(?![A-Za-z0-9_.])"),
+    # Sin el lookbehind, «box.com/» o «netflix.com/» se leerían como perfiles de x.com.
+    "x": re.compile(r"(?<![A-Za-z0-9.-])(?:x|twitter)\.com/([A-Za-z0-9_]{1,15})(?![A-Za-z0-9_])"),
 }
-_URL_CUENTA = {
+URL_CUENTA = {
     "tiktok": "https://www.tiktok.com/@{}",
     "x": "https://x.com/{}",
     "instagram": "https://www.instagram.com/{}/",
@@ -149,7 +151,7 @@ class CuentasWeb:
                         plataforma=plataforma,
                         identificador=usuario.lower(),
                         nombre=f"@{usuario}",
-                        url=_URL_CUENTA[plataforma].format(usuario),
+                        url=URL_CUENTA[plataforma].format(usuario),
                         descripcion=f"Aparece en: {r.titulo}. {r.resumen}"[:300],
                     ),
                 )
@@ -169,7 +171,7 @@ class CuentasWeb:
                     plataforma=plataforma,
                     identificador=usuario.lower(),
                     nombre=f"@{usuario}",
-                    url=_URL_CUENTA[plataforma].format(usuario),
+                    url=URL_CUENTA[plataforma].format(usuario),
                     descripcion=texto[:300],
                 )
         return cuentas

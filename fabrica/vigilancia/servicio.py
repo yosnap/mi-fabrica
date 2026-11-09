@@ -10,7 +10,7 @@ from fabrica.llm.clientes import crear_cliente
 from fabrica.settings import Settings, modelo_para
 from fabrica.vigilancia.cuentas_web import CuentasWeb
 from fabrica.vigilancia.descubrir import Buscar, descubrir
-from fabrica.vigilancia.enlaces import tiktok_enlazados
+from fabrica.vigilancia.enlaces import REDES, cuentas_enlazadas
 from fabrica.vigilancia.modelos import Candidato
 from fabrica.vigilancia.reddit import Reddit
 from fabrica.vigilancia.tiktok import TikTok
@@ -87,18 +87,18 @@ def proponer_competidores(a: Settings) -> str:
     return "; ".join(partes)
 
 
-def proponer_tiktok_enlazados(a: Settings) -> str:
-    """Propone las cuentas de TikTok que enlazan los canales de YouTube vigilados (a Telegram para aprobar)."""
+def proponer_cuentas_enlazadas(a: Settings) -> str:
+    """Propone las cuentas que enlazan los canales de YouTube vigilados (a Telegram para aprobar)."""
     from fabrica.vigilancia import repositorio
 
-    if not a.tiktok_activo or not a.youtube_api_key:
-        return "TikTok por enlaces omitido: falta YOUTUBE_API_KEY o está desactivado"
+    if not a.youtube_api_key:
+        return "Cuentas enlazadas omitidas: falta YOUTUBE_API_KEY"
     canales = [c for c in repositorio.por_estado("aprobado") if c.plataforma == "youtube"]
-    nuevas, fallos = tiktok_enlazados(
+    nuevas, fallos = cuentas_enlazadas(
         canales,
         YouTube(a.youtube_api_key).textos_de_canal,
-        TikTok().piezas_recientes,
-        repositorio.conocidos("tiktok"),
+        TikTok().piezas_recientes if a.tiktok_activo else None,
+        {red: repositorio.conocidos(red) for red in REDES},
     )
     bot = _bot(a)
     propuestas = sin_enviar = 0
@@ -114,7 +114,7 @@ def proponer_tiktok_enlazados(a: Settings) -> str:
         except ErrorTelegram as e:
             sin_enviar += 1
             log.warning("No se pudo enviar el competidor %s: %s", competidor_id, e)
-    partes = [f"{propuestas} cuentas de TikTok propuestas desde los enlaces de YouTube"]
+    partes = [f"{propuestas} cuentas propuestas desde los enlaces de YouTube"]
     if sin_enviar:
         partes.append(f"{sin_enviar} sin enviar a Telegram (siguen propuestas)")
     partes += [f"fallo: {f}" for f in fallos]
@@ -190,7 +190,7 @@ def revisar_competidores(a: Settings) -> str:
     """
     from fabrica.vigilancia import repositorio
 
-    partes = [proponer_competidores(a), proponer_tiktok_enlazados(a)]
+    partes = [proponer_competidores(a), proponer_cuentas_enlazadas(a)]
     flojas = cuentas_flojas(repositorio.rendimiento(), datetime.now(UTC))
     if flojas:
         lineas = "\n".join(f"- {n}: {m}" for n, m in flojas)
