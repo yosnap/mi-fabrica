@@ -6,6 +6,7 @@ Dos protocolos: estilo Anthropic (Anthropic directo y OpenRouter) y estilo OpenA
 """
 
 import json
+import time
 from typing import Protocol, TypeVar
 
 import anthropic
@@ -97,24 +98,56 @@ class ClienteAnthropic:
         return r.parsed_output
 
 
-class ClienteOpenAICompat:
-    """Proveedores con el protocolo de OpenAI. Usa httpx para no añadir otra dependencia."""
+class ErrorProveedor(RuntimeError):
+    """El proveedor respondió con un error dentro de un cuerpo HTTP 200 (lo hace KIE)."""
 
-    def __init__(self, clave: str, url: str, transporte: httpx.BaseTransport | None = None) -> None:
+
+class ClienteOpenAICompat:
+    """Proveedores con el protocolo de OpenAI. Usa httpx para no añadir otra dependencia.
+
+    `json_en_prompt` pide la estructura dentro del prompt (sin `response_format`), para proveedores que
+    no la aplican; `reintentos` repite la llamada si falla de red, con 5xx o con un error en el cuerpo."""
+
+    def __init__(
+        self,
+        clave: str,
+        url: str,
+        transporte: httpx.BaseTransport | None = None,
+        json_en_prompt: bool = False,
+        reintentos: int = 0,
+        pausa: float = 2.0,
+    ) -> None:
         self._http = httpx.Client(
             base_url=url.rstrip("/"),
             headers={"Authorization": f"Bearer {clave}"},
             timeout=120,
             transport=transporte,
         )
+        self._json_en_prompt = json_en_prompt
+        self._reintentos = reintentos
+        self._pausa = pausa
 
     def _chat(self, cuerpo: dict) -> str:
-        r = self._http.post("/chat/completions", json=cuerpo)
-        r.raise_for_status()
-        datos = r.json()
-        uso = datos.get("usage") or {}
-        registrar_uso(cuerpo["model"], uso.get("prompt_tokens"), uso.get("completion_tokens"))
-        return datos["choices"][0]["message"]["content"]
+        ultimo: Exception | None = None
+        for intento in range(self._reintentos + 1):
+            try:
+                r = self._http.post("/chat/completions", json=cuerpo)
+                if r.status_code >= 500:
+                    raise ErrorProveedor(f"HTTP {r.status_code}")
+                r.raise_for_status()
+                datos = r.json()
+                if "choices" not in datos:
+                    raise ErrorProveedor(f"{datos.get('code')} {str(datos.get('msg'))[:100]}")
+                uso = datos.get("usage") or {}
+                registrar_uso(
+                    cuerpo["model"], uso.get("prompt_tokens"), uso.get("completion_tokens")
+                )
+                return datos["choices"][0]["message"]["content"]
+            except (httpx.TransportError, ErrorProveedor) as e:
+                ultimo = e
+                if intento < self._reintentos:
+                    time.sleep(self._pausa * (intento + 1))
+        raise ErrorProveedor(f"{type(ultimo).__name__}: {ultimo}") from None
 
     def texto(self, prompt: str, modelo: str, max_tokens: int = 1024) -> str:
         return self._chat(
@@ -128,6 +161,20 @@ class ClienteOpenAICompat:
     def estructurado(self, prompt: str, esquema: type[T], modelo: str, max_tokens: int = 2048) -> T:
         json_schema = esquema.model_json_schema()
         base = {"model": modelo, "max_tokens": max_tokens}
+        if self._json_en_prompt:
+            instruccion = (
+                f"{prompt}\n\nResponde únicamente con un objeto JSON válido que cumpla este esquema, "
+                f"sin texto extra ni bloques de código:\n{json.dumps(json_schema, ensure_ascii=False)}"
+            )
+            for _ in range(2):  # un reintento si el JSON viene roto
+                contenido = self._chat(
+                    {**base, "messages": [{"role": "user", "content": instruccion}]}
+                )
+                try:
+                    return esquema.model_validate_json(_extraer_json(contenido))
+                except ValidationError:
+                    instruccion += "\n\nLa respuesta anterior no era un JSON válido para el esquema; corrígelo."
+            raise RuntimeError("Respuesta sin estructura válida")
         try:
             contenido = self._chat(
                 {
@@ -170,4 +217,6 @@ def crear_cliente(a: Settings | None = None) -> tuple[str, ClienteLLM]:
         if not url:
             raise ValueError("Falta OPENAI_COMPAT_BASE_URL en ~/.config/mi-fabrica/env")
         return nombre, ClienteOpenAICompat(clave, url)
+    if nombre == "kie_gemini":
+        return nombre, ClienteOpenAICompat(clave, url, json_en_prompt=True, reintentos=6)
     return nombre, ClienteAnthropic(nombre, clave, url)
