@@ -64,12 +64,13 @@ class Settings(BaseSettings):
     fotos_dir: Path = FICHERO_USUARIO.parent / "fotos"
 
 
-PROVEEDORES = ("anthropic", "openrouter", "kie", "kie_gemini", "openai_compat")
+PROVEEDORES = ("anthropic", "openrouter", "kie", "kie_gemini", "kie_gpt", "openai_compat")
 URL_POR_DEFECTO = {
     "anthropic": "https://api.anthropic.com",
     "openrouter": "https://openrouter.ai/api",
     "kie": "https://api.kie.ai/anthropic",
     "kie_gemini": "https://api.kie.ai/gemini-4-argon-openai/v1",
+    "kie_gpt": "https://api.kie.ai/openai/v1",
     "openai_compat": "",
 }
 
@@ -82,8 +83,8 @@ def proveedor_activo(a: Settings) -> tuple[str, str, str]:
     nombre = (a.llm_proveedor or "anthropic").strip().lower()
     if nombre not in PROVEEDORES:
         raise ValueError(f"LLM_PROVEEDOR debe ser uno de: {', '.join(PROVEEDORES)}")
-    # Gemini en KIE usa la misma cuenta (clave) que los Claude de KIE, solo cambia la ruta.
-    base = "kie" if nombre == "kie_gemini" else nombre
+    # Gemini y GPT en KIE usan la misma cuenta (clave) que los Claude de KIE, solo cambia la ruta.
+    base = "kie" if nombre.startswith("kie_") else nombre
     url = getattr(a, f"{base}_base_url") or URL_POR_DEFECTO[nombre]
     return nombre, getattr(a, f"{base}_api_key"), url
 
@@ -108,6 +109,11 @@ MODELOS = {
         "razonamiento": "gemini-4-argon-openai",
         "texto": "gemini-4-argon-openai",
         "simple": "gemini-4-argon-openai",
+    },
+    "kie_gpt": {
+        "razonamiento": "gpt-6-1-sol",
+        "texto": "gpt-6-1-terra",
+        "simple": "gpt-6-1-terra",
     },
     "openai_compat": {},
 }
