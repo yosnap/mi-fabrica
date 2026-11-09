@@ -84,3 +84,68 @@ def test_el_coste_de_gemini_se_calcula_con_el_precio_de_kie():
     from fabrica.llm.consumo import calcular_coste
 
     assert calcular_coste("gemini-4-argon-openai", 1_000_000, 1_000_000) == Decimal("4.80")
+
+
+def _responses(texto: str) -> httpx.Response:
+    return httpx.Response(
+        200,
+        json={
+            "output": [
+                {"type": "reasoning", "content": []},
+                {"type": "message", "content": [{"type": "output_text", "text": texto}]},
+            ],
+            "usage": {"input_tokens": 12, "output_tokens": 5},
+        },
+    )
+
+
+def _cliente_gpt(respuestas, vistos=None) -> ClienteOpenAICompat:
+    cola = iter(respuestas)
+
+    def manejador(req: httpx.Request) -> httpx.Response:
+        if vistos is not None:
+            vistos.append((req.url.path, json.loads(req.content)))
+        return next(cola)
+
+    return ClienteOpenAICompat(
+        "clave",
+        "https://api.kie.test/openai/v1",
+        httpx.MockTransport(manejador),
+        json_en_prompt=True,
+        reintentos=2,
+        pausa=0,
+        responses=True,
+    )
+
+
+def test_gpt_en_kie_usa_la_clave_de_kie_la_ruta_responses_y_sus_modelos():
+    a = Settings(llm_proveedor="kie_gpt", kie_api_key="k")
+    assert proveedor_activo(a) == ("kie_gpt", "k", "https://api.kie.ai/openai/v1")
+    assert modelo_para("texto", a) == "gpt-6-1-terra"
+    assert modelo_para("razonamiento", a) == "gpt-6-1-sol"
+
+
+def test_gpt_llama_a_responses_sin_streaming_con_margen_para_el_razonamiento():
+    vistos: list = []
+    c = _cliente_gpt([_responses('{"titulo": "IA", "nota": 8}')], vistos)
+    assert c.estructurado("dame una", Idea, "gpt-6-1-terra", 300) == Idea(titulo="IA", nota=8)
+    ruta, cuerpo = vistos[0]
+    assert ruta.endswith("/responses") and cuerpo["stream"] is False
+    assert cuerpo["max_output_tokens"] > 300 and "nota" in cuerpo["input"]
+
+
+def test_gpt_toma_solo_el_texto_del_mensaje_y_reintenta_si_llega_en_streaming_o_sin_texto():
+    streaming = httpx.Response(200, text="event: response.created\n\n")  # no es JSON
+    sin_texto = httpx.Response(
+        200, json={"output": [{"type": "reasoning"}], "status": "incomplete"}
+    )
+    assert _cliente_gpt([streaming, sin_texto, _responses("hola")]).texto("x", "m") == "hola"
+
+
+def test_el_coste_de_gpt_se_calcula_con_el_precio_de_kie():
+    from decimal import Decimal
+
+    from fabrica.llm.consumo import calcular_coste
+
+    assert calcular_coste("gpt-6-1-terra", 1_000_000, 1_000_000) == Decimal("1.80")
+    assert calcular_coste("gpt-6-1-sol", 1_000_000, 1_000_000) == Decimal("3.60")
