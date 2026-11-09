@@ -115,3 +115,19 @@ def test_el_revisor_usa_el_modelo_de_revision():
         Registro(_carrusel()), "texto", "guion", hechos=HECHOS, modelo_revision="razon"
     )
     assert ("Clasificaciones", "razon") in modelos and ("Carrusel", "texto") in modelos
+
+
+@pytest.mark.parametrize(
+    ("frase", "bloquea"),
+    [
+        ("Si nunca habéis abierto una terminal, hoy vamos paso a paso.", False),
+        ("Aunque nunca hayáis abierto una terminal, lo vemos juntos.", False),
+        ("Si nunca has usado un agente, empieza por una tarea pequeña.", False),
+        ("Llevamos 5 años con clientes y siempre lo hacemos así.", True),
+        ("Nunca he tenido un cliente que no revise el diff.", True),
+    ],
+)
+def test_nunca_y_siempre_del_espectador_no_se_toman_por_experiencia_de_paulo(frase, bloquea):
+    from fabrica.calidad.hechos import _experiencia_de_paulo
+
+    assert _experiencia_de_paulo(frase) is bloquea
