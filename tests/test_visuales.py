@@ -139,3 +139,11 @@ def test_revisar_acepta_un_visual_correcto():
 )
 def test_revisar_rechaza_un_visual_fuera_de_las_reglas(visual):
     assert len(revisar(_con(visual))) == 1
+
+
+def test_la_lista_no_duplica_la_numeracion_que_ya_trae_el_modelo():
+    html = html_visual(
+        Visual(tipo="lista", lineas=["1. Objetivo", "2) Stack", "Tres: sin número"]), 38
+    )
+    assert "<b>1.</b><span>Objetivo</span>" in html and "<span>Stack</span>" in html
+    assert "<span>Tres: sin número</span>" in html and "1. Objetivo" not in html

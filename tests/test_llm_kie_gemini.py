@@ -76,3 +76,11 @@ def test_json_roto_se_reintenta_una_vez_y_luego_falla():
     )
     with pytest.raises(RuntimeError, match="sin estructura"):
         _cliente([_ok("no"), _ok("tampoco")]).estructurado("x", Idea, "m")
+
+
+def test_el_coste_de_gemini_se_calcula_con_el_precio_de_kie():
+    from decimal import Decimal
+
+    from fabrica.llm.consumo import calcular_coste
+
+    assert calcular_coste("gemini-4-argon-openai", 1_000_000, 1_000_000) == Decimal("4.80")

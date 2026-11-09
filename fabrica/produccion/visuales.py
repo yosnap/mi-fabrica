@@ -4,6 +4,7 @@ Sustituye a la foto: ilustra lo que dice la voz con la marca CodeIA. Todo el tex
 contenedor tiene alto fijo, así la comprobación de calidad detecta si el contenido desborda.
 """
 
+import re
 from html import escape
 
 from fabrica import marca
@@ -99,10 +100,14 @@ def _antes_despues(v: Visual, px: int) -> str:
     )
 
 
+_NUMERO_INICIAL = re.compile(r"^\s*\d+\s*[.)\-:]\s*")
+
+
 def _lista(v: Visual, px: int) -> str:
     numerar = len(v.lineas) > 1
+    # El modelo a veces ya numera las líneas; la lista pone su propio número.
     items = "".join(
-        f"<div>{f'<b>{i}.</b>' if numerar else ''}<span>{escape(x)}</span></div>"
+        f"<div>{f'<b>{i}.</b>' if numerar else ''}<span>{escape(_NUMERO_INICIAL.sub('', x))}</span></div>"
         for i, x in enumerate(v.lineas, 1)
     )
     return f'<div class="lista" style="font-size:{px}px">{items}</div>'

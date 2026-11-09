@@ -18,6 +18,8 @@ _OPUS = (Decimal(5), Decimal(25))
 _SONNET = (Decimal(3), Decimal(15))
 _HAIKU = (Decimal(1), Decimal(5))
 PRECIOS_USD_POR_MILLON: dict[str, tuple[Decimal, Decimal]] = {
+    # Gemini 4 Argon a través de KIE (precio promocional de KIE hasta el 30-11-2026).
+    "gemini-4-argon-openai": (Decimal("0.80"), Decimal("4.00")),
     "claude-opus-5-5": _OPUS,
     "anthropic/claude-opus-5.5": _OPUS,
     "claude-sonnet-5-5": _SONNET,
