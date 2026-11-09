@@ -24,6 +24,8 @@ Tomado de tu página profesional (sn4p.dev, revisada el 2026-11-08). **Corrígel
 
 - Construyo sobre todo agentes y backends en Python (LangChain, LangGraph, RAG, FastAPI, Django).
 - Hago agentes y sistemas multiagente, servidores MCP y skills propios.
+- Trabajo con Orca para gestionar worktrees y agentes, y con AgentKit.
+- Tengo mis propias skills, como branching-avanzado, no-use-effect, init-project, fabrica-video y costguard.
 - Trabajo a diario con agentes de IA para programar y automatizar, sobre todo con Claude Code y Codex.
 - Uso Astro, React, TypeScript, Tailwind CSS y Docker en mis proyectos.
 - Tengo proyectos propios de agentes e inferencia: Claude Mods, un bot con Grok y un escuadrón de agentes coordinados.
