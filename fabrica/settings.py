@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     youtube_api_key: str = ""
     # Reddit bloquea (403) los listados públicos: apagado hasta tener acceso por OAuth.
     reddit_activo: bool = False
+    # TikTok por yt-dlp (sin clave): vigila las cuentas que Paulo añade a mano.
+    tiktok_activo: bool = True
     # Miniaturas A/B del vídeo largo: llevan la foto de Paulo y ahora no se quieren; se encienden con MINIATURAS_ACTIVAS=true.
     miniaturas_activas: bool = False
     # Si el guion no pasa el control de calidad se para; con true se produce y se pregunta igualmente.
