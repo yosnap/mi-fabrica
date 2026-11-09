@@ -116,6 +116,7 @@ class ClienteOpenAICompat:
         json_en_prompt: bool = False,
         reintentos: int = 0,
         pausa: float = 2.0,
+        responses: bool = False,
     ) -> None:
         self._http = httpx.Client(
             base_url=url.rstrip("/"),
@@ -124,26 +125,59 @@ class ClienteOpenAICompat:
             transport=transporte,
         )
         self._json_en_prompt = json_en_prompt
+        self._responses = responses
         self._reintentos = reintentos
         self._pausa = pausa
 
+    def _peticion(self, cuerpo: dict) -> tuple[str, dict]:
+        """(ruta, cuerpo) según el protocolo: chat clásico o «Responses» de OpenAI."""
+        if not self._responses:
+            return "/chat/completions", cuerpo
+        pregunta = cuerpo["messages"][0]["content"]
+        # El razonamiento de estos modelos gasta del mismo límite de salida: se deja margen.
+        return "/responses", {
+            "model": cuerpo["model"],
+            "input": pregunta,
+            "max_output_tokens": cuerpo["max_tokens"] + RESERVA_RAZONAMIENTO,
+            "stream": False,  # KIE responde por SSE si no se pide expresamente lo contrario
+        }
+
+    @staticmethod
+    def _leer(datos: dict, responses: bool) -> tuple[str, int | None, int | None]:
+        """(texto, tokens de entrada, tokens de salida) de la respuesta."""
+        uso = datos.get("usage") or {}
+        if responses:
+            textos = [
+                c.get("text", "")
+                for o in datos.get("output", [])
+                if o.get("type") == "message"
+                for c in o.get("content", [])
+                if c.get("type") == "output_text"
+            ]
+            if not textos:
+                raise ErrorProveedor(f"sin texto ({datos.get('status')})")
+            return "".join(textos), uso.get("input_tokens"), uso.get("output_tokens")
+        if "choices" not in datos:
+            raise ErrorProveedor(f"{datos.get('code')} {str(datos.get('msg'))[:100]}")
+        contenido = datos["choices"][0]["message"]["content"]
+        return contenido, uso.get("prompt_tokens"), uso.get("completion_tokens")
+
     def _chat(self, cuerpo: dict) -> str:
+        ruta, enviado = self._peticion(cuerpo)
         ultimo: Exception | None = None
         for intento in range(self._reintentos + 1):
             try:
-                r = self._http.post("/chat/completions", json=cuerpo)
+                r = self._http.post(ruta, json=enviado)
                 if r.status_code >= 500:
                     raise ErrorProveedor(f"HTTP {r.status_code}")
                 r.raise_for_status()
                 datos = r.json()
-                if "choices" not in datos:
+                if self._responses and "output" not in datos:
                     raise ErrorProveedor(f"{datos.get('code')} {str(datos.get('msg'))[:100]}")
-                uso = datos.get("usage") or {}
-                registrar_uso(
-                    cuerpo["model"], uso.get("prompt_tokens"), uso.get("completion_tokens")
-                )
-                return datos["choices"][0]["message"]["content"]
-            except (httpx.TransportError, ErrorProveedor) as e:
+                texto, entrada, salida = self._leer(datos, self._responses)
+                registrar_uso(cuerpo["model"], entrada, salida)
+                return texto
+            except (httpx.TransportError, ErrorProveedor, ValueError) as e:
                 ultimo = e
                 if intento < self._reintentos:
                     time.sleep(self._pausa * (intento + 1))
@@ -219,4 +253,8 @@ def crear_cliente(a: Settings | None = None) -> tuple[str, ClienteLLM]:
         return nombre, ClienteOpenAICompat(clave, url)
     if nombre == "kie_gemini":
         return nombre, ClienteOpenAICompat(clave, url, json_en_prompt=True, reintentos=6)
+    if nombre == "kie_gpt":
+        return nombre, ClienteOpenAICompat(
+            clave, url, json_en_prompt=True, reintentos=6, responses=True
+        )
     return nombre, ClienteAnthropic(nombre, clave, url)
