@@ -1,5 +1,7 @@
 """Tablas de competidores y piezas vigiladas. Mismo patrón que el resto: una conexión corta por operación."""
 
+from datetime import datetime
+
 from fabrica.estado.repositorio import conexion
 from fabrica.vigilancia.modelos import Candidato, Competidor, Pieza
 
@@ -105,3 +107,14 @@ def resumen() -> dict[str, int]:
         )
         piezas = con.execute("select count(*) from fabrica.piezas_vigiladas").fetchone()
     return {**{e: int(por.get(e, 0)) for e in ESTADOS}, "piezas": int(piezas[0])}
+
+
+def rendimiento() -> list[tuple[int, str, str, int, float | None, datetime | None]]:
+    """Por cada competidor aprobado: (id, plataforma, nombre, piezas, media de vistas, última publicación)."""
+    with conexion() as con:
+        filas = con.execute(
+            "select c.id, c.plataforma, c.nombre, count(p.id), avg(p.vistas)::float8, max(p.publicado)"
+            " from fabrica.competidores c left join fabrica.piezas_vigiladas p on p.competidor_id = c.id"
+            " where c.estado = 'aprobado' group by c.id order by c.id"
+        ).fetchall()
+    return [tuple(f) for f in filas]  # type: ignore[misc]

@@ -353,6 +353,14 @@ def competencia_vigilar() -> None:
     typer.echo(resumen_vigilancia(vigilar_competidores(cargar())))
 
 
+@competencia_app.command("revisar")
+def competencia_revisar() -> None:
+    """Actualiza la lista: busca cuentas nuevas en todas las redes y avisa de las que han perdido tirón."""
+    from fabrica.vigilancia.servicio import revisar_competidores
+
+    typer.echo(revisar_competidores(cargar()))
+
+
 @competencia_app.command("anadir-tiktok")
 def competencia_anadir_tiktok(usuario: str) -> None:
     """Añade una cuenta de TikTok (por ejemplo `@midudev`) a la vigilancia, ya aprobada."""

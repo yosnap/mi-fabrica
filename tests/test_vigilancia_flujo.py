@@ -157,10 +157,30 @@ def test_reddit_solo_entra_en_las_fuentes_si_esta_activo():
 
     from fabrica.vigilancia import servicio
 
-    apagado = SimpleNamespace(reddit_activo=False, youtube_api_key="", tiktok_activo=False)
+    apagado = SimpleNamespace(
+        reddit_activo=False, youtube_api_key="", tiktok_activo=False, brave_api_key=""
+    )
     assert servicio.fuentes_busqueda(apagado) == {}
     assert servicio.fuentes_piezas(apagado) == {}
-    activo = SimpleNamespace(reddit_activo=True, youtube_api_key="k", tiktok_activo=True)
-    # TikTok no busca cuentas: solo vigila las que Paulo añade.
-    assert set(servicio.fuentes_busqueda(activo)) == {"reddit", "youtube"}
+    activo = SimpleNamespace(
+        reddit_activo=True, youtube_api_key="k", tiktok_activo=True, brave_api_key="b"
+    )
+    assert set(servicio.fuentes_busqueda(activo)) == {
+        "reddit",
+        "youtube",
+        "tiktok",
+        "x",
+        "instagram",
+    }
     assert set(servicio.fuentes_piezas(activo)) == {"reddit", "youtube", "tiktok"}
+
+
+def test_vigilar_no_da_por_fallo_las_redes_que_aun_no_se_leen(monkeypatch):
+    aprobados = [
+        Competidor(1, "x", "midudev", "@midudev", "u"),
+        Competidor(2, "instagram", "midu", "@midu", "u"),
+        Competidor(3, "reddit", "sub", "r/sub", "u"),
+    ]
+    monkeypatch.setattr(mod_vigilar.repo, "por_estado", lambda e: aprobados)
+    res = vigilar({})
+    assert res.fallos == ["r/sub: la fuente reddit no está disponible"]

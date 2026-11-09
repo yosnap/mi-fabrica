@@ -1,10 +1,14 @@
 """Une las fuentes con los ajustes y avisa por Telegram. Lo usan el CLI y los flujos programados."""
 
 import logging
+from datetime import UTC, datetime
+from statistics import median
 
+from fabrica.busqueda.brave import BuscadorBrave
 from fabrica.canales.telegram import ErrorTelegram, Telegram
 from fabrica.llm.clientes import crear_cliente
 from fabrica.settings import Settings, modelo_para
+from fabrica.vigilancia.cuentas_web import CuentasWeb
 from fabrica.vigilancia.descubrir import Buscar, descubrir
 from fabrica.vigilancia.modelos import Candidato
 from fabrica.vigilancia.reddit import Reddit
@@ -22,12 +26,20 @@ def _bot(a: Settings) -> Telegram | None:
 
 
 def fuentes_busqueda(a: Settings) -> dict[str, Buscar]:
-    """Búsquedas de candidatos por plataforma. YouTube solo con clave; Reddit solo si está activo."""
+    """Búsquedas de candidatos por plataforma. YouTube y las redes (por búsqueda web) solo con clave; Reddit solo si está activo."""
     fuentes: dict[str, Buscar] = {}
     if a.reddit_activo:
         fuentes["reddit"] = Reddit().buscar_subreddits
     if a.youtube_api_key:
         fuentes["youtube"] = YouTube(a.youtube_api_key).buscar_canales
+    if a.brave_api_key:
+        cuentas = CuentasWeb(
+            BuscadorBrave(a.brave_api_key),
+            TikTok().piezas_recientes if a.tiktok_activo else None,
+        )
+        for red in ("tiktok", "x", "instagram"):
+            if red != "tiktok" or a.tiktok_activo:
+                fuentes[red] = cuentas.buscar(red)
     return fuentes
 
 
@@ -98,3 +110,65 @@ def anadir_tiktok(usuario: str) -> str:
         return f"{candidato.nombre} ya estaba en la lista (puede estar descartado: `fabrica competencia listar`)"
     repositorio.decidir(competidor_id, "aprobado")
     return f"{candidato.nombre} añadido y aprobado (id {competidor_id})"
+
+
+MIN_PIEZAS_PARA_JUZGAR = 3
+DIAS_SIN_PUBLICAR = 60
+FRACCION_DE_LA_MEDIANA = 0.25
+
+
+def cuentas_flojas(filas: list, hoy: datetime) -> list[tuple[str, str]]:
+    """Cuentas aprobadas que ya no merecen la vigilancia, con el motivo.
+
+    Se compara cada una con la mediana de su plataforma (media de vistas) y se mira cuándo publicó por
+    última vez. Las que aún no tienen piezas suficientes no se juzgan.
+    """
+    medias: dict[str, list[float]] = {}
+    for _, plataforma, _, n, media, _ in filas:
+        if n >= MIN_PIEZAS_PARA_JUZGAR and media is not None:
+            medias.setdefault(plataforma, []).append(media)
+    medianas = {p: median(v) for p, v in medias.items()}
+    flojas: list[tuple[str, str]] = []
+    for _, plataforma, nombre, n, media, ultima in filas:
+        if n < MIN_PIEZAS_PARA_JUZGAR:
+            continue
+        if ultima is not None and (hoy - ultima).days > DIAS_SIN_PUBLICAR:
+            flojas.append((nombre, f"lleva {(hoy - ultima).days} días sin publicar"))
+        elif (
+            media is not None
+            and len(medias.get(plataforma, [])) >= 3
+            and media < medianas[plataforma] * FRACCION_DE_LA_MEDIANA
+        ):
+            flojas.append(
+                (
+                    nombre,
+                    f"media de {f'{round(media):,}'.replace(',', '.')} vistas, muy por debajo del resto",
+                )
+            )
+    return flojas
+
+
+def revisar_competidores(a: Settings) -> str:
+    """Actualiza la lista: busca cuentas nuevas (a Telegram para aprobar) y avisa de las que flojean.
+
+    No quita ninguna cuenta sola: dejar de vigilar una es decisión de Paulo (`fabrica competencia dejar`).
+    """
+    from fabrica.vigilancia import repositorio
+
+    partes = [proponer_competidores(a)]
+    flojas = cuentas_flojas(repositorio.rendimiento(), datetime.now(UTC))
+    if flojas:
+        lineas = "\n".join(f"- {n}: {m}" for n, m in flojas)
+        aviso = (
+            f"Cuentas que flojean (puedes dejarlas con `fabrica competencia dejar <id>`):\n{lineas}"
+        )
+        partes.append(aviso)
+        bot = _bot(a)
+        if bot is not None:
+            try:
+                bot.enviar_texto(aviso)
+            except ErrorTelegram as e:
+                log.warning("No se pudo enviar el aviso de cuentas flojas: %s", e)
+    else:
+        partes.append("Ninguna cuenta vigilada flojea")
+    return "\n".join(partes)
