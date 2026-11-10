@@ -11,7 +11,7 @@
   </article>
   <article class="tarjeta">
     <h2>Coste de hoy</h2>
-    <p class="cifra">{{ datos.coste_hoy if datos.coste_hoy is not none else "—" }}</p>
+    {% if datos.coste_hoy is not none %}<p class="cifra">{{ datos.coste_hoy }}</p>{% else %}<p class="nota">No se ha podido leer.</p>{% endif %}
   </article>
   <article class="tarjeta">
     <h2>Competencia</h2>
@@ -37,7 +37,7 @@
     <thead><tr><th scope="col">Corrida</th><th scope="col">Estado</th><th scope="col">Inicio</th><th scope="col">Coste</th></tr></thead>
     <tbody>
       {% for c in datos.corridas %}
-      <tr><th scope="row">{{ c.id }}</th><td><span class="etiqueta etiqueta-{{ c.estado }}">{{ c.estado }}</span></td><td>{{ c.inicio }}</td><td>{{ c.coste }}</td></tr>
+      <tr><th scope="row">{{ c.id }}</th><td><span class="etiqueta etiqueta-{{ c.estado }}">{{ c.etiqueta }}</span></td><td>{{ c.inicio }}</td><td>{{ c.coste }}</td></tr>
       {% endfor %}
     </tbody>
   </table>
@@ -53,7 +53,7 @@
     <li><span class="etiqueta {{ 'etiqueta-ok' if ok else 'etiqueta-falta' }}">{{ "Definida" if ok else "Falta" }}</span> {{ nombre }}</li>
     {% endfor %}
   </ul>
-  {% endif %}
+  {% else %}<p class="nota">No se ha podido leer la configuración.</p>{% endif %}
   <p class="nota">Solo se muestra si algo está definido, nunca su valor.</p>
 </section>
 {% endblock %}

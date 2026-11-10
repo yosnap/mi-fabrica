@@ -1,5 +1,6 @@
 """Aplicación web del panel. Solo responde a peticiones dirigidas a localhost."""
 
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -19,15 +20,35 @@ CABECERAS = {
     "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
+    "Cross-Origin-Resource-Policy": "same-origin",
     "Cache-Control": "no-store",
 }
 
 
+_ANFITRION = re.compile(r"^(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(:\d{1,5})?$")
+METODOS_SEGUROS = {"GET", "HEAD", "OPTIONS"}
+
+
 def _anfitrion(cabecera: str) -> str:
-    """Nombre del anfitrión sin el puerto; admite la forma `[::1]:8742`."""
-    if cabecera.startswith("["):
-        return cabecera.split("]")[0] + "]"
-    return cabecera.rsplit(":", 1)[0] if ":" in cabecera else cabecera
+    """Nombre del anfitrión sin el puerto (admite `[::1]:8742`); vacío si la cabecera no es válida."""
+    m = _ANFITRION.match(cabecera)
+    return m.group(1) if m else ""
+
+
+def _origen_permitido(request: Request) -> bool:
+    """Las acciones que cambian datos solo valen si las lanza una página del propio panel.
+
+    El panel no tiene login: sin esta comprobación, cualquier web abierta en el navegador podría
+    enviarle un formulario a 127.0.0.1.
+    """
+    if request.method in METODOS_SEGUROS:
+        return True
+    if request.headers.get("sec-fetch-site", "same-origin") not in {"same-origin", "none"}:
+        return False
+    origen = request.headers.get("origin")
+    if origen is None:
+        return True
+    return _anfitrion(origen.removeprefix("http://").removeprefix("https://")) in HOSTS_PERMITIDOS
 
 
 def crear_app(
@@ -42,8 +63,11 @@ def crear_app(
     async def solo_local(request: Request, siguiente):
         # Evita que una web cualquiera lea el panel a través del navegador (DNS rebinding).
         if _anfitrion(request.headers.get("host", "")) not in HOSTS_PERMITIDOS:
-            return PlainTextResponse("Solo desde este ordenador.", status_code=403)
-        respuesta = await siguiente(request)
+            respuesta = PlainTextResponse("Solo desde este ordenador.", status_code=403)
+        elif not _origen_permitido(request):
+            respuesta = PlainTextResponse("Petición de otro origen rechazada.", status_code=403)
+        else:
+            respuesta = await siguiente(request)
         for nombre, valor in CABECERAS.items():
             respuesta.headers[nombre] = valor
         return respuesta

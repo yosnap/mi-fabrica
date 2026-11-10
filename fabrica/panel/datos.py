@@ -35,22 +35,32 @@ def configuracion(a: Settings) -> list[tuple[str, bool]]:
 
 
 def corridas(a: Settings) -> list[dict]:
-    from fabrica.estado.repositorio import coste_por_estacion, ultimos_runs
+    from fabrica.estado.repositorio import conexion, ultimos_runs
     from fabrica.llm.consumo import formatear_usd
 
     zona = ZoneInfo(a.zona_horaria)
-    filas = []
-    for run_id, estado, inicio in ultimos_runs(8):
-        coste = sum(coste_por_estacion(run_id).values(), Decimal(0))
-        filas.append(
-            {
-                "id": run_id,
-                "estado": estado,
-                "inicio": f"{inicio.astimezone(zona):%Y-%m-%d %H:%M}",
-                "coste": formatear_usd(coste),
-            }
-        )
-    return filas
+    runs = ultimos_runs(8)
+    costes: dict[str, Decimal] = {}
+    if runs:
+        # Una sola consulta para todas las corridas, no una por fila.
+        with conexion() as con:
+            costes = dict(
+                con.execute(
+                    "select run_id, coalesce(sum(coste_usd), 0) from fabrica.consumo_llm"
+                    " where run_id = any(%s) group by run_id",
+                    ([r[0] for r in runs],),
+                ).fetchall()
+            )
+    return [
+        {
+            "id": run_id,
+            "estado": estado,
+            "etiqueta": estado.replace("_", " "),
+            "inicio": f"{inicio.astimezone(zona):%Y-%m-%d %H:%M}",
+            "coste": formatear_usd(costes.get(run_id, Decimal(0))),
+        }
+        for run_id, estado, inicio in runs
+    ]
 
 
 def coste_de_hoy(a: Settings) -> str:
@@ -75,17 +85,35 @@ def senales() -> dict[str, int]:
 
 
 def resumen_estado(a: Settings) -> dict[str, Any]:
-    """Todo lo de la página de inicio. Un bloque que no se pudo leer vale `None`."""
-    from importlib.metadata import version
+    """Todo lo de la página de inicio. Un bloque que no se pudo leer vale `None`.
 
-    hay_base = bool(a.database_url)
+    Si la base de datos falla en el primer bloque, los demás no la vuelven a intentar: cada intento
+    puede tardar un minuto y la página no debe colgarse.
+    """
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        v = version("mi-fabrica")
+    except PackageNotFoundError:
+        v = "desconocida"
+    base_viva = bool(a.database_url)
+
+    def de_la_base(nombre: str, calcular):
+        nonlocal base_viva
+        if not base_viva:
+            return None
+        valor = _bloque(nombre, calcular)
+        if valor is None:
+            base_viva = False
+        return valor
+
     return {
-        "version": version("mi-fabrica"),
+        "version": v,
         "configuracion": _bloque("la configuración", lambda: configuracion(a)),
-        "corridas": _bloque("las corridas", lambda: corridas(a)) if hay_base else None,
-        "coste_hoy": _bloque("el coste de hoy", lambda: coste_de_hoy(a)) if hay_base else None,
-        "competencia": _bloque("la competencia", competencia) if hay_base else None,
-        "senales": _bloque("las señales", senales) if hay_base else None,
+        "corridas": de_la_base("las corridas", lambda: corridas(a)),
+        "coste_hoy": de_la_base("el coste de hoy", lambda: coste_de_hoy(a)),
+        "competencia": de_la_base("la competencia", competencia),
+        "senales": de_la_base("las señales", senales),
         "nocturna_activa": a.corrida_nocturna_activa,
         "modo_publicacion": a.publicacion_modo,
     }

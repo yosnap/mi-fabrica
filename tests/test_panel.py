@@ -97,8 +97,108 @@ def test_resumen_sin_base_de_datos_no_falla():
     assert ("Base de datos", False) in r["configuracion"]
 
 
-def test_la_configuracion_nunca_incluye_valores():
+def _sin_base(monkeypatch, llamadas: list[str] | None = None, falla: bool = False):
+    """Sustituye los bloques que leen la base de datos: los tests nunca la tocan."""
+    from fabrica.panel import datos
+
+    def hacer(nombre, valor):
+        def f(*_):
+            if llamadas is not None:
+                llamadas.append(nombre)
+            if falla:
+                raise RuntimeError("base caída")
+            return valor
+
+        return f
+
+    monkeypatch.setattr(datos, "corridas", hacer("corridas", []))
+    monkeypatch.setattr(datos, "coste_de_hoy", hacer("coste", "0,00 US$"))
+    monkeypatch.setattr(datos, "competencia", hacer("competencia", {}))
+    monkeypatch.setattr(datos, "senales", hacer("senales", {}))
+
+
+def test_la_configuracion_nunca_incluye_valores(monkeypatch):
+    _sin_base(monkeypatch)
     r = resumen_estado(
         Settings(database_url="postgresql://u:secreto@h/db", youtube_api_key="CLAVE-SECRETA")
     )
     assert "secreto" not in str(r) and "CLAVE-SECRETA" not in str(r)
+
+
+def test_si_la_base_falla_no_se_reintenta_en_cada_bloque(monkeypatch):
+    llamadas: list[str] = []
+    _sin_base(monkeypatch, llamadas, falla=True)
+    r = resumen_estado(Settings(database_url="postgresql://u:p@h/db"))
+    assert llamadas == ["corridas"]
+    assert r["corridas"] is None and r["senales"] is None
+
+
+def test_una_peticion_de_otro_origen_no_puede_cambiar_nada():
+    from fastapi import Request
+
+    app = crear_app(ajustes=lambda: Settings(), estado=lambda a: DATOS)
+
+    @app.post("/accion")
+    def accion(request: Request):
+        return {"hecho": True}
+
+    c = TestClient(app, base_url="http://127.0.0.1:8742")
+    assert c.post("/accion", headers={"sec-fetch-site": "cross-site"}).status_code == 403
+    assert c.post("/accion", headers={"origin": "https://malvado.example"}).status_code == 403
+    assert c.post("/accion", headers={"origin": "null"}).status_code == 403
+    assert c.post("/accion", headers={"origin": "http://127.0.0.1:8742"}).status_code == 200
+    assert c.post("/accion", headers={"sec-fetch-site": "same-origin"}).status_code == 200
+
+
+def test_el_403_tambien_lleva_las_cabeceras_de_seguridad():
+    r = cliente().get("/", headers={"host": "malvado.example"})
+    assert r.status_code == 403
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["cross-origin-resource-policy"] == "same-origin"
+
+
+def test_anfitrion_estricto():
+    assert _anfitrion("[::1]evil.com") == ""
+    assert _anfitrion("127.0.0.1:8742") == "127.0.0.1"
+    assert _anfitrion("a b") == ""
+
+
+def test_con_el_puerto_ocupado_no_arranca_ni_tumba(monkeypatch):
+    import socket
+
+    from fabrica.panel.servidor import arrancar_en_hilo
+
+    with socket.socket() as ocupado:
+        ocupado.bind(("127.0.0.1", 0))
+        ocupado.listen()
+        puerto = ocupado.getsockname()[1]
+        assert (
+            arrancar_en_hilo(Settings(puerto_panel=max(puerto, 1024))) is None
+            if puerto >= 1024
+            else True
+        )
+
+
+def test_si_no_se_puede_construir_la_app_no_arranca_ni_tumba(monkeypatch):
+    from fabrica.panel import servidor
+
+    def rota():
+        raise RuntimeError("faltan los estáticos")
+
+    monkeypatch.setattr(servidor, "crear_app", rota)
+    monkeypatch.setattr(servidor, "_puerto_libre", lambda puerto: True)
+    assert servidor.arrancar_en_hilo(Settings()) is None
+
+
+def test_desactivado_no_arranca():
+    from fabrica.panel.servidor import arrancar_en_hilo
+
+    assert arrancar_en_hilo(Settings(panel_activo=False)) is None
+
+
+def test_el_puerto_se_valida():
+    import pytest
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        Settings(puerto_panel=80)
