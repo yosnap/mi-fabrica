@@ -200,3 +200,21 @@ def test_el_puerto_se_valida():
 
     with pytest.raises(ValidationError):
         Settings(puerto_panel=80)
+
+
+def test_un_puerto_con_conexiones_cerradas_del_proceso_anterior_cuenta_como_libre():
+    import socket
+
+    from fabrica.panel.servidor import _puerto_libre
+
+    escucha = socket.socket()
+    escucha.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    escucha.bind(("127.0.0.1", 0))
+    escucha.listen()
+    puerto = escucha.getsockname()[1]
+    cliente = socket.create_connection(("127.0.0.1", puerto))
+    aceptada, _ = escucha.accept()
+    aceptada.close()  # quien cierra primero queda en TIME_WAIT, como el servicio al reiniciarse
+    cliente.close()
+    escucha.close()
+    assert _puerto_libre(puerto)
