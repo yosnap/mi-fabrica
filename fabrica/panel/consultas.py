@@ -152,3 +152,92 @@ def piezas(pagina: int) -> tuple[list[dict], int]:
         "comentarios",
     )
     return [dict(zip(claves, f, strict=True)) for f in filas], int(total)
+
+
+def ideas(estado: str | None, pagina: int) -> tuple[list[dict], int, dict[str, int]]:
+    """Ideas con las piezas de la competencia y las señales que las respaldan, todo con una conexión."""
+    donde, par = ("where estado = %s", (estado,)) if estado else ("", ())
+    with conexion() as con:
+        filas = con.execute(
+            "select id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, senales,"
+            " estado, run_id, creada_en from fabrica.ideas"
+            f" {donde} order by (estado = 'propuesta') desc, puntuacion desc, id limit %s offset %s",
+            (*par, POR_PAGINA, max(pagina - 1, 0) * POR_PAGINA),
+        ).fetchall()
+        total = con.execute(f"select count(*) from fabrica.ideas {donde}", par).fetchone()[0]
+        por_estado = dict(
+            con.execute("select estado, count(*) from fabrica.ideas group by estado").fetchall()
+        )
+        ids_piezas = sorted({i for f in filas for i in (f[7] or [])})
+        ids_senales = sorted({i for f in filas for i in (f[8] or [])})
+        piezas = (
+            {
+                f[0]: f[1:]
+                for f in con.execute(
+                    "select p.id, p.titulo, p.url, c.nombre from fabrica.piezas_vigiladas p"
+                    " join fabrica.competidores c on c.id = p.competidor_id where p.id = any(%s)",
+                    (ids_piezas,),
+                ).fetchall()
+            }
+            if ids_piezas
+            else {}
+        )
+        senales = (
+            {
+                f[0]: f[1:]
+                for f in con.execute(
+                    "select id, left(texto, 160), url, tipo from fabrica.senales where id = any(%s)",
+                    (ids_senales,),
+                ).fetchall()
+            }
+            if ids_senales
+            else {}
+        )
+    resultado = []
+    claves = ("id", "titulo", "gancho", "por_que", "encaje", "oferta", "puntuacion")
+    for f in filas:
+        d = dict(zip(claves, f[:7], strict=True))
+        d.update(estado=f[9], run_id=f[10], creada=f[11])
+        d["piezas"] = [
+            {"titulo": piezas[i][0], "url": piezas[i][1], "competidor": piezas[i][2]}
+            for i in (f[7] or [])
+            if i in piezas
+        ]
+        d["senales"] = [
+            {"texto": senales[i][0], "url": senales[i][1], "tipo": senales[i][2]}
+            for i in (f[8] or [])
+            if i in senales
+        ]
+        resultado.append(d)
+    return resultado, int(total), {k: int(v) for k, v in por_estado.items()}
+
+
+def idea(idea_id: int) -> dict | None:
+    """Solo lo que hace falta para confirmar una acción sobre una idea."""
+    filas = _filas("select id, titulo, estado from fabrica.ideas where id = %s", (idea_id,))
+    return dict(zip(("id", "titulo", "estado"), filas[0], strict=True)) if filas else None
+
+
+TIPOS_SENAL = ("necesidad", "queja", "aprendizaje", "tendencia", "ruido")
+
+
+def senales(tipo: str | None, pagina: int) -> tuple[list[dict], int, dict[str, int]]:
+    """Señales del mercado por tipo (o todas menos el ruido), el total de ese filtro y el recuento por tipo."""
+    donde, par = ("where tipo = %s", (tipo,)) if tipo else ("where tipo <> 'ruido'", ())
+    with conexion() as con:
+        filas = con.execute(
+            "select id, fuente, url, origen, left(texto, 400), tipo, tema, publicado, capturada_en"
+            f" from fabrica.senales {donde} order by coalesce(publicado, capturada_en) desc, id desc"
+            " limit %s offset %s",
+            (*par, POR_PAGINA, max(pagina - 1, 0) * POR_PAGINA),
+        ).fetchall()
+        total = con.execute(f"select count(*) from fabrica.senales {donde}", par).fetchone()[0]
+        por_tipo = dict(
+            con.execute("select tipo, count(*) from fabrica.senales group by tipo").fetchall()
+        )
+    claves = ("id", "fuente", "url", "origen", "texto", "tipo", "tema", "publicado", "capturada")
+    return (
+        [dict(zip(claves, f, strict=True)) for f in filas],
+        int(total),
+        {k: int(v) for k, v in por_tipo.items()},
+    )

@@ -91,6 +91,17 @@ def decidir(idea_id: int, estado: str) -> bool:
         return cur.rowcount == 1
 
 
+def retirar(idea_id: int) -> bool:
+    """Descarta una idea ya guardada (aún sin producir). False si no existe o no está guardada."""
+    with conexion() as con:
+        cur = con.execute(
+            "update fabrica.ideas set estado = 'descartada', decidida_en = now()"
+            " where id = %s and estado = 'guardada'",
+            (idea_id,),
+        )
+        return cur.rowcount == 1
+
+
 def por_estado(estado: str) -> list[IdeaGuardada]:
     with conexion() as con:
         filas = con.execute(

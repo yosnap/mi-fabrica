@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block titulo %}Confirmar{% endblock %}
+{% block contenido %}
+<h1>Descartar la idea</h1>
+<p><strong>{{ idea.titulo }}</strong></p>
+<p>Pasará a descartadas y la fábrica no la producirá.</p>
+<div class="barra-acciones">
+  <form method="post" action="/ideas/{{ idea.id }}/{{ accion }}"><input type="hidden" name="volver" value="{{ destino }}"><button type="submit" class="boton boton-peligro">Sí, descartar</button></form>
+  <a class="boton boton-suave" href="{{ destino }}">Cancelar</a>
+</div>
+{% endblock %}
