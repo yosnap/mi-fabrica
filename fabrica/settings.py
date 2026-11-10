@@ -1,5 +1,6 @@
 """Configuración de la fábrica. Los secretos se leen del entorno o de ~/.config/mi-fabrica/env."""
 
+import json
 from pathlib import Path
 
 from pydantic import Field
@@ -141,5 +142,33 @@ def modelo_para(nivel: str, a: Settings) -> str:
         ) from None
 
 
+# Los interruptores del panel se guardan aparte del fichero de las claves, para no reescribir secretos.
+FICHERO_AJUSTES = FICHERO_USUARIO.parent / "panel-ajustes.json"
+OPCIONES_PUBLICACION = ("borrador", "programar")
+# Lo único que el panel puede cambiar: ajuste -> valores admitidos.
+INTERRUPTORES: dict[str, tuple] = {
+    "corrida_nocturna_activa": (True, False),
+    "shorts_automaticos": (True, False),
+    "producir_aunque_no_pase": (True, False),
+    "publicacion_modo": OPCIONES_PUBLICACION,
+}
+
+
+def ajustes_del_panel() -> dict:
+    """Valores elegidos en el panel. Un fichero ilegible o un valor ajeno se ignoran: nunca tumban la fábrica."""
+    try:
+        datos = json.loads(FICHERO_AJUSTES.read_text(encoding="utf-8"))
+        valores = datos.get("valores", {})
+    except (OSError, ValueError, AttributeError):
+        return {}
+    if not isinstance(valores, dict):
+        return {}
+    return {
+        k: v
+        for k, v in valores.items()
+        if k in INTERRUPTORES and any(v == ok and type(v) is type(ok) for ok in INTERRUPTORES[k])
+    }
+
+
 def cargar() -> Settings:
-    return Settings()
+    return Settings(**ajustes_del_panel())

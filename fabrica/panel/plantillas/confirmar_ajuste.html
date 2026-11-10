@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block titulo %}Confirmar{% endblock %}
+{% block contenido %}
+<h1>{{ etiqueta }}</h1>
+<p>{{ explicacion }}</p>
+<div class="barra-acciones">
+  <form method="post" action="/ajustes/{{ clave }}"><input type="hidden" name="valor" value="{{ valor_form }}"><button type="submit" class="boton {{ 'boton-peligro' if valor_form == 'programar' }}">Sí, cambiar</button></form>
+  <a class="boton boton-suave" href="/ajustes">Cancelar</a>
+</div>
+{% endblock %}

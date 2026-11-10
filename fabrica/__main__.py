@@ -194,8 +194,32 @@ def panel() -> None:
     if not a.panel_activo:
         typer.echo("El panel está desactivado (PANEL_ACTIVO=false).")
         raise typer.Exit(1)
+    from fabrica.panel import acceso
+
+    if not acceso.Acceso().hay_clave():
+        typer.echo("Aún no hay contraseña: créala con `fabrica panel-clave` para poder entrar.")
     typer.echo(f"Panel en {url(a)}")
     webbrowser.open(url(a))
+
+
+@app.command("panel-clave")
+def panel_clave() -> None:
+    """Crea o cambia la contraseña del panel. La escribes tú aquí y solo se guarda su resumen cifrado."""
+    from fabrica.panel import acceso
+
+    clave = typer.prompt(
+        f"Contraseña nueva (mínimo {acceso.MIN_CLAVE} caracteres)",
+        hide_input=True,
+        confirmation_prompt=True,
+    )
+    try:
+        acceso.guardar_clave(clave)
+    except acceso.ClaveInvalida as e:
+        typer.echo(str(e))
+        raise typer.Exit(1) from None
+    typer.echo(
+        f"Contraseña guardada en {acceso.FICHERO_ACCESO}. Las sesiones abiertas se han cerrado."
+    )
 
 
 @app.command()

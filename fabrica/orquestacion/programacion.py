@@ -41,13 +41,6 @@ def aplicar_programacion() -> None:
     DBOS.register_queue(COLA_VIDEO, concurrency=1)
     # Cada short espera tu aprobación hasta 7 días: sin límite de concurrencia, o bloquearía al siguiente.
     DBOS.register_queue(COLA_SHORTS)
-    entrada: ScheduleInput = {
-        "schedule_name": NOMBRE_PROGRAMACION,
-        "workflow_fn": disparador,
-        "schedule": ajustes.cron_nocturno,
-        "cron_timezone": ajustes.zona_horaria,
-        "automatic_backfill": False,  # los días en que el servicio estuvo parado no se recuperan,
-    }
     busqueda: ScheduleInput = {
         "schedule_name": NOMBRE_BUSQUEDA_VIDEOS,
         "workflow_fn": buscar_videos,
@@ -69,13 +62,32 @@ def aplicar_programacion() -> None:
         "cron_timezone": ajustes.zona_horaria,
         "automatic_backfill": False,
     }
-    fijas = [busqueda, vigilancia, descubrimiento]
-    if ajustes.corrida_nocturna_activa:
-        DBOS.apply_schedules([entrada, *fijas])
-        return
-    DBOS.apply_schedules(fijas)
-    # La programación ya guardada de arranques anteriores seguiría disparando: se quita.
+    DBOS.apply_schedules([busqueda, vigilancia, descubrimiento])
     try:
-        DBOS.delete_schedule(NOMBRE_PROGRAMACION)
-    except Exception:  # noqa: BLE001 - si no existía no hay nada que quitar
-        log.info("No había programación nocturna que quitar")
+        aplicar_nocturna()
+    except Exception:
+        log.exception("No se pudo ajustar la programación nocturna al arrancar")
+
+
+def aplicar_nocturna() -> None:
+    """Activa o quita solo la corrida nocturna según el ajuste actual.
+
+    Un fallo (la base, DBOS) se propaga: quien llama tiene que saber que la programación no cambió.
+    Quitar una programación que no existe no es un fallo.
+    """
+    ajustes = cargar()
+    if ajustes.corrida_nocturna_activa:
+        DBOS.apply_schedules(
+            [
+                {
+                    "schedule_name": NOMBRE_PROGRAMACION,
+                    "workflow_fn": disparador,
+                    "schedule": ajustes.cron_nocturno,
+                    "cron_timezone": ajustes.zona_horaria,
+                    "automatic_backfill": False,
+                }
+            ]
+        )
+        return
+    # La programación guardada de arranques anteriores seguiría disparando: se quita.
+    DBOS.delete_schedule(NOMBRE_PROGRAMACION)

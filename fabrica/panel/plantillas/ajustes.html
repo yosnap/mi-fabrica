@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block titulo %}Ajustes{% endblock %}
+{% block contenido %}
+<h1>Ajustes de la máquina</h1>
+{% if aviso %}<p class="aviso aviso-{{ aviso[0] }}" role="status">{{ aviso[1] }}</p>{% endif %}
+{% if error %}<p class="aviso aviso-error" role="alert">{{ error }}</p>{% endif %}
+{% if v %}
+<section aria-labelledby="t-int">
+  <h2 id="t-int">Interruptores</h2>
+  {% for i in v.interruptores %}
+  <article class="tarjeta idea">
+    <h3>{{ i.etiqueta }}</h3>
+    <p class="nota">{{ i.descripcion }}</p>
+    <p><strong>Ahora:</strong> {% if i.tipo == "modo" %}{{ i.valor }}{% else %}{{ "Activado" if i.valor else "Desactivado" }}{% endif %} <span class="nota">· {{ i.origen }}</span></p>
+    <div class="acciones-idea">
+      {% if i.tipo == "modo" %}
+        {% for opcion in ("borrador", "programar") %}{% if opcion != i.valor %}<a class="boton {{ 'boton-peligro' if opcion == 'programar' else 'boton-suave' }}" href="/ajustes/{{ i.clave }}/confirmar?valor={{ opcion }}">Cambiar a «{{ opcion }}»<span class="solo-lectores"> ({{ i.etiqueta }})</span></a>{% endif %}{% endfor %}
+      {% elif i.valor %}
+        <a class="boton boton-suave" href="/ajustes/{{ i.clave }}/confirmar?valor=off">Desactivar<span class="solo-lectores"> {{ i.etiqueta }}</span></a>
+      {% else %}
+        <a class="boton" href="/ajustes/{{ i.clave }}/confirmar?valor=on">Activar<span class="solo-lectores"> {{ i.etiqueta }}</span></a>
+      {% endif %}
+    </div>
+  </article>
+  {% endfor %}
+</section>
+
+<section aria-labelledby="t-dat">
+  <h2 id="t-dat">Ajustes (solo lectura)</h2>
+  <table>
+    <caption class="solo-lectores">Ajustes que no son secretos</caption>
+    <tbody>{% for nombre, valor in v.datos %}<tr><th scope="row">{{ nombre }}</th><td>{{ valor }}</td></tr>{% endfor %}</tbody>
+  </table>
+  <p class="nota">Se cambian en el fichero de ajustes de tu Mac y se aplican al reiniciar el servicio.</p>
+</section>
+
+<section aria-labelledby="t-cla">
+  <h2 id="t-cla">Claves</h2>
+  <ul class="lista-config">{% for nombre, ok in v.claves %}<li><span class="etiqueta {{ 'etiqueta-ok' if ok else 'etiqueta-falta' }}">{{ "Definida" if ok else "Falta" }}</span> {{ nombre }}</li>{% endfor %}</ul>
+  <p class="nota">Solo se muestra si algo está definido, nunca su valor.</p>
+</section>
+
+<section aria-labelledby="t-his">
+  <h2 id="t-his">Últimos cambios desde el panel</h2>
+  {% if v.historial %}
+  <table>
+    <caption class="solo-lectores">Historial de cambios</caption>
+    <thead><tr><th scope="col">Cuándo</th><th scope="col">Ajuste</th><th scope="col">Antes</th><th scope="col">Ahora</th></tr></thead>
+    <tbody>{% for h in v.historial %}<tr><td>{{ h.cuando }}</td><th scope="row">{{ h.clave }}</th><td>{{ h.de }}</td><td>{{ h.a }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="nota">Todavía no has cambiado nada desde el panel.</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}
