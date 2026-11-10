@@ -28,10 +28,10 @@
   {% endif %}
   <div class="acciones-idea">
     {% if i.estado == "propuesta" %}
-    <form method="post" action="/ideas/{{ i.id }}/guardar"><button type="submit" class="boton">Guardar<span class="solo-lectores"> {{ i.titulo }}</span></button></form>
-    <a class="boton boton-suave" href="/ideas/{{ i.id }}/confirmar/descartar">Descartar<span class="solo-lectores"> {{ i.titulo }}</span></a>
+    <form method="post" action="/ideas/{{ i.id }}/guardar"><input type="hidden" name="volver" value="{{ actual }}"><button type="submit" class="boton">Guardar<span class="solo-lectores"> {{ i.titulo }}</span></button></form>
+    <a class="boton boton-suave" href="/ideas/{{ i.id }}/confirmar/descartar?volver={{ actual|urlencode }}">Descartar<span class="solo-lectores"> {{ i.titulo }}</span></a>
     {% elif i.estado == "guardada" %}
-    <a class="boton boton-suave" href="/ideas/{{ i.id }}/confirmar/retirar">Descartar<span class="solo-lectores"> {{ i.titulo }}</span></a>
+    <a class="boton boton-suave" href="/ideas/{{ i.id }}/confirmar/retirar?volver={{ actual|urlencode }}">Descartar<span class="solo-lectores"> {{ i.titulo }}</span></a>
     {% endif %}
   </div>
 </article>

@@ -240,3 +240,93 @@ def test_consulta_de_senales_filtra_por_tipo_y_oculta_el_ruido_por_defecto(monke
         assert "where tipo = %s" in primera[0] and primera[1][0] == tipo
     else:
         assert "tipo <> 'ruido'" in primera[0]
+
+
+def test_tras_una_accion_se_vuelve_al_mismo_filtro_y_pagina():
+    f = Falsa()
+    c = cliente(f.op())
+    form = {"content-type": "application/x-www-form-urlencoded"}
+    r = c.post(
+        "/ideas/1/guardar",
+        content="volver=%2Fideas%3Festado%3Dpropuesta%26pagina%3D2",
+        headers=form,
+    )
+    assert r.headers["location"] == "/ideas?estado=propuesta&pagina=2&aviso=hecho"
+    # un aviso viejo del destino no se acumula
+    r = c.post(
+        "/ideas/1/guardar",
+        content="volver=%2Fideas%3Festado%3Dpropuesta%26aviso%3Dnohecho",
+        headers=form,
+    )
+    assert r.headers["location"] == "/ideas?estado=propuesta&aviso=hecho"
+
+
+@pytest.mark.parametrize(
+    "malo",
+    [
+        "https://malvado.example",
+        "//malvado.example",
+        "/corridas",
+        "/ideas/../corridas",
+        "javascript:alert(1)",
+        "/ideas?a=<x>",
+        "/ideasx",
+        "",
+    ],
+)
+def test_el_destino_de_vuelta_solo_puede_ser_la_lista_de_ideas(malo):
+    from urllib.parse import quote
+
+    c = cliente(Falsa().op())
+    r = c.post(
+        "/ideas/1/guardar",
+        content=f"volver={quote(malo, safe='')}",
+        headers={"content-type": "application/x-www-form-urlencoded"},
+    )
+    assert r.headers["location"] == "/ideas?aviso=hecho"
+
+
+def test_los_formularios_y_la_confirmacion_conservan_el_filtro():
+    c = cliente(Falsa().op())
+    html = c.get("/ideas?estado=propuesta&pagina=2").text
+    assert 'name="volver" value="/ideas?estado=propuesta&amp;pagina=2"' in html
+    assert "confirmar/descartar?volver=/ideas%3Festado%3Dpropuesta%26pagina%3D2" in html
+    conf = c.get(
+        "/ideas/1/confirmar/descartar?volver=/ideas%3Festado%3Dpropuesta%26pagina%3D2"
+    ).text
+    assert (
+        'value="/ideas?estado=propuesta&amp;pagina=2"' in conf
+        and 'href="/ideas?estado=propuesta&amp;pagina=2"' in conf
+    )
+    # un volver malicioso en la confirmación se cambia por la lista
+    conf = c.get("/ideas/1/confirmar/descartar?volver=https://malvado.example").text
+    assert "malvado" not in conf
+
+
+def test_la_vista_por_defecto_pone_primero_las_propuestas(monkeypatch):
+    from contextlib import contextmanager
+
+    sqls = []
+
+    class Cursor:
+        def __init__(self, filas):
+            self.filas = filas
+
+        def fetchall(self):
+            return self.filas
+
+        def fetchone(self):
+            return self.filas[0]
+
+    class Con:
+        def execute(self, sql, par=()):
+            sqls.append(sql)
+            return Cursor([(0,)] if "count(*)" in sql and "group by" not in sql else [])
+
+    @contextmanager
+    def falsa():
+        yield Con()
+
+    monkeypatch.setattr(consultas, "conexion", falsa)
+    consultas.ideas(None, 1)
+    assert "order by (estado = 'propuesta') desc, puntuacion desc, id limit" in sqls[0]

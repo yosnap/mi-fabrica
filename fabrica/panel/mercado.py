@@ -1,8 +1,10 @@
 """Páginas de ideas de contenido y señales del mercado."""
 
 import logging
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from urllib.parse import parse_qs, parse_qsl, urlencode
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -15,13 +17,26 @@ from fabrica.panel.lectura import Lecturas
 log = logging.getLogger("fabrica.panel")
 
 ESTADOS_IDEA = ("propuesta", "guardada", "producida", "descartada")
-# acción -> (estado que exige la idea, función de repositorio)
 CON_CONFIRMACION = {"descartar", "retirar"}
 AVISOS = {
     "hecho": ("ok", "Hecho."),
     "nohecho": ("error", "No se pudo: ya estaba decidida o no existe."),
     "error": ("error", "No se pudo guardar. Inténtalo de nuevo en un momento."),
 }
+
+
+# A dónde vuelve el usuario tras una acción: solo la propia lista de ideas (con su filtro y página).
+DESTINO = re.compile(r"^/ideas(\?[A-Za-z0-9_=&%.\-]{0,200})?$")
+
+
+def _destino(valor: str | None) -> str:
+    return valor if valor and DESTINO.match(valor) else "/ideas"
+
+
+def _con_aviso(destino: str, codigo: str) -> str:
+    ruta, _, consulta = destino.partition("?")
+    parametros = [(k, v) for k, v in parse_qsl(consulta) if k != "aviso"]
+    return f"{ruta}?{urlencode([*parametros, ('aviso', codigo)])}"
 
 
 def _real_decidir(idea_id: int, estado: str) -> bool:
@@ -48,14 +63,18 @@ class OperacionesMercado:
     lecturas: Lecturas = field(default_factory=Lecturas)
 
 
+def _filtro(estado: str | None, n: int) -> list[tuple[str, str]]:
+    return ([("estado", estado)] if estado else []) + ([("pagina", str(n))] if n > 1 else [])
+
+
 def crear_router(plantillas: Jinja2Templates, op: OperacionesMercado) -> APIRouter:
     r = APIRouter()
 
     def pagina(request: Request, nombre: str, activa: str, **contexto):
         return plantillas.TemplateResponse(request, nombre, {"pagina": activa, **contexto})
 
-    def volver(codigo: str) -> RedirectResponse:
-        return RedirectResponse(f"/ideas?aviso={codigo}", status_code=303)
+    def volver(codigo: str, destino: str = "/ideas") -> RedirectResponse:
+        return RedirectResponse(_con_aviso(_destino(destino), codigo), status_code=303)
 
     @r.get("/ideas", response_class=HTMLResponse)
     def lista(request: Request):
@@ -83,23 +102,31 @@ def crear_router(plantillas: Jinja2Templates, op: OperacionesMercado) -> APIRout
             n=n,
             por_pagina=consultas.POR_PAGINA,
             aviso=AVISOS.get(request.query_params.get("aviso", "")),
+            actual="/ideas" + (f"?{urlencode(filtro)}" if (filtro := _filtro(estado, n)) else ""),
         )
 
     @r.get("/ideas/{idea_id}/confirmar/{accion}", response_class=HTMLResponse)
     def confirmar(request: Request, idea_id: int, accion: str):
         if accion not in CON_CONFIRMACION:
             return HTMLResponse("No existe esa acción.", status_code=404)
+        destino = _destino(request.query_params.get("volver"))
         try:
-            idea = op.idea(idea_id)
-        except Exception:  # noqa: BLE001
-            return volver("error")
+            idea = op.lecturas.obtener(("idea", idea_id), lambda: op.idea(idea_id))
+        except Exception as e:  # noqa: BLE001
+            log.warning("El panel no pudo leer la idea %s: %s", idea_id, e)
+            return volver("error", destino)
+        # La acción tiene que corresponder al estado actual de la idea.
         esperado = "propuesta" if accion == "descartar" else "guardada"
         if idea is None or idea["estado"] != esperado:
-            return volver("nohecho")
-        return pagina(request, "confirmar_idea.html", "ideas", idea=idea, accion=accion)
+            return volver("nohecho", destino)
+        return pagina(
+            request, "confirmar_idea.html", "ideas", idea=idea, accion=accion, destino=destino
+        )
 
     @r.post("/ideas/{idea_id}/{accion}")
-    def accionar(idea_id: int, accion: str) -> RedirectResponse:
+    async def accionar(request: Request, idea_id: int, accion: str) -> RedirectResponse:
+        datos = parse_qs((await request.body()).decode("utf-8", "replace"))
+        destino = (datos.get("volver") or [""])[0]
         try:
             if accion == "guardar":
                 hecho = op.decidir(idea_id, "guardada")
@@ -108,12 +135,12 @@ def crear_router(plantillas: Jinja2Templates, op: OperacionesMercado) -> APIRout
             elif accion == "retirar":
                 hecho = op.retirar(idea_id)
             else:
-                return volver("nohecho")
+                return volver("nohecho", destino)
         except Exception:
             log.exception("No se pudo cambiar la idea %s", idea_id)
-            return volver("error")
+            return volver("error", destino)
         op.lecturas.invalidar()
-        return volver("hecho" if hecho else "nohecho")
+        return volver("hecho" if hecho else "nohecho", destino)
 
     @r.get("/senales", response_class=HTMLResponse)
     def senales(request: Request):

@@ -161,7 +161,7 @@ def ideas(estado: str | None, pagina: int) -> tuple[list[dict], int, dict[str, i
         filas = con.execute(
             "select id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, senales,"
             " estado, run_id, creada_en from fabrica.ideas"
-            f" {donde} order by puntuacion desc, id desc limit %s offset %s",
+            f" {donde} order by (estado = 'propuesta') desc, puntuacion desc, id limit %s offset %s",
             (*par, POR_PAGINA, max(pagina - 1, 0) * POR_PAGINA),
         ).fetchall()
         total = con.execute(f"select count(*) from fabrica.ideas {donde}", par).fetchone()[0]

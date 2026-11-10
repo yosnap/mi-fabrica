@@ -76,3 +76,32 @@ def test_borrar_la_corrida_borra_su_consumo(run_id):
     with repo.conexion() as con:
         con.execute("delete from fabrica.runs where run_id = %s", (run_id,))
     assert repo.coste_por_estacion(run_id) == {}
+
+
+def test_retirar_solo_descarta_ideas_guardadas_y_nunca_una_en_produccion():
+    from fabrica.ideas import repositorio as ideas
+
+    creadas = [
+        ideas.guardar(f"prueba-{uuid.uuid4().hex[:6]}", "g", "p", "e", "o", 5, [1, 2])
+        for _ in range(3)
+    ]
+    try:
+        propuesta, guardada, producida = creadas
+        assert ideas.decidir(guardada, "guardada")
+        assert ideas.decidir(producida, "guardada")
+        with repo.conexion() as con:
+            con.execute("update fabrica.ideas set estado = 'producida' where id = %s", (producida,))
+        assert not ideas.retirar(propuesta)  # una propuesta no se retira: se decide
+        assert not ideas.retirar(producida)  # una idea que ya se está produciendo, jamás
+        assert ideas.retirar(guardada)
+        assert not ideas.retirar(guardada)  # y no se repite
+        with repo.conexion() as con:
+            estados = dict(
+                con.execute(
+                    "select id, estado from fabrica.ideas where id = any(%s)", (creadas,)
+                ).fetchall()
+            )
+        assert estados == {propuesta: "propuesta", guardada: "descartada", producida: "producida"}
+    finally:
+        with repo.conexion() as con:
+            con.execute("delete from fabrica.ideas where id = any(%s)", (creadas,))
