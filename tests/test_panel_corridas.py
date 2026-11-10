@@ -11,6 +11,7 @@ from fabrica.settings import Settings
 
 AHORA = datetime(2026, 11, 10, 1, 0, tzinfo=UTC)
 RUN = "fabrica-2026-11-09-124344"
+SHORT = "short-2026-11-09-1"
 
 
 def detalle(estado="esperando_aprobacion", **extra):
@@ -58,6 +59,11 @@ class Falsa:
         self.tmp = tmp_path
         self.activo = True
         self.estado = "esperando_aprobacion"
+        self.detalles = {
+            RUN: lambda: detalle(self.estado),
+            SHORT: lambda: detalle(self.estado, id=SHORT, archivos=[], angulo=None),
+            "sin-reel-1": lambda: detalle(self.estado, id="sin-reel-1", archivos=[]),
+        }
 
     def op(self, **cambios) -> OperacionesCorridas:
         base = {
@@ -74,7 +80,8 @@ class Falsa:
                 ],
                 60,
             ),
-            "detalle": lambda r: detalle(self.estado) if r == RUN else None,
+            "detalle": lambda r: self.detalles.get(r, lambda: None)(),
+            "estado": lambda r: self.estado if r in self.detalles else None,
             "archivo": lambda r, i: (
                 {
                     1: ("carrusel", f"{RUN}/carrusel/slide-01.png"),
@@ -158,7 +165,9 @@ def test_el_detalle_muestra_guion_textos_y_ficheros_con_todo_escapado(f):
     assert "Claude &lt;i&gt;Code&lt;/i&gt;" in r.text and "Texto &lt;b&gt;x&lt;/b&gt;" in r.text
     assert "Pendiente de corregir (1)" in r.text and "NO superado" in r.text
     assert f"/corridas/{RUN}/archivos/2" in r.text  # el vídeo
-    assert "Aprobar" in r.text and "Rechazar" in r.text
+    assert f'/corridas/{RUN}/decision/aprobado"' in r.text
+    assert f"/corridas/{RUN}/decision/aprobado_sin_video" in r.text  # hay reel
+    assert f"/corridas/{RUN}/decision/rechazado" in r.text
 
 
 def test_sin_estado_de_espera_no_hay_botones_de_decision(f):
@@ -210,10 +219,7 @@ def test_la_confirmacion_no_cambia_nada_y_explica_el_modo(f):
     c = f.cliente()
     r = c.get(f"/corridas/{RUN}/decision/aprobado")
     assert r.status_code == 200 and "borradores" in r.text and f.enviadas == []
-    assert (
-        "archivará" in c.get(f"/corridas/{RUN}/decision/rechazado").text
-        or "archiva" in c.get(f"/corridas/{RUN}/decision/rechazado").text
-    )
+    assert "volverá a quedar disponible" in c.get(f"/corridas/{RUN}/decision/rechazado").text
     assert c.get(f"/corridas/{RUN}/decision/borrar").status_code == 404
 
 
@@ -324,3 +330,139 @@ def test_lecturas_guarda_un_rato_y_frena_tras_un_fallo():
     assert len(llamadas) == n
     reloj[0] += VIDA_FALLO + 1
     assert lecturas.obtener("c", leer) == "dato"
+
+
+def test_un_short_solo_admite_aprobar_o_rechazar(f):
+    c = f.cliente()
+    pagina = c.get(f"/corridas/{SHORT}").text
+    assert f'/corridas/{SHORT}/decision/aprobado"' in pagina and "aprobado_sin_video" not in pagina
+    assert c.get(f"/corridas/{SHORT}/decision/aprobado_sin_video").status_code == 404
+    r = c.post(f"/corridas/{SHORT}/decision/aprobado_sin_video")
+    assert r.headers["location"].endswith("noadmite") and f.enviadas == []
+    # en un short no hay idea que devolver
+    assert "volverá a quedar disponible" not in c.get(f"/corridas/{SHORT}/decision/rechazado").text
+    assert c.post(f"/corridas/{SHORT}/decision/aprobado").headers["location"].endswith("enviada")
+
+
+def test_sin_reel_no_se_ofrece_aprobar_sin_el_video(f):
+    c = f.cliente()
+    assert "aprobado_sin_video" not in c.get("/corridas/sin-reel-1").text
+    r = c.post("/corridas/sin-reel-1/decision/aprobado_sin_video")
+    assert r.headers["location"].endswith("noadmite")
+    assert f.enviadas == []
+
+
+def test_tras_enviar_la_decision_se_quitan_los_botones(f):
+    r = f.cliente().get(f"/corridas/{RUN}?aviso=enviada")
+    assert "Decisión enviada" in r.text and "/decision/" not in r.text
+
+
+def test_decidir_vacia_la_cache_de_lecturas(f):
+    llamadas = []
+
+    def det(r):
+        llamadas.append(r)
+        return detalle()
+
+    c = f.cliente(detalle=det)
+    c.get(f"/corridas/{RUN}")
+    c.get(f"/corridas/{RUN}")
+    assert len(llamadas) == 1  # la segunda salió de la caché
+    c.post(f"/corridas/{RUN}/decision/rechazado")
+    antes = len(llamadas)
+    c.get(f"/corridas/{RUN}")
+    assert len(llamadas) > antes  # tras decidir se vuelve a leer
+
+
+def test_el_filtro_de_publicaciones_incluye_los_estados_inciertos():
+    from fabrica.panel.corridas import ESTADOS_PUBLICACION
+
+    assert {"incierta", "enviando", "aprobada"} <= set(ESTADOS_PUBLICACION)
+
+
+def test_un_id_de_archivo_no_numerico_da_404_no_422(f):
+    assert f.cliente().get(f"/corridas/{RUN}/archivos/abc").status_code == 404
+
+
+def test_flujo_activo_distingue_muerto_de_error_pasajero(monkeypatch):
+    from types import SimpleNamespace
+
+    from dbos import DBOS
+    from dbos._error import DBOSNonExistentWorkflowError
+
+    from fabrica.orquestacion.arranque import VERSION_FLUJO
+    from fabrica.panel.corridas import _flujo_activo
+
+    def con(estado):
+        monkeypatch.setattr(
+            DBOS, "retrieve_workflow", lambda run_id: SimpleNamespace(get_status=lambda: estado)
+        )
+
+    con(SimpleNamespace(status="PENDING", app_version=VERSION_FLUJO))
+    assert _flujo_activo(RUN) is True
+    con(SimpleNamespace(status="PENDING", app_version="otra"))  # nadie lo va a recuperar
+    assert _flujo_activo(RUN) is False
+    con(SimpleNamespace(status="ERROR", app_version=VERSION_FLUJO))
+    assert _flujo_activo(RUN) is False
+
+    def no_existe(run_id):
+        raise DBOSNonExistentWorkflowError("send", run_id)
+
+    monkeypatch.setattr(DBOS, "retrieve_workflow", no_existe)
+    assert _flujo_activo(RUN) is False
+
+    def base_caida(run_id):
+        raise ConnectionError("base caída")
+
+    monkeypatch.setattr(DBOS, "retrieve_workflow", base_caida)
+    with pytest.raises(ConnectionError):  # un fallo pasajero no se disfraza de «flujo muerto»
+        _flujo_activo(RUN)
+
+
+def test_enviar_usa_una_clave_de_idempotencia_por_corrida(monkeypatch):
+    from dbos import DBOS
+
+    from fabrica.panel.corridas import _enviar
+
+    capturado = {}
+
+    def send(destino, mensaje, tema=None, **kw):
+        capturado.update(destino=destino, mensaje=mensaje, tema=tema, **kw)
+
+    monkeypatch.setattr(DBOS, "send", send)
+    _enviar(RUN, "aprobado")
+    assert capturado["idempotency_key"] == f"panel-{RUN}" and capturado["tema"] == "aprobacion"
+    assert (
+        capturado["mensaje"]["decision"] == "aprobado" and capturado["mensaje"]["canal"] == "panel"
+    )
+
+
+def test_el_detalle_de_una_corrida_usa_una_sola_conexion(monkeypatch):
+    from contextlib import contextmanager
+
+    from fabrica.panel import consultas
+
+    aperturas = []
+
+    class Cursor:
+        def __init__(self, filas):
+            self.filas = filas
+
+        def fetchall(self):
+            return self.filas
+
+    class Con:
+        def execute(self, sql, par=()):
+            if "from fabrica.runs" in sql:
+                return Cursor([(RUN, "esperando_aprobacion", AHORA, None, "IA")])
+            return Cursor([])
+
+    @contextmanager
+    def falsa():
+        aperturas.append(1)
+        yield Con()
+
+    monkeypatch.setattr(consultas, "conexion", falsa)
+    d = consultas.corrida(RUN)
+    assert d["id"] == RUN and d["archivos"] == [] and d["guion"] is None
+    assert len(aperturas) == 1

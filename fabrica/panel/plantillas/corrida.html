@@ -9,9 +9,7 @@
 
 {% if esperando %}
 <section class="barra-acciones" aria-label="Decisión">
-  <a class="boton" href="/corridas/{{ c.id }}/decision/aprobado">Aprobar</a>
-  <a class="boton boton-suave" href="/corridas/{{ c.id }}/decision/aprobado_sin_video">Aprobar sin el vídeo</a>
-  <a class="boton boton-peligro" href="/corridas/{{ c.id }}/decision/rechazado">Rechazar</a>
+  {% for d in decisiones %}<a class="boton {{ 'boton-peligro' if d == 'rechazado' else ('boton-suave' if d == 'aprobado_sin_video') }}" href="/corridas/{{ c.id }}/decision/{{ d }}">{{ etiquetas[d] }}</a>{% endfor %}
   <p class="nota">Esta corrida espera tu decisión. Publicación en modo «{{ modo }}».</p>
 </section>
 {% endif %}

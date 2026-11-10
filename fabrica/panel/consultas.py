@@ -12,6 +12,12 @@ def _filas(sql: str, parametros: tuple = ()) -> list[tuple]:
         return con.execute(sql, parametros).fetchall()
 
 
+def estado_de(run_id: str) -> str | None:
+    """Solo el estado de la corrida: lo que hace falta para decidir si acepta una decisión."""
+    filas = _filas("select estado from fabrica.runs where run_id = %s", (run_id,))
+    return filas[0][0] if filas else None
+
+
 def corridas(pagina: int) -> tuple[list[dict], int]:
     """Corridas de más nueva a más antigua, con su título y coste en una sola consulta; y el total."""
     desde = max(pagina - 1, 0) * POR_PAGINA
@@ -28,23 +34,47 @@ def corridas(pagina: int) -> tuple[list[dict], int]:
 
 
 def corrida(run_id: str) -> dict[str, Any] | None:
-    """Todo lo de una corrida; `None` si no existe."""
-    base = _filas(
-        "select run_id, estado, iniciado, terminado, nicho from fabrica.runs where run_id = %s",
-        (run_id,),
-    )
-    if not base:
-        return None
-    r = base[0]
-    guion = _filas(
-        "select hook, teleprompter, qc, aprobado_qc, version from fabrica.guiones"
-        " where run_id = %s order by version desc limit 1",
-        (run_id,),
-    )
-    angulo = _filas(
-        "select titulo, puntuacion from fabrica.angulos where run_id = %s and elegido limit 1",
-        (run_id,),
-    )
+    """Todo lo de una corrida con una sola conexión; `None` si no existe."""
+    with conexion() as con:
+
+        def filas(sql: str, parametros: tuple) -> list[tuple]:
+            return con.execute(sql, parametros).fetchall()
+
+        base = filas(
+            "select run_id, estado, iniciado, terminado, nicho from fabrica.runs where run_id = %s",
+            (run_id,),
+        )
+        if not base:
+            return None
+        r = base[0]
+        guion = filas(
+            "select hook, teleprompter, qc, aprobado_qc, version from fabrica.guiones"
+            " where run_id = %s order by version desc limit 1",
+            (run_id,),
+        )
+        angulo = filas(
+            "select titulo, puntuacion from fabrica.angulos where run_id = %s and elegido limit 1",
+            (run_id,),
+        )
+        publicaciones = filas(
+            "select red, formato, estado, texto, error from fabrica.publicaciones"
+            " where run_id = %s order by formato, red",
+            (run_id,),
+        )
+        archivos = filas(
+            "select id, tipo, ruta, bytes from fabrica.artefactos where run_id = %s order by tipo, ruta",
+            (run_id,),
+        )
+        aprobaciones = filas(
+            "select decision, canal, decidido_por, decidido_en from fabrica.aprobaciones"
+            " where run_id = %s order by decidido_en",
+            (run_id,),
+        )
+        costes = filas(
+            "select estacion, coalesce(sum(coste_usd), 0) from fabrica.consumo_llm"
+            " where run_id = %s group by estacion order by 2 desc, 1",
+            (run_id,),
+        )
     return {
         "id": r[0],
         "estado": r[1],
@@ -65,35 +95,13 @@ def corrida(run_id: str) -> dict[str, Any] | None:
         ),
         "publicaciones": [
             {"red": f[0], "formato": f[1], "estado": f[2], "texto": f[3], "error": f[4]}
-            for f in _filas(
-                "select red, formato, estado, texto, error from fabrica.publicaciones"
-                " where run_id = %s order by formato, red",
-                (run_id,),
-            )
+            for f in publicaciones
         ],
-        "archivos": [
-            {"id": f[0], "tipo": f[1], "ruta": f[2], "bytes": f[3]}
-            for f in _filas(
-                "select id, tipo, ruta, bytes from fabrica.artefactos where run_id = %s order by tipo, ruta",
-                (run_id,),
-            )
-        ],
+        "archivos": [{"id": f[0], "tipo": f[1], "ruta": f[2], "bytes": f[3]} for f in archivos],
         "aprobaciones": [
-            {"decision": f[0], "canal": f[1], "por": f[2], "cuando": f[3]}
-            for f in _filas(
-                "select decision, canal, decidido_por, decidido_en from fabrica.aprobaciones"
-                " where run_id = %s order by decidido_en",
-                (run_id,),
-            )
+            {"decision": f[0], "canal": f[1], "por": f[2], "cuando": f[3]} for f in aprobaciones
         ],
-        "costes": [
-            {"estacion": f[0], "coste": f[1]}
-            for f in _filas(
-                "select estacion, coalesce(sum(coste_usd), 0) from fabrica.consumo_llm"
-                " where run_id = %s group by estacion order by 2 desc, 1",
-                (run_id,),
-            )
-        ],
+        "costes": [{"estacion": f[0], "coste": f[1]} for f in costes],
     }
 
 

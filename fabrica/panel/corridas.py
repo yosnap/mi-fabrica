@@ -43,31 +43,66 @@ AVISOS = {
             "Se puede archivar con la terminal."
         ),
     ),
-    "error": ("error", "No se pudo enviar la decisión. Inténtalo de nuevo en un momento."),
+    "noadmite": ("error", "Esa corrida no admite esa decisión."),
+    "error": (
+        "error",
+        "No se pudo enviar o comprobar la decisión. Inténtalo de nuevo en un momento.",
+    ),
 }
 ESTADOS_PUBLICACION = (
     "esperando_aprobacion",
+    "aprobada",
     "borrador",
+    "enviando",
     "programada",
     "publicada",
+    "incierta",
     "fallida",
     "cancelada",
 )
 
 
 def _flujo_activo(run_id: str) -> bool:
+    """¿Hay un flujo vivo, de esta versión, esperando la decisión?
+
+    Solo «no existe» cuenta como flujo muerto; cualquier otro fallo (la base, DBOS) se propaga para que
+    el panel diga que no pudo comprobarlo, no que el flujo está roto. Un flujo de otra versión sigue
+    «PENDING» pero nadie lo va a recuperar, así que tampoco vale.
+    """
     from dbos import DBOS
+    from dbos._error import DBOSNonExistentWorkflowError
+
+    from fabrica.orquestacion.arranque import VERSION_FLUJO
 
     try:
-        return DBOS.retrieve_workflow(run_id).get_status().status == "PENDING"
-    except Exception:  # noqa: BLE001 - sin el flujo no hay a quién enviarle la decisión
+        estado = DBOS.retrieve_workflow(run_id).get_status()
+    except DBOSNonExistentWorkflowError:
         return False
+    return estado.status == "PENDING" and estado.app_version == VERSION_FLUJO
 
 
 def _enviar(run_id: str, decision: str) -> None:
+    """Una sola decisión por corrida: decidir dos veces (doble clic, o a la vez por Telegram) no duplica."""
     from dbos import DBOS
 
-    DBOS.send(run_id, mensaje_aprobacion(decision, "paulo", "panel"), TEMA_APROBACION)
+    DBOS.send(
+        run_id,
+        mensaje_aprobacion(decision, "paulo", "panel"),
+        TEMA_APROBACION,
+        idempotency_key=f"panel-{run_id}",
+    )
+
+
+def decisiones_admitidas(run_id: str, datos: dict) -> tuple[str, ...]:
+    """Qué decisiones entiende el flujo de esa corrida.
+
+    El flujo del short trata todo lo que no sea «aprobado» como un rechazo, así que ahí «sin vídeo» no
+    existe. En la corrida normal solo tiene sentido si hay un reel que dejar fuera.
+    """
+    if run_id.startswith("short-"):
+        return ("aprobado", "rechazado")
+    hay_reel = any(a["tipo"] == "reel" for a in datos["archivos"])
+    return DECISIONES if hay_reel else ("aprobado", "rechazado")
 
 
 @dataclass
@@ -76,6 +111,7 @@ class OperacionesCorridas:
 
     lista: Callable[[int], tuple[list[dict], int]] = consultas.corridas
     detalle: Callable[[str], dict | None] = consultas.corrida
+    estado: Callable[[str], str | None] = consultas.estado_de
     archivo: Callable[[str, int], tuple[str, str] | None] = consultas.archivo
     publicaciones: Callable[[str | None, int], tuple[list[dict], int, dict[str, int]]] = (
         consultas.publicaciones
@@ -148,50 +184,61 @@ def crear_router(
             )
         if datos is None:
             return HTMLResponse("No existe esa corrida.", status_code=404)
-        esperando = datos["estado"] == ESTADO_ESPERA
+        codigo = request.query_params.get("aviso", "")
+        # Tras enviar la decisión se quitan los botones: una segunda decisión no cambiaría nada.
+        esperando = datos["estado"] == ESTADO_ESPERA and codigo != "enviada"
         return pagina(
             request,
             "corrida.html",
             "corridas",
             c=datos,
             error=None,
-            aviso=AVISOS.get(request.query_params.get("aviso", "")),
+            aviso=AVISOS.get(codigo),
             esperando=esperando,
+            decisiones=decisiones_admitidas(run_id, datos) if esperando else (),
             etiquetas=ETIQUETAS_DECISION,
             modo=ajustes().publicacion_modo,
         )
 
     @r.get("/corridas/{run_id}/archivos/{archivo_id}")
-    def descargar(run_id: str, archivo_id: int):
-        if not RUN_ID.match(run_id):
+    def descargar(run_id: str, archivo_id: str):
+        if not RUN_ID.match(run_id) or not archivo_id.isdigit():
             return Response("No existe.", status_code=404)
         try:
-            fila = op.archivo(run_id, archivo_id)
+            fila = op.archivo(run_id, int(archivo_id))
         except Exception:  # noqa: BLE001
             return Response("No se ha podido leer.", status_code=503)
         ruta = _ruta_segura(ajustes().artefactos_dir, fila[1]) if fila else None
         tipo = TIPOS_ARCHIVO.get(ruta.suffix.lower()) if ruta else None
         if ruta is None or tipo is None:
             return Response("No existe.", status_code=404)
-        cabeceras = (
-            {"Content-Disposition": f'attachment; filename="{ruta.name}"'}
-            if tipo == "application/pdf"
-            else {}
-        )
-        return FileResponse(ruta, media_type=tipo, headers=cabeceras)
+        if tipo == "application/pdf":
+            return FileResponse(
+                ruta, media_type=tipo, filename=ruta.name, content_disposition_type="attachment"
+            )
+        return FileResponse(ruta, media_type=tipo)
 
     @r.get("/corridas/{run_id}/decision/{decision}", response_class=HTMLResponse)
     def confirmar(request: Request, run_id: str, decision: str):
         if decision not in DECISIONES or not RUN_ID.match(run_id):
             return HTMLResponse("No existe esa acción.", status_code=404)
+        try:
+            datos = leer(("corrida", run_id), lambda: op.detalle(run_id))
+        except Exception as e:  # noqa: BLE001
+            log.warning("El panel no pudo leer la corrida %s: %s", run_id, e)
+            return RedirectResponse(f"/corridas/{run_id}?aviso=error", status_code=303)
+        if datos is None or decision not in decisiones_admitidas(run_id, datos):
+            return HTMLResponse("Esa corrida no admite esa acción.", status_code=404)
         return pagina(
             request,
             "decision.html",
             "corridas",
             run_id=run_id,
+            titulo=datos["angulo"]["titulo"] if datos["angulo"] else None,
             decision=decision,
             etiqueta=ETIQUETAS_DECISION[decision],
             modo=ajustes().publicacion_modo,
+            es_short=run_id.startswith("short-"),
         )
 
     @r.post("/corridas/{run_id}/decision/{decision}")
@@ -203,9 +250,11 @@ def crear_router(
             return RedirectResponse(f"/corridas/{run_id}?aviso={codigo}", status_code=303)
 
         try:
-            datos = op.detalle(run_id)
-            if datos is None or datos["estado"] != ESTADO_ESPERA:
+            if op.estado(run_id) != ESTADO_ESPERA:
                 return volver("noespera")
+            datos = leer(("corrida", run_id), lambda: op.detalle(run_id))
+            if datos is None or decision not in decisiones_admitidas(run_id, datos):
+                return volver("noadmite")
             if not op.flujo_activo(run_id):
                 return volver("sinflujo")
             op.enviar(run_id, decision)
