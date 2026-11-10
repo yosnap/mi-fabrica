@@ -118,3 +118,20 @@ def rendimiento() -> list[tuple[int, str, str, int, float | None, datetime | Non
             " where c.estado = 'aprobado' group by c.id order by c.id"
         ).fetchall()
     return [tuple(f) for f in filas]  # type: ignore[misc]
+
+
+def detalle() -> list[dict]:
+    """Todos los competidores con su motivo y, si hay piezas, cuántas y su media de vistas (para el panel)."""
+    with conexion() as con:
+        filas = con.execute(
+            "select c.id, c.plataforma, c.nombre, c.url, c.estado, coalesce(c.motivo, ''),"
+            " count(p.id), avg(p.vistas)::float8"
+            " from fabrica.competidores c left join fabrica.piezas_vigiladas p on p.competidor_id = c.id"
+            " group by c.id order by c.plataforma, c.id"
+        ).fetchall()
+    claves = ("id", "plataforma", "nombre", "url", "estado", "motivo", "piezas", "media")
+    return [dict(zip(claves, f, strict=True)) for f in filas]
+
+
+def uno(competidor_id: int) -> dict | None:
+    return next((c for c in detalle() if c["id"] == competidor_id), None)

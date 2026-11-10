@@ -11,7 +11,7 @@ from fabrica.settings import Settings, modelo_para
 from fabrica.vigilancia.cuentas_web import CuentasWeb
 from fabrica.vigilancia.descubrir import Buscar, descubrir
 from fabrica.vigilancia.enlaces import REDES, cuentas_enlazadas
-from fabrica.vigilancia.modelos import Candidato
+from fabrica.vigilancia.modelos import Candidato, ErrorFuente
 from fabrica.vigilancia.reddit import Reddit
 from fabrica.vigilancia.tiktok import TikTok
 from fabrica.vigilancia.vigilar import Obtener, ResultadoVigilancia, vigilar
@@ -143,6 +143,31 @@ def anadir_tiktok(usuario: str) -> str:
     competidor_id = repositorio.proponer(candidato, "añadido a mano por Paulo")
     if competidor_id is None:
         return f"{candidato.nombre} ya estaba en la lista (puede estar descartado: `fabrica competencia listar`)"
+    repositorio.decidir(competidor_id, "aprobado")
+    return f"{candidato.nombre} añadido y aprobado (id {competidor_id})"
+
+
+def anadir_cuenta(plataforma: str, usuario: str) -> str:
+    """Da de alta a mano una cuenta de X o Instagram como competidor ya aprobado.
+
+    No se comprueba que exista: esas redes aún no se pueden leer. Se valida solo que el usuario tenga forma de usuario.
+    """
+    from fabrica.vigilancia import repositorio
+    from fabrica.vigilancia.cuentas_web import URL_CUENTA, usuario_de_url
+
+    if plataforma not in ("x", "instagram"):
+        raise ErrorFuente("Solo se pueden añadir a mano cuentas de X o Instagram")
+    limpio = usuario.strip().removeprefix("@")
+    url = URL_CUENTA[plataforma].format(limpio)
+    # Debe ser exactamente un usuario: «ana/otra» o «ana?x» darían «ana» y no es lo que se escribió.
+    if len(limpio) < 2 or usuario_de_url(plataforma, url) != limpio:
+        raise ErrorFuente("Ese usuario no es válido")
+    candidato = Candidato(
+        plataforma=plataforma, identificador=limpio.lower(), nombre=f"@{limpio}", url=url
+    )
+    competidor_id = repositorio.proponer(candidato, "añadido a mano por Paulo")
+    if competidor_id is None:
+        return f"{candidato.nombre} ya estaba en la lista (puede estar descartado)"
     repositorio.decidir(competidor_id, "aprobado")
     return f"{candidato.nombre} añadido y aprobado (id {competidor_id})"
 
