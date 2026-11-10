@@ -84,25 +84,72 @@ def test_una_sesion_manipulada_o_inventada_no_vale(fichero):
     assert not a.sesion_valida(token)
 
 
-def test_limitador_bloquea_tras_cinco_fallos_y_se_libera():
+def test_el_limitador_reserva_cada_intento_y_se_libera_con_el_tiempo():
     reloj = [0.0]
     lim = Limitador(reloj=lambda: reloj[0])
-    for _ in range(modulo.INTENTOS - 1):
-        lim.fallo()
-    assert not lim.bloqueado()
-    lim.fallo()
-    assert lim.bloqueado()
+    assert [lim.reservar() for _ in range(modulo.INTENTOS)] == [True] * modulo.INTENTOS
+    assert lim.reservar() is False and lim.bloqueado()
     reloj[0] += modulo.BLOQUEO_S + 1
-    assert not lim.bloqueado()
+    assert not lim.bloqueado() and lim.reservar() is True
 
 
-def test_un_acierto_borra_los_fallos_anteriores():
+def test_un_acierto_devuelve_los_intentos_gastados():
     lim = Limitador()
     for _ in range(modulo.INTENTOS - 1):
-        lim.fallo()
+        assert lim.reservar()
     lim.acierto()
-    lim.fallo()
-    assert not lim.bloqueado()
+    assert all(lim.reservar() for _ in range(modulo.INTENTOS))
+
+
+def test_con_muchos_intentos_a_la_vez_solo_pasan_los_permitidos():
+    import threading
+
+    lim = Limitador()
+    resultados: list[bool] = []
+    barrera = threading.Barrier(40)
+
+    def intento():
+        barrera.wait()
+        resultados.append(lim.reservar())
+
+    hilos = [threading.Thread(target=intento) for _ in range(40)]
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join()
+    assert sum(resultados) == modulo.INTENTOS
+
+
+def test_la_misma_contrasena_con_otra_normalizacion_unicode_entra(tmp_path):
+    import unicodedata
+
+    f = tmp_path / "a.json"
+    guardar_clave(unicodedata.normalize("NFC", "contraseña-larga-ñandú"), f)
+    a = Acceso(exigido=True, fichero=f)
+    assert a.verificar(unicodedata.normalize("NFD", "contraseña-larga-ñandú"))
+
+
+def test_el_login_aguanta_una_rafaga_de_peticiones_simultaneas(fichero):
+    import threading
+
+    c, _ = app_con_login(fichero)
+    codigos: list[int] = []
+
+    def peticion():
+        codigos.append(c.post("/entrar", content="clave=mal-mal-mal-mal", headers=FORM).status_code)
+
+    hilos = [threading.Thread(target=peticion) for _ in range(30)]
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join()
+    assert codigos.count(401) == modulo.INTENTOS and codigos.count(429) == 30 - modulo.INTENTOS
+
+
+def test_un_cuerpo_enorme_en_la_entrada_se_rechaza(fichero):
+    c, _ = app_con_login(fichero)
+    r = c.post("/entrar", content="clave=" + "x" * 20000, headers=FORM)
+    assert r.status_code == 413 and "set-cookie" not in r.headers
 
 
 def app_con_login(fichero, ops=None):
@@ -191,7 +238,8 @@ def test_salir_borra_la_sesion(fichero):
     assert c.get("/").status_code == 200
     r = c.post("/salir")
     assert r.headers["location"] == "/entrar"
-    c.cookies.clear()
+    borrada = r.headers["set-cookie"].lower()  # lo borra el servidor, no el test
+    assert "panel_sesion=" in borrada and ("max-age=0" in borrada or "1970" in borrada)
     assert c.get("/").status_code == 303
 
 

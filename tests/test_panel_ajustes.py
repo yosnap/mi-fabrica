@@ -319,15 +319,37 @@ def test_aplicar_nocturna_activa_o_quita_solo_esa_programacion(monkeypatch):
     monkeypatch.setattr(
         programacion.DBOS, "apply_schedules", lambda s: aplicadas.append(s), raising=False
     )
-
-    def borrar(nombre):
-        borradas.append(nombre)
-        raise RuntimeError("no existía")
-
-    monkeypatch.setattr(programacion.DBOS, "delete_schedule", borrar, raising=False)
-    programacion.aplicar_nocturna()  # desactivada: quita la programación y no falla aunque no exista
+    monkeypatch.setattr(
+        programacion.DBOS, "delete_schedule", lambda n: borradas.append(n), raising=False
+    )
+    programacion.aplicar_nocturna()  # desactivada: quita la programación
     assert borradas == [programacion.NOMBRE_PROGRAMACION] and aplicadas == []
     ajustes.guardar("corrida_nocturna_activa", True)
     programacion.aplicar_nocturna()
     assert [s["schedule_name"] for s in aplicadas[0]] == [programacion.NOMBRE_PROGRAMACION]
     assert aplicadas[0][0]["schedule"] == cargar().cron_nocturno
+
+
+def test_si_no_se_puede_quitar_la_programacion_el_fallo_llega_a_quien_llama(monkeypatch):
+    from fabrica.orquestacion import programacion
+
+    def cae(nombre):
+        raise ConnectionError("base caída")
+
+    monkeypatch.setattr(programacion.DBOS, "delete_schedule", cae, raising=False)
+    with pytest.raises(ConnectionError):  # el panel dirá «no se pudo aplicar», no «hecho»
+        programacion.aplicar_nocturna()
+
+
+def test_al_arrancar_un_fallo_con_la_nocturna_no_impide_que_la_fabrica_funcione(monkeypatch):
+    from fabrica.orquestacion import programacion
+
+    monkeypatch.setattr(programacion.DBOS, "register_queue", lambda *a, **k: None, raising=False)
+    monkeypatch.setattr(programacion.DBOS, "apply_schedules", lambda s: None, raising=False)
+    monkeypatch.setattr(
+        programacion.DBOS,
+        "delete_schedule",
+        lambda n: (_ for _ in ()).throw(ConnectionError("x")),
+        raising=False,
+    )
+    programacion.aplicar_programacion()  # no lanza

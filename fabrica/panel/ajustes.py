@@ -12,6 +12,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
 
 from fabrica import settings
 from fabrica.settings import INTERRUPTORES, Settings, cargar, proveedor_activo
@@ -230,15 +231,15 @@ def crear_router(plantillas: Jinja2Templates, op: OperacionesAjustes) -> APIRout
         if permitidos is None or not any(valor == v and type(valor) is type(v) for v in permitidos):
             return volver("invalido")
         try:
-            if op.actual(clave) == valor:
+            if await run_in_threadpool(op.actual, clave) == valor:
                 return volver("igual")
-            op.guardar(clave, valor)
+            await run_in_threadpool(op.guardar, clave, valor)
         except Exception:
             log.exception("No se pudo guardar el ajuste %s", clave)
             return volver("error")
         if clave == "corrida_nocturna_activa":
             try:
-                op.aplicar_programacion()
+                await run_in_threadpool(op.aplicar_programacion)
             except Exception:
                 log.exception("Guardado, pero no se pudo aplicar la programación nocturna")
                 return volver("sinaplicar")

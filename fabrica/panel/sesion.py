@@ -6,10 +6,12 @@ from urllib.parse import parse_qs
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
 
 from fabrica.panel.acceso import COOKIE, DURACION_SESION_S, Acceso
 
 log = logging.getLogger("fabrica.panel")
+MAX_CUERPO = 8192
 
 
 def crear_router(plantillas: Jinja2Templates, acceso: Acceso) -> APIRouter:
@@ -31,14 +33,19 @@ def crear_router(plantillas: Jinja2Templates, acceso: Acceso) -> APIRouter:
 
     @r.post("/entrar")
     async def entrar(request: Request):
-        if acceso.limitador.bloqueado():
+        # Primero se reserva el intento: si hay más gastados de la cuenta, ni se lee el cuerpo ni se calcula nada.
+        if not acceso.limitador.reservar():
             return pagina(
                 request, "Demasiados intentos. Espera unos minutos y vuelve a probar.", 429
             )
-        datos = parse_qs((await request.body())[:2048].decode("utf-8", "replace"))
-        clave = (datos.get("clave") or [""])[0]
-        if not acceso.verificar(clave):
-            acceso.limitador.fallo()
+        cuerpo = b""
+        async for trozo in request.stream():
+            cuerpo += trozo
+            if len(cuerpo) > MAX_CUERPO:
+                return pagina(request, "La petición es demasiado grande.", 413)
+        clave = (parse_qs(cuerpo.decode("utf-8", "replace")).get("clave") or [""])[0]
+        # scrypt tarda decenas de milisegundos: en otro hilo, para no bloquear el resto del panel.
+        if not await run_in_threadpool(acceso.verificar, clave):
             log.warning("Intento de entrada al panel con contraseña incorrecta")
             return pagina(request, "Contraseña incorrecta.", 401)
         acceso.limitador.acierto()

@@ -246,6 +246,7 @@ def _guion_suspenso(monkeypatch, producir_aunque_no_pase: bool):
             "aprobado": False,
             "notas": {"voz": 7, "sin_humo": 3, "claridad": 8},
             "problemas": ["No consta en tus hechos: «lo hago yo»"],
+            "producir_aunque_no_pase": producir_aunque_no_pase,
         },
     )
     monkeypatch.setattr(
@@ -278,3 +279,16 @@ def test_con_producir_aunque_no_pase_se_produce_y_se_pregunta_como_antes(monkeyp
     with pytest.raises(ZeroDivisionError):
         _corrida()
     assert producidos == []  # no se paró antes de llegar al carrusel
+
+
+def test_cambiar_el_interruptor_con_la_corrida_a_medias_no_cambia_su_camino(monkeypatch):
+    """El valor se registró dentro del paso del guion: si Paulo lo cambia en el panel mientras la corrida
+    está a medias, al recuperarse sigue el mismo camino y los pasos ya guardados siguen coincidiendo."""
+    _reg, producidos = _guion_suspenso(monkeypatch, producir_aunque_no_pase=False)
+    monkeypatch.setattr(
+        flujo,
+        "cargar",
+        lambda: SimpleNamespace(dias_caducidad_aprobacion=1, producir_aunque_no_pase=True),
+    )
+    assert _corrida() == "guion_no_paso"
+    assert producidos == []

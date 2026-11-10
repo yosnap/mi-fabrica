@@ -12,7 +12,9 @@ import hmac
 import json
 import os
 import secrets
+import threading
 import time
+import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 
@@ -35,7 +37,10 @@ class ClaveInvalida(ValueError):
 
 
 def _resumen(clave: str, sal: bytes) -> bytes:
-    return hashlib.scrypt(clave.encode("utf-8"), salt=sal, **SCRYPT)
+    # NFC: la misma contraseña tecleada con otro teclado o sistema (é como una letra o como e + tilde)
+    # tiene que dar el mismo resumen.
+    normalizada = unicodedata.normalize("NFC", clave)
+    return hashlib.scrypt(normalizada.encode("utf-8"), salt=sal, **SCRYPT)
 
 
 def guardar_clave(clave: str, fichero: Path | None = None) -> None:
@@ -74,25 +79,35 @@ def _leer(fichero: Path | None = None) -> dict | None:
 
 
 class Limitador:
-    """Tras unos cuantos fallos seguidos bloquea los intentos un rato (una sola persona usa el panel)."""
+    """Reserva cada intento ANTES de comprobarlo: pasados unos cuantos en la ventana, el resto se rechaza
+    sin llegar a comprobar nada, aunque lleguen todos a la vez. Una sola persona usa el panel."""
 
     def __init__(self, reloj: Callable[[], float] = time.monotonic) -> None:
         self._reloj = reloj
-        self._fallos: list[float] = []
+        self._cerrojo = threading.Lock()
+        self._intentos: list[float] = []
         self._bloqueado_hasta = 0.0
 
     def bloqueado(self) -> bool:
         return self._reloj() < self._bloqueado_hasta
 
-    def fallo(self) -> None:
-        ahora = self._reloj()
-        self._fallos = [t for t in self._fallos if ahora - t < VENTANA_S] + [ahora]
-        if len(self._fallos) >= INTENTOS:
-            self._bloqueado_hasta = ahora + BLOQUEO_S
-            self._fallos = []
+    def reservar(self) -> bool:
+        """True si este intento puede seguir adelante. Cuenta como gastado aunque luego acierte o falle."""
+        with self._cerrojo:
+            ahora = self._reloj()
+            if ahora < self._bloqueado_hasta:
+                return False
+            self._intentos = [t for t in self._intentos if ahora - t < VENTANA_S]
+            if len(self._intentos) >= INTENTOS:
+                self._bloqueado_hasta = ahora + BLOQUEO_S
+                self._intentos = []
+                return False
+            self._intentos.append(ahora)
+            return True
 
     def acierto(self) -> None:
-        self._fallos = []
+        with self._cerrojo:
+            self._intentos = []
 
 
 class Acceso:

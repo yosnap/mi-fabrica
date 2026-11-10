@@ -63,11 +63,18 @@ def aplicar_programacion() -> None:
         "automatic_backfill": False,
     }
     DBOS.apply_schedules([busqueda, vigilancia, descubrimiento])
-    aplicar_nocturna()
+    try:
+        aplicar_nocturna()
+    except Exception:
+        log.exception("No se pudo ajustar la programación nocturna al arrancar")
 
 
 def aplicar_nocturna() -> None:
-    """Activa o quita solo la corrida nocturna según el ajuste actual. Se usa al arrancar y desde el panel."""
+    """Activa o quita solo la corrida nocturna según el ajuste actual.
+
+    Un fallo (la base, DBOS) se propaga: quien llama tiene que saber que la programación no cambió.
+    Quitar una programación que no existe no es un fallo.
+    """
     ajustes = cargar()
     if ajustes.corrida_nocturna_activa:
         DBOS.apply_schedules(
@@ -82,8 +89,5 @@ def aplicar_nocturna() -> None:
             ]
         )
         return
-    # La programación ya guardada de arranques anteriores seguiría disparando: se quita.
-    try:
-        DBOS.delete_schedule(NOMBRE_PROGRAMACION)
-    except Exception:  # noqa: BLE001 - si no existía no hay nada que quitar
-        log.info("No había programación nocturna que quitar")
+    # La programación guardada de arranques anteriores seguiría disparando: se quita.
+    DBOS.delete_schedule(NOMBRE_PROGRAMACION)
