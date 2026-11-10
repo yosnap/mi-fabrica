@@ -353,3 +353,9 @@ def test_al_arrancar_un_fallo_con_la_nocturna_no_impide_que_la_fabrica_funcione(
         raising=False,
     )
     programacion.aplicar_programacion()  # no lanza
+
+
+def test_la_version_del_flujo_se_subio_al_anadir_el_paso_de_los_shorts():
+    from fabrica.orquestacion.arranque import VERSION_FLUJO
+
+    assert int(VERSION_FLUJO) >= 5

@@ -39,6 +39,7 @@ class Registro:
 
         poner(flujo, "generar_shorts", shorts)
         poner(flujo, "enviar_mensaje", lambda i, t: self.mensajes.append(t))
+        poner(flujo, "shorts_activos_paso", lambda: flujo.cargar().shorts_automaticos)
 
 
 def test_el_mapa_va_entre_el_analisis_y_el_montaje(monkeypatch):
@@ -96,3 +97,24 @@ def test_un_fallo_avisa_y_se_propaga(monkeypatch):
         flujo.procesar_video_largo.__wrapped__("/v.mp4")
     assert "Whisper no arranca" in r.mensajes[0]
     assert "v.mp4" in r.mensajes[0]
+
+
+def test_el_interruptor_de_los_shorts_se_lee_en_un_paso_registrado():
+    """El paso es de DBOS: su resultado queda guardado y, al recuperarse el flujo, no se vuelve a leer el
+    ajuste. Sin esto, cambiar el interruptor con un vídeo a medias rompería la recuperación."""
+    import inspect
+
+    paso = flujo.shorts_activos_paso
+    assert "dbos_func_decorator_info" in vars(
+        paso
+    )  # lo marca @DBOS.step() y DBOS registra su resultado
+    fuente = inspect.getsource(flujo._shorts_no_fatal)
+    assert "shorts_activos_paso()" in fuente and "cargar()" not in fuente
+
+
+def test_con_el_interruptor_cambiado_a_media_corrida_se_sigue_el_valor_registrado(monkeypatch):
+    r = Registro(monkeypatch)
+    monkeypatch.setattr(flujo, "shorts_activos_paso", lambda: False)  # valor ya registrado
+    monkeypatch.setenv("SHORTS_AUTOMATICOS", "true")  # Paulo lo enciende después
+    flujo._procesar("/v.mp4", "id")
+    assert r.shorts == []
