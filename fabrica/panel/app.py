@@ -49,7 +49,7 @@ def _origen_permitido(request: Request) -> bool:
     origen = request.headers.get("origin")
     if origen is None:
         return True
-    return _anfitrion(origen.removeprefix("http://").removeprefix("https://")) in HOSTS_PERMITIDOS
+    return origen.split("://", 1)[-1] == request.headers.get("host")
 
 
 def crear_app(

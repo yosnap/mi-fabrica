@@ -7,6 +7,8 @@ from fabrica.panel.app import crear_app
 from fabrica.panel.competidores import Operaciones
 from fabrica.panel.tareas import Tareas
 from fabrica.settings import Settings
+from fabrica.vigilancia.modelos import ErrorFuente
+from fabrica.vigilancia.servicio import CuentaYaExiste
 
 FILAS = [
     {
@@ -58,7 +60,11 @@ class Falsa:
         def anadir(p, u):
             self.llamadas.append(("anadir", p, u))
             if u == "mal/usuario":
-                raise ValueError("no válido")
+                raise ErrorFuente("no válido")
+            if u == "repetida":
+                raise CuentaYaExiste("ya estaba")
+            if u == "rota":
+                raise RuntimeError("base caída")
             return f"@{u} añadido y aprobado (id 9)"
 
         base = dict(  # noqa: C408
@@ -135,6 +141,13 @@ def test_anadir_lee_el_formulario_y_valida():
         headers={"content-type": "application/x-www-form-urlencoded"},
     )
     assert r.headers["location"].endswith("invalido")
+    for usuario, aviso in (("repetida", "yaexiste"), ("rota", "error")):
+        r = c.post(
+            "/competidores/anadir",
+            content=f"plataforma=x&usuario={usuario}",
+            headers={"content-type": "application/x-www-form-urlencoded"},
+        )
+        assert r.headers["location"].endswith(aviso)
     r = c.post(
         "/competidores/anadir",
         content="",
@@ -171,7 +184,10 @@ def test_revisar_corre_en_segundo_plano_y_solo_una_a_la_vez():
     assert arrancada.wait(2)
     assert c.post("/competidores/revisar").headers["location"].endswith("ocupado")
     pagina = c.get("/competidores")
-    assert 'http-equiv="refresh"' in pagina.text and "En marcha" in pagina.text
+    assert "En marcha" in pagina.text and "actualizar la página" in pagina.text
+    assert (
+        'http-equiv="refresh"' not in pagina.text
+    )  # recargar solo borraría lo que se esté escribiendo
     salir.set()
     for _ in range(100):
         if op.tareas.en_curso is None:
@@ -239,11 +255,13 @@ def test_anadir_cuenta_valida_el_usuario(monkeypatch, plataforma, usuario, valid
     from fabrica.vigilancia.servicio import anadir_cuenta
 
     guardados = []
-    monkeypatch.setattr(repositorio, "proponer", lambda c, m: guardados.append(c) or 7)
-    monkeypatch.setattr(repositorio, "decidir", lambda i, e: True)
+    monkeypatch.setattr(
+        repositorio, "proponer", lambda c, m, aprobado=False: guardados.append((c, aprobado)) or 7
+    )
     if valido:
         assert "añadido y aprobado" in anadir_cuenta(plataforma, usuario)
-        assert guardados[0].identificador == usuario.removeprefix("@").lower()
+        assert guardados[0][0].identificador == usuario.removeprefix("@").lower()
+        assert guardados[0][1] is True  # el alta es de una sola sentencia
     else:
         with pytest.raises(ErrorFuente):
             anadir_cuenta(plataforma, usuario)
@@ -254,5 +272,64 @@ def test_anadir_cuenta_ya_existente(monkeypatch):
     from fabrica.vigilancia import repositorio
     from fabrica.vigilancia.servicio import anadir_cuenta
 
-    monkeypatch.setattr(repositorio, "proponer", lambda c, m: None)
-    assert "ya estaba" in anadir_cuenta("x", "ana")
+    monkeypatch.setattr(repositorio, "proponer", lambda c, m, aprobado=False: None)
+    with pytest.raises(CuentaYaExiste):
+        anadir_cuenta("x", "ana")
+
+
+def test_una_base_lenta_se_lee_una_vez_y_no_cuelga_cada_pagina():
+    llamadas = []
+
+    def lenta():
+        llamadas.append(1)
+        raise RuntimeError("tiempo agotado")
+
+    c = cliente(Falsa().op(detalle=lenta))
+    for _ in range(3):
+        assert "No se han podido leer" in c.get("/competidores").text
+    assert len(llamadas) == 1
+
+
+def test_la_lista_se_guarda_unos_segundos_y_un_cambio_la_refresca():
+    llamadas = []
+
+    def detalle():
+        llamadas.append(1)
+        return FILAS
+
+    c = cliente(Falsa().op(detalle=detalle))
+    c.get("/competidores")
+    c.get("/competidores")
+    assert len(llamadas) == 1
+    c.post("/competidores/2/aprobar")
+    c.get("/competidores")
+    assert len(llamadas) == 2
+
+
+def test_flojea_mira_tambien_la_ultima_publicacion(monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from fabrica.panel.competidores import _real_flojas
+
+    antigua = datetime.now(UTC) - timedelta(days=200)
+    filas = [
+        {
+            "id": 1,
+            "plataforma": "youtube",
+            "nombre": "Parado",
+            "estado": "aprobado",
+            "piezas": 5,
+            "media": 1000.0,
+            "ultima": antigua,
+        },
+        {
+            "id": 2,
+            "plataforma": "youtube",
+            "nombre": "Activo",
+            "estado": "aprobado",
+            "piezas": 5,
+            "media": 1000.0,
+            "ultima": datetime.now(UTC),
+        },
+    ]
+    assert list(_real_flojas(filas)) == ["Parado"]

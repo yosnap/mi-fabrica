@@ -147,6 +147,10 @@ def anadir_tiktok(usuario: str) -> str:
     return f"{candidato.nombre} añadido y aprobado (id {competidor_id})"
 
 
+class CuentaYaExiste(ErrorFuente):
+    """La cuenta ya estaba en la lista, en cualquier estado."""
+
+
 def anadir_cuenta(plataforma: str, usuario: str) -> str:
     """Da de alta a mano una cuenta de X o Instagram como competidor ya aprobado.
 
@@ -165,10 +169,9 @@ def anadir_cuenta(plataforma: str, usuario: str) -> str:
     candidato = Candidato(
         plataforma=plataforma, identificador=limpio.lower(), nombre=f"@{limpio}", url=url
     )
-    competidor_id = repositorio.proponer(candidato, "añadido a mano por Paulo")
+    competidor_id = repositorio.proponer(candidato, "añadido a mano por Paulo", aprobado=True)
     if competidor_id is None:
-        return f"{candidato.nombre} ya estaba en la lista (puede estar descartado)"
-    repositorio.decidir(competidor_id, "aprobado")
+        raise CuentaYaExiste(f"{candidato.nombre} ya estaba en la lista (puede estar descartado)")
     return f"{candidato.nombre} añadido y aprobado (id {competidor_id})"
 
 

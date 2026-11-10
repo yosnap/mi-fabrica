@@ -1,6 +1,7 @@
 """Páginas de competidores: ver por estado y aprobar, descartar, dejar de vigilar, añadir y revisar."""
 
 import logging
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -21,7 +22,9 @@ AVISOS = {
     "hecho": ("ok", "Hecho."),
     "nohecho": ("error", "No se pudo: ya estaba decidido o no existe."),
     "anadido": ("ok", "Cuenta añadida y aprobada."),
-    "invalido": ("error", "Ese usuario no es válido o ya estaba en la lista."),
+    "invalido": ("error", "Ese usuario no es válido."),
+    "yaexiste": ("error", "Esa cuenta ya estaba en la lista (puede estar descartada)."),
+    "error": ("error", "No se pudo guardar. Inténtalo de nuevo en un momento."),
     "revision": ("ok", "Revisión lanzada. Puede tardar unos minutos."),
     "ocupado": ("error", "Ya hay una tarea en marcha."),
 }
@@ -62,12 +65,45 @@ def _real_flojas(filas: list[dict]) -> dict[str, str]:
     from fabrica.vigilancia.servicio import cuentas_flojas
 
     brutas = [
-        (f["id"], f["plataforma"], f["nombre"], f["piezas"], f["media"], None)
+        (f["id"], f["plataforma"], f["nombre"], f["piezas"], f["media"], f["ultima"])
         for f in filas
         if f["estado"] == "aprobado"
     ]
-    # `cuentas_flojas` también mira la última publicación: sin ese dato solo juzga por vistas.
     return dict(cuentas_flojas(brutas, datetime.now(UTC)))
+
+
+VIDA_LECTURA = 5.0
+VIDA_FALLO = 30.0
+
+
+class Lectura:
+    """Guarda unos segundos la lista de competidores y, si la base falla, el fallo.
+
+    Así una base lenta no cuelga cada página durante casi un minuto y cargar la lista no abre una
+    conexión por cada clic. Cualquier cambio la invalida.
+    """
+
+    def __init__(self, leer: Callable[[], list[dict]]) -> None:
+        self._leer = leer
+        self._valor: list[dict] | None = None
+        self._error: Exception | None = None
+        self._hasta = 0.0
+
+    def obtener(self) -> list[dict]:
+        ahora = time.monotonic()
+        if ahora >= self._hasta:
+            try:
+                self._valor, self._error = self._leer(), None
+                self._hasta = ahora + VIDA_LECTURA
+            except Exception as e:  # noqa: BLE001
+                self._valor, self._error = None, e
+                self._hasta = ahora + VIDA_FALLO
+        if self._error is not None:
+            raise self._error
+        return self._valor or []
+
+    def invalidar(self) -> None:
+        self._hasta = 0.0
 
 
 @dataclass
@@ -95,11 +131,12 @@ def crear_router(
     plantillas: Jinja2Templates, ajustes: Callable[[], Settings], op: Operaciones
 ) -> APIRouter:
     r = APIRouter()
+    lectura = Lectura(op.detalle)
 
     @r.get("/competidores", response_class=HTMLResponse)
     def lista(request: Request, aviso: str | None = None):
         try:
-            filas = op.detalle()
+            filas = lectura.obtener()
             flojas = op.flojas(filas)
             error = None
         except Exception as e:  # noqa: BLE001 - sin base la página avisa en vez de dar un 500
@@ -129,7 +166,7 @@ def crear_router(
         if accion not in CON_CONFIRMACION:
             return HTMLResponse("No existe esa acción.", status_code=404)
         try:
-            competidor = next((f for f in op.detalle() if f["id"] == competidor_id), None)
+            competidor = next((f for f in lectura.obtener() if f["id"] == competidor_id), None)
         except Exception:  # noqa: BLE001
             competidor = None
         if competidor is None:
@@ -153,11 +190,20 @@ def crear_router(
         usuario = (datos.get("usuario") or [""])[0]
         if plataforma not in PLATAFORMAS or not usuario.strip():
             return _volver("invalido")
+        from fabrica.vigilancia.modelos import ErrorFuente
+        from fabrica.vigilancia.servicio import CuentaYaExiste
+
         try:
-            texto = op.anadir(plataforma, usuario)
-        except Exception:  # noqa: BLE001 - usuario no válido o base caída
+            op.anadir(plataforma, usuario)
+        except CuentaYaExiste:
+            return _volver("yaexiste")
+        except ErrorFuente:
             return _volver("invalido")
-        return _volver("invalido" if "ya estaba" in texto else "anadido")
+        except Exception:
+            log.exception("No se pudo añadir la cuenta")
+            return _volver("error")
+        lectura.invalidar()
+        return _volver("anadido")
 
     @r.post("/competidores/{competidor_id}/{accion}")
     def accionar(competidor_id: int, accion: str) -> RedirectResponse:
@@ -168,8 +214,10 @@ def crear_router(
                 hecho = op.dejar(competidor_id)
             else:
                 hecho = op.decidir(competidor_id, ACCIONES[accion])  # type: ignore[arg-type]
-        except Exception:  # noqa: BLE001
+        except Exception:
+            log.exception("No se pudo cambiar el competidor %s", competidor_id)
             hecho = False
+        lectura.invalidar()
         return _volver("hecho" if hecho else "nohecho")
 
     return r

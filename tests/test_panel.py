@@ -146,6 +146,8 @@ def test_una_peticion_de_otro_origen_no_puede_cambiar_nada():
     assert c.post("/accion", headers={"sec-fetch-site": "cross-site"}).status_code == 403
     assert c.post("/accion", headers={"origin": "https://malvado.example"}).status_code == 403
     assert c.post("/accion", headers={"origin": "null"}).status_code == 403
+    assert c.post("/accion", headers={"origin": "http://localhost:3000"}).status_code == 403
+    assert c.post("/accion", headers={"origin": "http://127.0.0.1:9999"}).status_code == 403
     assert c.post("/accion", headers={"origin": "http://127.0.0.1:8742"}).status_code == 200
     assert c.post("/accion", headers={"sec-fetch-site": "same-origin"}).status_code == 200
 

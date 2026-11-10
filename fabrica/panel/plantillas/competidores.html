@@ -1,9 +1,8 @@
 {% extends "base.html" %}
 {% block titulo %}Competidores{% endblock %}
-{% block cabecera_extra %}{% if en_curso %}<meta http-equiv="refresh" content="10">{% endif %}{% endblock %}
-{% macro filas(lista, acciones) %}
+{% macro filas(lista, acciones, titulo) %}
   <table>
-    <caption class="solo-lectores">Competidores</caption>
+    <caption class="solo-lectores">{{ titulo }}</caption>
     <thead><tr><th scope="col">Cuenta</th><th scope="col">Red</th><th scope="col">Por qué</th><th scope="col">Piezas</th><th scope="col">Acciones</th></tr></thead>
     <tbody>
     {% for c in lista %}
@@ -39,18 +38,18 @@
   <p class="nota">Busca cuentas nuevas en la web y en los enlaces de YouTube, y avisa de las que flojean. Las nuevas aparecen abajo, por decidir.</p>
 </section>
 
-{% if en_curso %}<p class="aviso aviso-ok" role="status">En marcha: {{ en_curso }}. Esta página se actualiza sola.</p>
+{% if en_curso %}<p class="aviso aviso-ok" role="status">En marcha: {{ en_curso }}. Puede tardar unos minutos: <a href="/competidores">actualizar la página</a> para ver el resultado.</p>
 {% elif ultimo %}<section aria-labelledby="t-ultimo"><h2 id="t-ultimo">Última revisión ({{ ultimo.terminada.strftime("%Y-%m-%d %H:%M") }})</h2><pre class="resultado {{ 'resultado-error' if ultimo.fallo }}">{{ ultimo.texto }}</pre></section>{% endif %}
 
 <section aria-labelledby="t-propuestos">
   <h2 id="t-propuestos">Por decidir ({{ grupos.propuesto|length }})</h2>
-  {% if grupos.propuesto %}{{ filas(grupos.propuesto, [("aprobar", "Aprobar", false), ("descartar", "Descartar", false)]) }}
+  {% if grupos.propuesto %}{{ filas(grupos.propuesto, [("aprobar", "Aprobar", false), ("descartar", "Descartar", false)], "Competidores por decidir") }}
   {% else %}<p class="nota">No hay ninguna propuesta pendiente.</p>{% endif %}
 </section>
 
 <section aria-labelledby="t-aprobados">
   <h2 id="t-aprobados">Vigilados ({{ grupos.aprobado|length }})</h2>
-  {% if grupos.aprobado %}{{ filas(grupos.aprobado, [("dejar", "Dejar de vigilar", true)]) }}
+  {% if grupos.aprobado %}{{ filas(grupos.aprobado, [("dejar", "Dejar de vigilar", true)], "Competidores vigilados") }}
   {% else %}<p class="nota">No vigilas a nadie todavía.</p>{% endif %}
 </section>
 
