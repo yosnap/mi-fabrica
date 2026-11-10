@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from fabrica import marca
+from fabrica.panel.competidores import Operaciones, crear_router
 from fabrica.panel.datos import resumen_estado
 from fabrica.settings import Settings, cargar
 
@@ -48,12 +49,13 @@ def _origen_permitido(request: Request) -> bool:
     origen = request.headers.get("origin")
     if origen is None:
         return True
-    return _anfitrion(origen.removeprefix("http://").removeprefix("https://")) in HOSTS_PERMITIDOS
+    return origen.split("://", 1)[-1] == request.headers.get("host")
 
 
 def crear_app(
     ajustes: Callable[[], Settings] = cargar,
     estado: Callable[[Settings], dict[str, Any]] = resumen_estado,
+    competidores: Operaciones | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Panel de la fábrica", docs_url=None, redoc_url=None, openapi_url=None)
     plantillas = Jinja2Templates(directory=AQUI / "plantillas")
@@ -71,6 +73,8 @@ def crear_app(
         for nombre, valor in CABECERAS.items():
             respuesta.headers[nombre] = valor
         return respuesta
+
+    app.include_router(crear_router(plantillas, ajustes, competidores or Operaciones()))
 
     @app.get("/", response_class=HTMLResponse)
     def inicio(request: Request):

@@ -8,13 +8,14 @@ from fabrica.vigilancia.modelos import Candidato, Competidor, Pieza
 ESTADOS = ("propuesto", "aprobado", "descartado")
 
 
-def proponer(candidato: Candidato, motivo: str) -> int | None:
-    """Guarda el candidato como propuesto. Devuelve su id, o None si ya existía en cualquier estado
-    (un descartado no vuelve a proponerse)."""
+def proponer(candidato: Candidato, motivo: str, aprobado: bool = False) -> int | None:
+    """Guarda el candidato como propuesto (o ya aprobado, en una sola sentencia). Devuelve su id, o None
+    si ya existía en cualquier estado (un descartado no vuelve a proponerse)."""
     with conexion() as con:
         fila = con.execute(
             "insert into fabrica.competidores (plataforma, identificador, nombre, url, descripcion,"
-            " seguidores, motivo) values (%s, %s, %s, %s, %s, %s, %s)"
+            " seguidores, motivo, estado, decidido_en)"
+            " values (%s, %s, %s, %s, %s, %s, %s, %s, case when %s then now() end)"
             " on conflict (plataforma, identificador) do nothing returning id",
             (
                 candidato.plataforma,
@@ -24,6 +25,8 @@ def proponer(candidato: Candidato, motivo: str) -> int | None:
                 candidato.descripcion,
                 candidato.seguidores,
                 motivo,
+                "aprobado" if aprobado else "propuesto",
+                aprobado,
             ),
         ).fetchone()
     return int(fila[0]) if fila else None
@@ -118,3 +121,16 @@ def rendimiento() -> list[tuple[int, str, str, int, float | None, datetime | Non
             " where c.estado = 'aprobado' group by c.id order by c.id"
         ).fetchall()
     return [tuple(f) for f in filas]  # type: ignore[misc]
+
+
+def detalle() -> list[dict]:
+    """Todos los competidores con su motivo y, si hay piezas, cuántas y su media de vistas (para el panel)."""
+    with conexion() as con:
+        filas = con.execute(
+            "select c.id, c.plataforma, c.nombre, c.url, c.estado, coalesce(c.motivo, ''),"
+            " count(p.id), avg(p.vistas)::float8, max(p.publicado)"
+            " from fabrica.competidores c left join fabrica.piezas_vigiladas p on p.competidor_id = c.id"
+            " group by c.id order by c.plataforma, c.id"
+        ).fetchall()
+    claves = ("id", "plataforma", "nombre", "url", "estado", "motivo", "piezas", "media", "ultima")
+    return [dict(zip(claves, f, strict=True)) for f in filas]

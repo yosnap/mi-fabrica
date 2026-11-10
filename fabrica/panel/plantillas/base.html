@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block titulo %}Panel{% endblock %} · Fábrica CodeIA</title>
   <link rel="stylesheet" href="/estaticos/panel.css">
+  {% block cabecera_extra %}{% endblock %}
 </head>
 <body>
   <a class="saltar" href="#contenido">Saltar al contenido</a>
@@ -14,12 +15,13 @@
     <nav aria-label="Principal">
       <ul>
         <li><a href="/" {% if pagina == "inicio" %}aria-current="page"{% endif %}>Estado</a></li>
+        <li><a href="/competidores" {% if pagina == "competidores" %}aria-current="page"{% endif %}>Competidores</a></li>
       </ul>
     </nav>
   </header>
   <main id="contenido" tabindex="-1">
     {% block contenido %}{% endblock %}
   </main>
-  <footer class="pie">Solo en este ordenador · versión {{ datos.version if datos is defined else "" }}</footer>
+  <footer class="pie">Solo en este ordenador{% if datos is defined %} · versión {{ datos.version }}{% endif %}</footer>
 </body>
 </html>
