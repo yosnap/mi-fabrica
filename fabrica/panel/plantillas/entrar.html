@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block titulo %}Entrar{% endblock %}
+{% block contenido %}
+<h1>Entrar al panel</h1>
+{% if mensaje %}<p class="aviso aviso-error" role="alert">{{ mensaje }}</p>{% endif %}
+{% if hay_clave %}
+<form method="post" action="/entrar" class="formulario">
+  <label for="clave">Contraseña</label>
+  <input id="clave" name="clave" type="password" required autocomplete="current-password" maxlength="200" autofocus>
+  <button type="submit" class="boton">Entrar</button>
+</form>
+{% else %}
+<p class="aviso aviso-error" role="alert">Todavía no hay una contraseña configurada, así que nadie puede entrar.</p>
+<p>Créala tú en la terminal con este comando (la contraseña no pasa por ninguna otra parte):</p>
+<pre class="resultado">uv run fabrica panel-clave</pre>
+<p class="nota">Después recarga esta página.</p>
+{% endif %}
+{% endblock %}

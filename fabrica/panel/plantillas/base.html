@@ -12,7 +12,7 @@
   <header class="cabecera">
     <img src="/estaticos/logo-codeia.png" alt="" width="40" height="40">
     <p class="marca">Fábrica CodeIA</p>
-    <nav aria-label="Principal">
+    {% if request.state.sesion %}<nav aria-label="Principal">
       <ul>
         <li><a href="/" {% if pagina == "inicio" %}aria-current="page"{% endif %}>Estado</a></li>
         <li><a href="/corridas" {% if pagina == "corridas" %}aria-current="page"{% endif %}>Corridas</a></li>
@@ -21,8 +21,10 @@
         <li><a href="/piezas" {% if pagina == "piezas" %}aria-current="page"{% endif %}>Piezas</a></li>
         <li><a href="/ideas" {% if pagina == "ideas" %}aria-current="page"{% endif %}>Ideas</a></li>
         <li><a href="/senales" {% if pagina == "senales" %}aria-current="page"{% endif %}>Señales</a></li>
+        <li><a href="/ajustes" {% if pagina == "ajustes" %}aria-current="page"{% endif %}>Ajustes</a></li>
       </ul>
     </nav>
+    {% if request.state.exigido %}<form method="post" action="/salir" class="salir"><button type="submit" class="boton boton-suave">Salir</button></form>{% endif %}{% endif %}
   </header>
   <main id="contenido" tabindex="-1">
     {% block contenido %}{% endblock %}

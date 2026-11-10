@@ -115,6 +115,9 @@ def escribir_guion(run_id: str, angulo: dict) -> dict:
         "notas": final.veredicto.notas(),
         "problemas": final.problemas,
         "enfoque": r.enfoque_elegido.titulo,
+        # Se lee aquí, dentro del paso, y queda registrada: cambiar el interruptor con la corrida a medias
+        # no cambia el camino que sigue al recuperarse.
+        "producir_aunque_no_pase": ajustes.producir_aunque_no_pase,
     }
 
 
@@ -606,7 +609,7 @@ def _corrida(run_id: str, fecha: str) -> str:
         return "sin_ideas"
     marcar_estado(run_id, "produciendo")
     guion = escribir_guion(run_id, elegido)
-    if not guion["aprobado"] and not cargar().producir_aunque_no_pase:
+    if not guion["aprobado"] and not guion.get("producir_aunque_no_pase", False):
         return _parar_si_no_pasa(run_id, guion)
     carrusel = producir_carrusel(run_id)
     _aviso(enviar_album, run_id, carrusel["rutas"])
