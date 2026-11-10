@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from fabrica import marca
-from fabrica.panel import corridas
+from fabrica.panel import corridas, mercado
 from fabrica.panel.competidores import Operaciones, crear_router
 from fabrica.panel.datos import resumen_estado
 from fabrica.settings import Settings, cargar
@@ -58,6 +58,7 @@ def crear_app(
     estado: Callable[[Settings], dict[str, Any]] = resumen_estado,
     competidores: Operaciones | None = None,
     operaciones_corridas: corridas.OperacionesCorridas | None = None,
+    operaciones_mercado: mercado.OperacionesMercado | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Panel de la fábrica", docs_url=None, redoc_url=None, openapi_url=None)
     plantillas = Jinja2Templates(directory=AQUI / "plantillas")
@@ -81,6 +82,10 @@ def crear_app(
         corridas.crear_router(
             plantillas, ajustes, operaciones_corridas or corridas.OperacionesCorridas()
         )
+    )
+
+    app.include_router(
+        mercado.crear_router(plantillas, operaciones_mercado or mercado.OperacionesMercado())
     )
 
     @app.get("/", response_class=HTMLResponse)
