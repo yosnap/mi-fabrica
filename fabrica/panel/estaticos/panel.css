@@ -94,3 +94,11 @@ pre { max-width: 100%; }
 .etiqueta-idea-guardada { background: #0f3a2a; color: var(--ok); }
 .etiqueta-idea-descartada { background: #2a1d47; color: var(--suave); }
 .etiqueta-idea-producida { background: #1d2b4a; color: #a9c7ff; }
+
+/* Entrada y ajustes */
+.salir { margin: 0; }
+.tarjeta h3 { font-size: 18px; margin: 0 0 4px; }
+
+/* Entrada y ajustes */
+.salir { margin: 0; }
+.tarjeta h3 { font-size: 18px; margin: 0 0 4px; }

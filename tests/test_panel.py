@@ -218,3 +218,8 @@ def test_un_puerto_con_conexiones_cerradas_del_proceso_anterior_cuenta_como_libr
     cliente.close()
     escucha.close()
     assert _puerto_libre(puerto)
+
+
+def test_la_politica_de_referrer_permite_que_los_formularios_lleven_su_origen():
+    # Con «no-referrer» el navegador manda `Origin: null` en los formularios y el filtro los rechazaría.
+    assert cliente().get("/").headers["referrer-policy"] == "same-origin"
