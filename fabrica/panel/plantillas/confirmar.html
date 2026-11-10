@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block titulo %}Confirmar{% endblock %}
+{% block contenido %}
+<h1>{{ "Dejar de vigilar" if accion == "dejar" else "Descartar" }} a {{ c.nombre }}</h1>
+<p>{% if accion == "dejar" %}Dejará de vigilarse y pasará a descartados. Las piezas ya guardadas se conservan.{% else %}Pasará a descartados y la fábrica no volverá a proponerla.{% endif %}</p>
+<div class="barra-acciones">
+  <form method="post" action="/competidores/{{ c.id }}/{{ accion }}"><button type="submit" class="boton boton-peligro">Sí, {{ "dejar de vigilar" if accion == "dejar" else "descartar" }}</button></form>
+  <a class="boton boton-suave" href="/competidores">Cancelar</a>
+</div>
+{% endblock %}
