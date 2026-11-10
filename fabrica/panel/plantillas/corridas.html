@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_paginas.html" import paginas %}
+{% block titulo %}Corridas{% endblock %}
+{% block contenido %}
+<h1>Corridas</h1>
+{% if error %}<p class="aviso aviso-error" role="alert">{{ error }}</p>{% endif %}
+{% if filas %}
+<table>
+  <caption class="solo-lectores">Corridas de la más nueva a la más antigua</caption>
+  <thead><tr><th scope="col">Corrida</th><th scope="col">Tema</th><th scope="col">Estado</th><th scope="col">Inicio</th><th scope="col">Coste</th></tr></thead>
+  <tbody>
+  {% for c in filas %}
+    <tr>
+      <th scope="row"><a href="/corridas/{{ c.id }}">{{ c.id }}</a></th>
+      <td>{{ c.titulo or "—" }}</td>
+      <td><span class="etiqueta etiqueta-{{ c.estado }}">{{ c.estado.replace("_", " ") }}</span></td>
+      <td>{{ c.inicio.strftime("%Y-%m-%d %H:%M") }}</td>
+      <td>{{ "%.4f"|format(c.coste) }} USD</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{{ paginas("/corridas", n, total, por_pagina) }}
+{% elif not error %}<p class="nota">Aún no hay corridas.</p>{% endif %}
+{% endblock %}

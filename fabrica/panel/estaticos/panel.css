@@ -23,7 +23,7 @@ a:focus-visible, main:focus-visible { outline: 3px solid var(--magenta); outline
 .cabecera { display: flex; align-items: center; gap: 16px; padding: 12px 24px; border-bottom: 1px solid var(--borde); flex-wrap: wrap; }
 .cabecera img { border-radius: 8px; }
 .marca { margin: 0; font-weight: 800; font-size: 20px; flex: 1; }
-nav ul { display: flex; gap: 8px; list-style: none; margin: 0; padding: 0; }
+nav ul { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
 nav a { display: inline-block; padding: 8px 14px; border-radius: 999px; text-decoration: none; color: var(--texto); }
 nav a[aria-current="page"] { background: var(--violeta); }
 main { max-width: 1100px; margin: 0 auto; padding: 24px; }
@@ -69,3 +69,17 @@ select, input { font: inherit; padding: 8px 12px; border-radius: 10px; border: 1
 details summary { cursor: pointer; padding: 6px 0; }
 .lista-descartados { columns: 2 260px; padding-left: 20px; color: var(--suave); }
 @media (max-width: 640px) { .formulario { grid-template-columns: 1fr; } .formulario button { grid-column: 1; } table { display: block; overflow-x: auto; } }
+
+/* Corridas, publicaciones y piezas */
+.paginas { display: flex; gap: 16px; align-items: center; margin: 16px 0; }
+.filtros { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+.galeria { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 12px; }
+.galeria img { display: block; height: auto; border-radius: 10px; border: 1px solid var(--borde); }
+figure { margin: 0 0 16px; }
+video { max-width: 100%; height: auto; border-radius: 12px; background: #000; }
+details { margin: 8px 0; }
+details ul { color: var(--suave); }
+.etiqueta-esperando_aprobacion, .etiqueta-borrador, .etiqueta-programada { background: #3a2a05; color: #ffd27a; }
+.etiqueta-cancelada, .etiqueta-archivada { background: #2a1d47; color: var(--suave); }
+
+pre { max-width: 100%; }

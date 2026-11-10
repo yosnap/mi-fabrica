@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block titulo %}Confirmar{% endblock %}
+{% block contenido %}
+<h1>{{ etiqueta }} la corrida</h1>
+<p class="nota">{{ run_id }}</p>
+{% if decision == "rechazado" %}
+<p>La idea volverá a quedar disponible, las publicaciones pendientes se cancelan y la corrida se archiva.</p>
+{% else %}
+<p>{% if modo == "borrador" %}Se crearán los borradores en SocialBu y los lanzarás tú. Nada se publica solo.{% else %}Se programarán en SocialBu a la hora indicada en la configuración.{% endif %}{% if decision == "aprobado_sin_video" %} El reel no se enviará.{% endif %}</p>
+{% endif %}
+<div class="barra-acciones">
+  <form method="post" action="/corridas/{{ run_id }}/decision/{{ decision }}"><button type="submit" class="boton {{ 'boton-peligro' if decision == 'rechazado' }}">Sí, {{ etiqueta|lower }}</button></form>
+  <a class="boton boton-suave" href="/corridas/{{ run_id }}">Cancelar</a>
+</div>
+{% endblock %}
