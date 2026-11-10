@@ -172,11 +172,7 @@ def test_con_el_puerto_ocupado_no_arranca_ni_tumba(monkeypatch):
         ocupado.bind(("127.0.0.1", 0))
         ocupado.listen()
         puerto = ocupado.getsockname()[1]
-        assert (
-            arrancar_en_hilo(Settings(puerto_panel=max(puerto, 1024))) is None
-            if puerto >= 1024
-            else True
-        )
+        assert arrancar_en_hilo(Settings(puerto_panel=puerto)) is None
 
 
 def test_si_no_se_puede_construir_la_app_no_arranca_ni_tumba(monkeypatch):
