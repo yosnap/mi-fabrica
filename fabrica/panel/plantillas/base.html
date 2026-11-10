@@ -15,7 +15,10 @@
     <nav aria-label="Principal">
       <ul>
         <li><a href="/" {% if pagina == "inicio" %}aria-current="page"{% endif %}>Estado</a></li>
+        <li><a href="/corridas" {% if pagina == "corridas" %}aria-current="page"{% endif %}>Corridas</a></li>
+        <li><a href="/publicaciones" {% if pagina == "publicaciones" %}aria-current="page"{% endif %}>Publicaciones</a></li>
         <li><a href="/competidores" {% if pagina == "competidores" %}aria-current="page"{% endif %}>Competidores</a></li>
+        <li><a href="/piezas" {% if pagina == "piezas" %}aria-current="page"{% endif %}>Piezas</a></li>
       </ul>
     </nav>
   </header>
