@@ -11,8 +11,9 @@ POOL_DBOS = 4
 # súbela si cambias, añades, quitas o reordenas pasos anteriores a la espera de aprobación (los que
 # se añadan después de ella no rompen las corridas que esperan). La versión 3 añadió el reel antes
 # de la espera. Las corridas pendientes de la versión anterior no se recuperan con la nueva: revisa
-# que no haya ninguna esperando antes de subirla.
-VERSION_FLUJO = "4"
+# que no haya ninguna esperando antes de subirla. La versión 5 añadió el paso que lee el interruptor
+# de los shorts en el flujo del vídeo largo.
+VERSION_FLUJO = "5"
 
 
 def iniciar_dbos() -> None:
