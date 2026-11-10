@@ -18,7 +18,10 @@ def url(a: Settings) -> str:
 
 
 def _puerto_libre(puerto: int) -> bool:
+    """¿Se puede escuchar en el puerto? Con SO_REUSEADDR como uvicorn: sin él, las conexiones que deja el
+    proceso anterior al reiniciar el servicio hacen creer que el puerto sigue ocupado."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             s.bind((DIRECCION, puerto))
         except OSError:
