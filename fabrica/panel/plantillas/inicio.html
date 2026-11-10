@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block titulo %}Estado{% endblock %}
+{% block contenido %}
+<h1>Estado de la fábrica</h1>
+
+<section class="rejilla" aria-label="Resumen">
+  <article class="tarjeta">
+    <h2>Corrida nocturna</h2>
+    <p class="cifra">{{ "Activa" if datos.nocturna_activa else "En pausa" }}</p>
+    <p class="nota">Publicación en modo «{{ datos.modo_publicacion }}». Nada se publica sin que lo lances tú.</p>
+  </article>
+  <article class="tarjeta">
+    <h2>Coste de hoy</h2>
+    <p class="cifra">{{ datos.coste_hoy if datos.coste_hoy is not none else "—" }}</p>
+  </article>
+  <article class="tarjeta">
+    <h2>Competencia</h2>
+    {% if datos.competencia %}
+    <p class="cifra">{{ datos.competencia.aprobado }} vigilados</p>
+    <p class="nota">{{ datos.competencia.propuesto }} por decidir · {{ datos.competencia.descartado }} descartados · {{ datos.competencia.piezas }} piezas guardadas</p>
+    {% else %}<p class="nota">No se ha podido leer.</p>{% endif %}
+  </article>
+  <article class="tarjeta">
+    <h2>Señales del mercado</h2>
+    {% if datos.senales %}
+    <p class="cifra">{{ datos.senales.aprendizaje + datos.senales.necesidad + datos.senales.queja + datos.senales.tendencia }}</p>
+    <p class="nota">{{ datos.senales.aprendizaje }} de aprendizaje · {{ datos.senales.necesidad }} de necesidad · {{ datos.senales.queja }} quejas · {{ datos.senales.tendencia }} tendencias</p>
+    {% else %}<p class="nota">No se ha podido leer.</p>{% endif %}
+  </article>
+</section>
+
+<section aria-labelledby="t-corridas">
+  <h2 id="t-corridas">Últimas corridas</h2>
+  {% if datos.corridas %}
+  <table>
+    <caption class="solo-lectores">Últimas corridas con su estado y coste</caption>
+    <thead><tr><th scope="col">Corrida</th><th scope="col">Estado</th><th scope="col">Inicio</th><th scope="col">Coste</th></tr></thead>
+    <tbody>
+      {% for c in datos.corridas %}
+      <tr><th scope="row">{{ c.id }}</th><td><span class="etiqueta etiqueta-{{ c.estado }}">{{ c.estado }}</span></td><td>{{ c.inicio }}</td><td>{{ c.coste }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% elif datos.corridas is none %}<p class="nota">No se han podido leer las corridas.</p>
+  {% else %}<p class="nota">Aún no hay corridas.</p>{% endif %}
+</section>
+
+<section aria-labelledby="t-config">
+  <h2 id="t-config">Configuración</h2>
+  {% if datos.configuracion %}
+  <ul class="lista-config">
+    {% for nombre, ok in datos.configuracion %}
+    <li><span class="etiqueta {{ 'etiqueta-ok' if ok else 'etiqueta-falta' }}">{{ "Definida" if ok else "Falta" }}</span> {{ nombre }}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <p class="nota">Solo se muestra si algo está definido, nunca su valor.</p>
+</section>
+{% endblock %}
