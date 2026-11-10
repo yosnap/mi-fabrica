@@ -1,7 +1,6 @@
 """Páginas de competidores: ver por estado y aprobar, descartar, dejar de vigilar, añadir y revisar."""
 
 import logging
-import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -11,6 +10,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
+from fabrica.panel.lectura import Lecturas
 from fabrica.panel.tareas import Tareas
 from fabrica.settings import Settings
 
@@ -72,40 +72,6 @@ def _real_flojas(filas: list[dict]) -> dict[str, str]:
     return dict(cuentas_flojas(brutas, datetime.now(UTC)))
 
 
-VIDA_LECTURA = 5.0
-VIDA_FALLO = 30.0
-
-
-class Lectura:
-    """Guarda unos segundos la lista de competidores y, si la base falla, el fallo.
-
-    Así una base lenta no cuelga cada página durante casi un minuto y cargar la lista no abre una
-    conexión por cada clic. Cualquier cambio la invalida.
-    """
-
-    def __init__(self, leer: Callable[[], list[dict]]) -> None:
-        self._leer = leer
-        self._valor: list[dict] | None = None
-        self._error: Exception | None = None
-        self._hasta = 0.0
-
-    def obtener(self) -> list[dict]:
-        ahora = time.monotonic()
-        if ahora >= self._hasta:
-            try:
-                self._valor, self._error = self._leer(), None
-                self._hasta = ahora + VIDA_LECTURA
-            except Exception as e:  # noqa: BLE001
-                self._valor, self._error = None, e
-                self._hasta = ahora + VIDA_FALLO
-        if self._error is not None:
-            raise self._error
-        return self._valor or []
-
-    def invalidar(self) -> None:
-        self._hasta = 0.0
-
-
 @dataclass
 class Operaciones:
     """Lo que el panel puede hacer con los competidores; los tests lo sustituyen sin tocar la base."""
@@ -117,6 +83,7 @@ class Operaciones:
     revisar: Callable[[Settings], str] = _real_revisar
     flojas: Callable[[list[dict]], dict[str, str]] = _real_flojas
     tareas: Tareas = field(default_factory=Tareas)
+    lecturas: Lecturas = field(default_factory=Lecturas)
 
 
 def _aviso(codigo: str | None) -> tuple[str, str] | None:
@@ -131,12 +98,11 @@ def crear_router(
     plantillas: Jinja2Templates, ajustes: Callable[[], Settings], op: Operaciones
 ) -> APIRouter:
     r = APIRouter()
-    lectura = Lectura(op.detalle)
 
     @r.get("/competidores", response_class=HTMLResponse)
     def lista(request: Request, aviso: str | None = None):
         try:
-            filas = lectura.obtener()
+            filas = op.lecturas.obtener("competidores", op.detalle)
             flojas = op.flojas(filas)
             error = None
         except Exception as e:  # noqa: BLE001 - sin base la página avisa en vez de dar un 500
@@ -166,7 +132,14 @@ def crear_router(
         if accion not in CON_CONFIRMACION:
             return HTMLResponse("No existe esa acción.", status_code=404)
         try:
-            competidor = next((f for f in lectura.obtener() if f["id"] == competidor_id), None)
+            competidor = next(
+                (
+                    f
+                    for f in op.lecturas.obtener("competidores", op.detalle)
+                    if f["id"] == competidor_id
+                ),
+                None,
+            )
         except Exception:  # noqa: BLE001
             competidor = None
         if competidor is None:
@@ -202,7 +175,7 @@ def crear_router(
         except Exception:
             log.exception("No se pudo añadir la cuenta")
             return _volver("error")
-        lectura.invalidar()
+        op.lecturas.invalidar()
         return _volver("anadido")
 
     @r.post("/competidores/{competidor_id}/{accion}")
@@ -217,7 +190,7 @@ def crear_router(
         except Exception:
             log.exception("No se pudo cambiar el competidor %s", competidor_id)
             hecho = False
-        lectura.invalidar()
+        op.lecturas.invalidar()
         return _volver("hecho" if hecho else "nohecho")
 
     return r

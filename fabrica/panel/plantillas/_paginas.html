@@ -1,0 +1,10 @@
+{% macro paginas(ruta, n, total, por_pagina, extra="") %}
+{% set ultima = ((total + por_pagina - 1) // por_pagina) or 1 %}
+{% if ultima > 1 %}
+<nav class="paginas" aria-label="Páginas">
+  {% if n > 1 %}<a class="boton boton-suave" href="{{ ruta }}?pagina={{ n - 1 }}{{ extra }}">Anterior</a>{% endif %}
+  <span>Página {{ n }} de {{ ultima }}</span>
+  {% if n < ultima %}<a class="boton boton-suave" href="{{ ruta }}?pagina={{ n + 1 }}{{ extra }}">Siguiente</a>{% endif %}
+</nav>
+{% endif %}
+{% endmacro %}

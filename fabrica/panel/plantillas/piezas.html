@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "_paginas.html" import paginas %}
+{% block titulo %}Piezas vigiladas{% endblock %}
+{% block contenido %}
+<h1>Piezas vigiladas</h1>
+<p class="nota">Lo que publica la competencia que vigilas, de más a menos vistas.</p>
+{% if error %}<p class="aviso aviso-error" role="alert">{{ error }}</p>{% endif %}
+{% if filas %}
+<table>
+  <caption class="solo-lectores">Piezas vigiladas por vistas</caption>
+  <thead><tr><th scope="col">Pieza</th><th scope="col">Cuenta</th><th scope="col">Publicada</th><th scope="col">Vistas</th><th scope="col">Me gusta</th><th scope="col">Comentarios</th></tr></thead>
+  <tbody>
+  {% for p in filas %}
+    <tr>
+      <th scope="row"><a href="{{ p.url }}" rel="noreferrer noopener" target="_blank">{{ p.titulo or p.url }}<span class="solo-lectores"> (se abre en otra pestaña)</span></a></th>
+      <td>{{ p.competidor }} · {{ p.plataforma }}</td>
+      <td>{{ p.publicado.strftime("%Y-%m-%d") if p.publicado else "—" }}</td>
+      <td>{{ "{:,}".format(p.vistas).replace(",", ".") if p.vistas is not none else "—" }}</td>
+      <td>{{ "{:,}".format(p.likes).replace(",", ".") if p.likes is not none else "—" }}</td>
+      <td>{{ "{:,}".format(p.comentarios).replace(",", ".") if p.comentarios is not none else "—" }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{{ paginas("/piezas", n, total, por_pagina) }}
+{% elif not error %}<p class="nota">Aún no hay piezas guardadas.</p>{% endif %}
+{% endblock %}
