@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}Panel{% endblock %} · Fábrica CodeIA</title>
+  <link rel="stylesheet" href="/estaticos/panel.css">
+</head>
+<body>
+  <a class="saltar" href="#contenido">Saltar al contenido</a>
+  <header class="cabecera">
+    <img src="/estaticos/logo-codeia.png" alt="" width="40" height="40">
+    <p class="marca">Fábrica CodeIA</p>
+    <nav aria-label="Principal">
+      <ul>
+        <li><a href="/" {% if pagina == "inicio" %}aria-current="page"{% endif %}>Estado</a></li>
+      </ul>
+    </nav>
+  </header>
+  <main id="contenido" tabindex="-1">
+    {% block contenido %}{% endblock %}
+  </main>
+  <footer class="pie">Solo en este ordenador · versión {{ datos.version if datos is defined else "" }}</footer>
+</body>
+</html>

@@ -164,6 +164,11 @@ def servir() -> None:
         typer.echo("Bot de Telegram escuchando")
     else:
         typer.echo("Telegram sin configurar: aprueba con `fabrica aprobar <run_id>`")
+    from fabrica.panel.servidor import arrancar_en_hilo, url
+
+    panel = arrancar_en_hilo(a)
+    if panel is not None:
+        typer.echo(f"Panel en {url(a)}")
     for senal in (signal.SIGINT, signal.SIGTERM):
         signal.signal(senal, lambda *_: parar.set())
     typer.echo("Fábrica en marcha")
@@ -173,7 +178,24 @@ def servir() -> None:
             typer.echo("El hilo del bot de Telegram se ha parado; salgo para que me reinicien")
             DBOS.destroy()
             raise typer.Exit(1)
+    if panel is not None:
+        panel.should_exit = True
     DBOS.destroy()
+
+
+@app.command()
+def panel() -> None:
+    """Abre el panel visual en el navegador (lo sirve el proceso `servir`)."""
+    import webbrowser
+
+    from fabrica.panel.servidor import url
+
+    a = cargar()
+    if not a.panel_activo:
+        typer.echo("El panel está desactivado (PANEL_ACTIVO=false).")
+        raise typer.Exit(1)
+    typer.echo(f"Panel en {url(a)}")
+    webbrowser.open(url(a))
 
 
 @app.command()

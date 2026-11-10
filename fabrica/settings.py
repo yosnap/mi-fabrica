@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 FICHERO_USUARIO = Path.home() / ".config" / "mi-fabrica" / "env"
@@ -54,6 +55,9 @@ class Settings(BaseSettings):
     # que Paulo dé por publicables. `fabrica correr` sigue funcionando a mano.
     corrida_nocturna_activa: bool = False
     dias_caducidad_aprobacion: int = 7
+    # Panel visual: solo escucha en 127.0.0.1 y en un puerto fijo.
+    panel_activo: bool = True
+    puerto_panel: int = Field(8742, ge=1024, le=65535)
     # Competencia: vigilar a los aprobados cada madrugada y revisar la lista (cuentas nuevas y las que flojean) el día 1 de cada mes.
     cron_vigilancia: str = "0 4 * * *"
     cron_descubrimiento: str = "0 5 1 * *"
