@@ -124,9 +124,16 @@ def destino_paso(ruta: str) -> str:
     return str(proceso.destino_de(cargar(), Path(ruta)))
 
 
+@DBOS.step()
+def shorts_activos_paso() -> bool:
+    """Si los shorts están activados. Se lee dentro de un paso para que quede registrado: cambiar el
+    interruptor del panel con el vídeo a medias no cambia el camino que sigue al recuperarse."""
+    return cargar().shorts_automaticos
+
+
 def _shorts_no_fatal(destino: str, flujo_id: str) -> None:
     """Los shorts son un extra: el vídeo largo ya está subido y avisado, así que un fallo solo se anota."""
-    if not cargar().shorts_automaticos:
+    if not shorts_activos_paso():
         log.info("Shorts automáticos desactivados: no se producen los de %s", destino)
         return
     try:
