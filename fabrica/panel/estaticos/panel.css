@@ -83,3 +83,14 @@ details ul { color: var(--suave); }
 .etiqueta-cancelada, .etiqueta-archivada { background: #2a1d47; color: var(--suave); }
 
 pre { max-width: 100%; }
+
+/* Ideas y señales */
+.idea { margin-bottom: 16px; }
+.idea h2 { font-size: 20px; }
+.idea p { margin: 6px 0; }
+.acciones-idea { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.acciones-idea form { margin: 0; }
+.etiqueta-idea-propuesta { background: #3a2a05; color: #ffd27a; }
+.etiqueta-idea-guardada { background: #0f3a2a; color: var(--ok); }
+.etiqueta-idea-descartada { background: #2a1d47; color: var(--suave); }
+.etiqueta-idea-producida { background: #1d2b4a; color: #a9c7ff; }
