@@ -11,7 +11,7 @@ from dbos._error import DBOSAwaitedWorkflowCancelledError, DBOSWorkflowCancelled
 
 from fabrica.calidad import hechos as calidad_hechos
 from fabrica.canales.telegram import Telegram
-from fabrica.estaciones.carrusel import Carrusel, redactar_carrusel
+from fabrica.estaciones.carrusel import redactar_carrusel
 from fabrica.estaciones.guia import redactar_guia
 from fabrica.estaciones.guion import producir_guion
 from fabrica.estaciones.miniatura import redactar_miniaturas
@@ -121,33 +121,6 @@ def escribir_guion(run_id: str, angulo: dict) -> dict:
     }
 
 
-def _renderizar_para_reel(run_id: str, carrusel: Carrusel) -> None:
-    """Variante sin interfaz de carrusel (contador y pista) para el vídeo. Es opcional: si falla,
-    el reel usará las diapositivas normales."""
-    ajustes = cargar()
-    try:
-        rutas = renderizar(
-            carrusel, ajustes.artefactos_dir / run_id / "carrusel_reel", True, run_id
-        )
-        for i, ruta in enumerate(rutas):
-            repo.registrar_artefacto(
-                run_id,
-                "carrusel_reel",
-                str(ruta.relative_to(ajustes.artefactos_dir)),
-                sha256(ruta),
-                ruta.stat().st_size,
-                {
-                    "pagina": i + 1,
-                    "alt": carrusel.diapositivas[i].resumen(),
-                },
-            )
-    except Exception as e:  # noqa: BLE001 - las diapositivas del vídeo nunca tumban el carrusel
-        log.warning(
-            "No se pudieron renderizar las diapositivas del reel: %s: %s", type(e).__name__, e
-        )
-        _limpiar(ajustes, run_id, "carrusel_reel", "carrusel_reel")
-
-
 @DBOS.step(retries_allowed=True, max_attempts=2, interval_seconds=30)
 def producir_carrusel(run_id: str) -> dict:
     """Condensa el guion en un carrusel, lo renderiza a PNG y registra los ficheros."""
@@ -164,7 +137,7 @@ def producir_carrusel(run_id: str) -> dict:
             modelo_revision=modelo_para("razonamiento", ajustes),
         )
     carpeta = ajustes.artefactos_dir / run_id / "carrusel"
-    rutas = renderizar(carrusel, carpeta, semilla=run_id)
+    rutas = renderizar(carrusel, carpeta)
     for i, ruta in enumerate(rutas):
         repo.registrar_artefacto(
             run_id,
@@ -178,7 +151,6 @@ def producir_carrusel(run_id: str) -> dict:
                 "alt": carrusel.diapositivas[i].resumen(),
             },
         )
-    _renderizar_para_reel(run_id, carrusel)
     return {
         "diapositivas": len(rutas),
         "rutas": [str(r) for r in rutas],
