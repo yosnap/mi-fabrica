@@ -109,3 +109,15 @@ def test_guia_que_sigue_mal_tras_el_reintento_falla_con_los_motivos():
 
     with pytest.raises(ErrorCalidad, match="secciones"):
         redactar_guia(LLM(), "m", "tema", "guion")
+
+
+def test_tras_el_reintento_se_recorta_lo_que_sobra_en_vez_de_perder_la_guia():
+    larga = _guia(secciones=7, casillas=20)
+    larga.secciones[0].pasos = larga.secciones[0].pasos * 3  # 9 pasos
+
+    class LLM:
+        def estructurado(self, prompt, esquema, modelo, max_tokens=2048):
+            return larga
+
+    g = redactar_guia(LLM(), "m", "titulo", "guion")
+    assert revisar(g) == [] and len(g.secciones) == 5 and len(g.checklist) == 12

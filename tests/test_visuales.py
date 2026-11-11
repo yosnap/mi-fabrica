@@ -1,8 +1,10 @@
+import re
+
 import pytest
 
 from fabrica.estaciones.carrusel import Carrusel, Diapositiva, Visual, revisar
 from fabrica.produccion.carrusel_png import html_diapositiva, renderizar
-from fabrica.produccion.visuales import html_visual, visual_de
+from fabrica.produccion.visuales import html_visual, sin_marca, visual_de
 
 
 def _diapositiva(**kw) -> Diapositiva:
@@ -130,3 +132,57 @@ def test_los_pasos_no_duplican_la_numeracion_y_separan_quien_lo_hace():
     assert "<b>1</b><div>Objetivo</div>" in html and "1. Objetivo" not in html
     assert "<small>AGENTE</small>Redacta el correo" in html
     assert "<div>Tres: sin número</div>" in html
+
+
+def test_los_prefijos_que_anade_el_modelo_no_se_repiten_en_la_plantilla():
+    lineas = ["TÚ: propón un plan", "AGENTE: estos ficheros", "TÚ: adelante", "Tú: gracias"]
+    chat = html_visual(Visual(tipo="chat", lineas=lineas), 38)
+    assert chat.count('class="burbuja yo"') == 3 and chat.count('class="burbuja ia"') == 1
+    assert "TÚ:" not in chat and "AGENTE:" not in chat and ">adelante<" in chat
+    par = html_visual(
+        Visual(tipo="antes_despues", lineas=["MAL: cambia todo", "BIEN: limpia tres campos"]), 38
+    )
+    assert "MAL:" not in par and "BIEN:" not in par and ">limpia tres campos<" in par
+    lista = html_visual(
+        Visual(tipo="lista", lineas=["✓ Campos del formulario", "- Estado", "2026: año"]), 38
+    )
+    assert "✓" not in lista and "<div>Estado</div>" in lista and "<div>2026: año</div>" in lista
+
+
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "2.000 euros al mes",
+        "10.000 usuarios",
+        "3-5 minutos",
+        "-30 % de tiempo",
+        "7-Zip",
+        "1.",
+        "*Campos* clave",
+        "24:00 horas",
+    ],
+)
+def test_las_cifras_y_los_nombres_no_se_confunden_con_una_marca(texto):
+    assert sin_marca(texto) == texto
+
+
+@pytest.mark.parametrize(
+    ("texto", "limpio"),
+    [
+        ("1. Saca la lista", "Saca la lista"),
+        ("2) Redacta", "Redacta"),
+        ("- Estado", "Estado"),
+        ("✓ Hecho", "Hecho"),
+        ("• 3. Revisa", "Revisa"),
+    ],
+)
+def test_la_marca_inicial_se_quita(texto, limpio):
+    assert sin_marca(texto) == limpio
+
+
+def test_en_el_chat_una_linea_sin_nombre_la_dice_el_otro():
+    chat = html_visual(
+        Visual(tipo="chat", lineas=["hola", "IA: dime", "IA: ¿sigues ahí?", "sí"]), 38
+    )
+    clases = re.findall(r'class="burbuja (yo|ia)"', chat)
+    assert clases == ["yo", "ia", "ia", "yo"]
