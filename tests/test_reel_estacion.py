@@ -117,3 +117,9 @@ def test_el_prompt_pide_ganchos_ritmo_hablado_y_caso_practico_por_escenas():
     p = llm.prompts[0]
     assert "tres distintos" in p and "Ritmo para la voz" in p
     assert "caso práctico" in p and "Tipos de escena" in p
+
+
+def test_revisar_rechaza_palabras_que_la_voz_separaria():
+    t = guion()
+    t.escenas[-1].texto = t.escenas[-1].texto.replace("codeia.dev y", "codeia.dev—y")
+    assert any("codeia.dev solo" in p or "la voz separa" in p for p in revisar(t))

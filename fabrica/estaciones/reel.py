@@ -17,6 +17,8 @@ from fabrica.estilo import bloque_estilo
 from fabrica.llm.clientes import ClienteLLM
 from fabrica.marca import WEB
 from fabrica.perfil import PERFIL
+from fabrica.voz.elevenlabs import Palabra
+from fabrica.voz.pronunciacion import para_voz, restaurar
 
 log = logging.getLogger("fabrica.reel")
 
@@ -204,10 +206,17 @@ def revisar(t: TextoReel) -> list[str]:
             f"El texto debe tener entre {PALABRAS_MIN} y {PALABRAS_MAX} palabras; tiene {palabras}."
         )
     if re.search(
-        rf"(?<=[\w./@-]){re.escape(WEB)}|{re.escape(WEB)}(?=[\w/@-])",
+        rf"(?<=[\w./@—–-]){re.escape(WEB)}|{re.escape(WEB)}(?=[\w/@—–-])",
         texto_hablado(t).lower(),
     ):
         problemas.append(f"Escribe {WEB} solo, sin ruta, sin «www.» ni pegado a otras letras.")
+    hablado = texto_hablado(t)
+    dichas = restaurar([Palabra(p, 0.0, 0.0) for p in para_voz(hablado).split()])
+    if len(dichas) != len(hablado.split()):
+        problemas.append(
+            "Hay palabras pegadas con rayas o signos que la voz separa: escribe cada término "
+            f"({WEB}, los nombres propios) entre espacios, con la puntuación normal."
+        )
     if t.escenas and WEB not in t.escenas[-1].texto.lower():
         problemas.append(f"La última escena debe invitar a la comunidad con {WEB}.")
     return problemas
