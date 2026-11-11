@@ -76,6 +76,14 @@ class Diapositiva(BaseModel):
         description="Gráfico que ilustra la idea; las diapositivas interiores lo llevan",
     )
 
+    def visual_dibujado(self) -> Visual | None:
+        """Visual que se pinta: el que pidió el modelo o, si no hay, los pasos o el texto."""
+        if self.visual and self.visual.lineas:
+            return self.visual
+        if self.puntos:
+            return Visual(tipo="pasos" if len(self.puntos) > 1 else "lista", lineas=self.puntos)
+        return Visual(tipo="lista", lineas=[self.texto]) if self.texto else None
+
     def resumen(self) -> str:
         """Todo el texto de la diapositiva en una línea, para alt y para otras estaciones."""
         partes = [f"{self.titulo} {self.acento}".strip(), *self.puntos, self.texto]
@@ -115,7 +123,9 @@ def _problemas_visual(i: int, v: Visual) -> list[str]:
 
 def monotonia(c: Carrusel) -> list[str]:
     """Aviso si demasiadas diapositivas repiten la misma plantilla de visual."""
-    tipos = [d.visual.tipo for d in c.diapositivas if d.visual]
+    # Solo las interiores llevan visual, y cuenta lo que se pinta, también los pasos de respaldo.
+    dibujados = [d.visual_dibujado() for d in c.diapositivas[1:-1]]
+    tipos = [v.tipo for v in dibujados if v]
     repetidos = sorted(t for t in set(tipos) if tipos.count(t) > MISMO_VISUAL_MAX)
     return [
         f"El visual «{t}» se repite en {tipos.count(t)} diapositivas; como mucho "
@@ -247,18 +257,24 @@ def redactar_carrusel(
     )
     revisor = modelo_revision or modelo
     carrusel = llm.estructurado(base, Carrusel, modelo, max_tokens=4000)
-    # La monotonía pide un reintento, pero no tumba un carrusel que por lo demás es correcto.
-    problemas = _problemas_totales(llm, revisor, carrusel, hechos) + monotonia(carrusel)
-    if problemas:
-        log.warning("Carrusel con problemas, se reintenta: %s", problemas)
-        carrusel = llm.estructurado(
+    problemas = _problemas_totales(llm, revisor, carrusel, hechos)
+    monotono = monotonia(carrusel)
+    if problemas or monotono:
+        log.warning("Carrusel con problemas, se reintenta: %s", problemas + monotono)
+        segundo = llm.estructurado(
             base
             + "\n\nLa versión anterior incumplía esto, corrígelo:\n- "
-            + "\n- ".join(problemas),
+            + "\n- ".join(problemas + monotono),
             Carrusel,
             modelo,
             max_tokens=4000,
         )
-        carrusel = _sin_visuales_invalidos(_acotar(carrusel))
-        exigir("El carrusel", _problemas_totales(llm, revisor, carrusel, hechos))
+        segundo = _sin_visuales_invalidos(_acotar(segundo))
+        pendientes = _problemas_totales(llm, revisor, segundo, hechos)
+        if pendientes and not problemas:
+            # El primero solo era monótono: mejor repetitivo que perderlo por un reintento peor.
+            log.warning("El reintento por monotonía salió peor; se conserva el primero")
+            return carrusel
+        exigir("El carrusel", pendientes)
+        carrusel = segundo
     return carrusel

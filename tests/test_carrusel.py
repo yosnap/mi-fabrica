@@ -226,3 +226,39 @@ def test_la_monotonia_pide_variar_las_plantillas_y_provoca_un_reintento_sin_tumb
     llm = LLM()
     assert redactar_carrusel(llm, "m", "guion") == repetido  # se reintenta, pero no falla
     assert len(llm.prompts) == 2 and "varía los tipos" in llm.prompts[1]
+
+
+def test_si_el_reintento_por_monotonia_sale_peor_se_conserva_el_primero():
+    from fabrica.estaciones.carrusel import Visual
+
+    monotono = _carrusel(6)
+    for i in range(1, 5):
+        monotono.diapositivas[i] = Diapositiva(
+            titulo=f"Idea {i}", visual=Visual(tipo="lista", lineas=["a", "b"])
+        )
+    peor = _carrusel(6)
+    peor.diapositivas[2] = Diapositiva(titulo="t" * 200)
+    respuestas = [monotono, peor]
+
+    class LLM:
+        def estructurado(self, prompt, esquema, modelo, max_tokens=2048):
+            return respuestas.pop(0)
+
+    assert redactar_carrusel(LLM(), "m", "guion") == monotono
+
+
+def test_la_monotonia_cuenta_lo_que_se_pinta_y_solo_en_las_interiores():
+    from fabrica.estaciones.carrusel import Visual, monotonia
+
+    c = _carrusel(6)
+    for i in range(1, 4):  # sin visual del modelo: se pintan sus pasos de respaldo
+        c.diapositivas[i] = Diapositiva(titulo=f"Idea {i}", puntos=["Uno", "Dos"])
+    assert "«pasos» se repite en 3" in monotonia(c)[0]
+    c = _carrusel(6)
+    lista = Visual(tipo="lista", lineas=["a"])
+    c.diapositivas[0] = Diapositiva(titulo="Portada", visual=lista)  # la portada no lo pinta
+    c.diapositivas[1] = Diapositiva(titulo="Idea", visual=lista)
+    c.diapositivas[2] = Diapositiva(titulo="Idea", visual=lista)
+    c.diapositivas[3] = Diapositiva(titulo="Idea", visual=Visual(tipo="chat", lineas=["a", "b"]))
+    c.diapositivas[4] = Diapositiva(titulo="Solo titular")
+    assert monotonia(c) == []

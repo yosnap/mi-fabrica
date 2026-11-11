@@ -22,7 +22,8 @@ def _reel(caso: str) -> TextoReel:
 def _carrusel(
     titulo: str = "Delega lo verificable", visual: str = "Lo reversible se puede delegar"
 ) -> Carrusel:
-    ds = [Diapositiva(titulo=f"Idea {i}", texto="Apoyo breve.") for i in range(5)]
+    # Solo una lleva texto de apoyo: con más, todas pintarían la misma lista y se pediría variar.
+    ds = [Diapositiva(titulo=f"Idea {i}", texto="Apoyo breve." if i == 0 else "") for i in range(5)]
     ds[1] = Diapositiva(titulo=titulo, visual=Visual(tipo="lista", lineas=[visual]))
     ds.append(Diapositiva(titulo="Súmate en codeia.dev"))
     return Carrusel(diapositivas=ds, pie_de_post="Cuéntanos qué delegas")

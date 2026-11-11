@@ -38,7 +38,7 @@ border-bottom-right-radius:10px}}
 .burbuja.ia{{align-self:flex-start;background:#fff;border:2px solid {TINTA}1f;border-bottom-left-radius:10px;
 box-shadow:0 20px 60px #5a00ff1f}}
 .cifra{{text-align:center}}
-.cifra b{{display:block;line-height:1.05;font-weight:900;letter-spacing:-.03em;padding:0 30px;overflow-wrap:anywhere;
+.cifra b{{display:block;line-height:1.05;font-weight:900;letter-spacing:-.03em;padding:0 30px;white-space:nowrap;
 background:linear-gradient(135deg,{marca.VIOLETA},{marca.MAGENTA});-webkit-background-clip:text;background-clip:text;color:transparent}}
 .cifra span{{display:block;margin-top:10px;line-height:1.2;font-weight:700;color:{TINTA_SUAVE};overflow-wrap:anywhere}}
 .par{{display:flex;flex-direction:column;gap:30px}}
@@ -65,12 +65,8 @@ font-weight:900;background:#fff;border:4px solid {marca.MAGENTA};color:{marca.MA
 
 
 def visual_de(d: Diapositiva) -> Visual | None:
-    """Visual que se dibuja: el que pidió el modelo o, si no hay, los pasos o el texto de la diapositiva."""
-    if d.visual and d.visual.lineas:
-        return d.visual
-    if d.puntos:
-        return Visual(tipo="pasos" if len(d.puntos) > 1 else "lista", lineas=d.puntos)
-    return Visual(tipo="lista", lineas=[d.texto]) if d.texto else None
+    """Visual que se dibuja en la diapositiva."""
+    return d.visual_dibujado()
 
 
 def _clase_codigo(linea: str) -> str:
@@ -127,8 +123,7 @@ _QUIEN = re.compile(r"^([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ ]{1,13}):\s+(.+)$")
 
 def _lista(v: Visual, px: int) -> str:
     filas = "".join(
-        f'<div class="fila"><div class="visto">{_VISTO}</div>'
-        f"<div>{escape(_NUMERO_INICIAL.sub('', x))}</div></div>"
+        f'<div class="fila"><div class="visto">{_VISTO}</div><div>{escape(x)}</div></div>'
         for x in v.lineas
     )
     return f'<div class="carta lista" style="font-size:{px}px">{filas}</div>'
