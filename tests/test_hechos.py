@@ -114,3 +114,59 @@ def test_el_guion_se_rechaza_si_hay_vivencia_sin_hecho():
     )
     assert not r.final.aprobado
     assert any("No consta" in p for p in r.final.problemas)
+
+
+def test_lo_citado_los_comandos_y_los_nombres_de_carpeta_no_son_primera_persona():
+    for frase in [
+        "«cd ~/proyectos/mi-proyecto».",
+        "Riley Brown publicó «Start Using Claude Code For EVERYTHING (Trust Me)».",
+        'Escribe `git commit -m "mi cambio"` y pulsa intro.',
+        "Entra en C:\\Users\\Nombre\\mi\\carpeta.",
+    ]:
+        assert not hechos._marcada(frase), frase
+    assert hechos._marcada("Riley publicó un vídeo y a mí me sirvió.")
+
+
+def test_las_frases_con_primera_persona_se_piden_expresamente_y_se_repasan_si_faltan():
+    class Olvidadizo(LLM):
+        def estructurado(self, prompt, esquema, modelo, max_tokens=2048):
+            self.prompts.append(prompt)
+            listas = [] if len(self.prompts) == 1 else self.clases
+            return Clasificaciones(frases=listas)
+
+    llm = Olvidadizo([Clasificacion(frase=1, tipo="narracion")])
+    texto = "El agente propone un plan. Para este taller nos basta."
+    assert hechos.revisar(llm, "m", texto, HECHOS) == []
+    assert len(llm.prompts) == 2
+    assert all("las frases número 1." in p for p in llm.prompts)
+
+
+def test_el_repaso_no_cambia_lo_que_ya_estaba_clasificado():
+    class Cambiante(LLM):
+        def estructurado(self, prompt, esquema, modelo, max_tokens=2048):
+            self.prompts.append(prompt)
+            if len(self.prompts) == 1:
+                return Clasificaciones(frases=[Clasificacion(frase=0, tipo="vivencia")])
+            return Clasificaciones(
+                frases=[
+                    Clasificacion(frase=0, tipo="tercera_persona"),
+                    Clasificacion(frase=1, tipo="narracion"),
+                ]
+            )
+
+    p = hechos.revisar(
+        Cambiante([]), "m", "Llevo dos años con esto. Ahora me toca probarlo.", HECHOS
+    )
+    assert len(p) == 1 and "No consta" in p[0]
+
+
+def test_una_frase_dirigida_al_espectador_no_es_experiencia_de_paulo():
+    llm = LLM([Clasificacion(frase=0, tipo="narracion")])
+    frase = "Podemos quitar la barrera y que dejéis de verlo como algo de gente que lleva años."
+    assert hechos.revisar(llm, "m", frase, HECHOS) == []
+
+
+def test_el_prompt_separa_lo_que_ocurre_en_el_video_de_la_vida_de_paulo():
+    p = hechos._prompt(["Leo la propuesta."], HECHOS, [])
+    assert "dentro del propio vídeo" in p and "fuera de este vídeo" in p
+    assert "solo si dice lo mismo" in p and "obligatoriamente" not in p
