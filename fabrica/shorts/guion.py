@@ -10,7 +10,6 @@ import re
 from pydantic import BaseModel, Field
 
 from fabrica.calidad.exigencia import exigir
-from fabrica.estaciones.reel import DIAPOSITIVAS_MAX, DIAPOSITIVAS_MIN, PALABRAS_MAX, PALABRAS_MIN
 from fabrica.estilo import bloque_estilo
 from fabrica.llm.clientes import ClienteLLM
 from fabrica.marca import WEB
@@ -18,6 +17,10 @@ from fabrica.perfil import PERFIL
 from fabrica.shorts.pictogramas import NOMBRES
 
 log = logging.getLogger("fabrica.shorts")
+
+# Un short es más breve que el reel: unos 35 segundos sobre 3 o 4 pantallas.
+PALABRAS_MIN, PALABRAS_MAX = 65, 85
+DIAPOSITIVAS_MIN, DIAPOSITIVAS_MAX = 3, 4
 
 SHORTS_MIN, SHORTS_MAX = 3, 5
 ROTULO_MAX = 28

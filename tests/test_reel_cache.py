@@ -22,27 +22,28 @@ def entorno(tmp_path, monkeypatch):
 
     def redactar(llm, modelo, guion, descripciones, **kw):
         llamadas["texto"] += 1
-        return TextoReel(titulo="¿Qué es un worktree?", diapositivas=[1], fragmentos=["hola mundo"])
+        return TextoReel(
+            titulo="¿Qué es un worktree?", escenas=[{"tipo": "gancho", "texto": "hola mundo"}]
+        )
 
-    ajustes = SimpleNamespace(artefactos_dir=tmp_path)
+    ajustes = SimpleNamespace(artefactos_dir=tmp_path, musica_dir=tmp_path / "musica")
     monkeypatch.setattr(modulo, "cargar", lambda: ajustes)
     monkeypatch.setattr(modulo, "modelo_para", lambda *a, **k: "m")
     monkeypatch.setattr(modulo, "crear_cliente", lambda a=None: ("x", object()))
     monkeypatch.setattr(modulo, "redactar_reel", redactar)
     monkeypatch.setattr(modulo, "sintetizar", sintetizar)
     monkeypatch.setattr(modulo, "duracion_de", lambda ruta: 1.0)
-    monkeypatch.setattr(modulo, "montar", lambda *a: SimpleNamespace(duracion=1.5, avisos=[]))
     monkeypatch.setattr(modulo, "sha256", lambda ruta: "h")
     monkeypatch.setattr(modulo.repo, "artefactos_de", lambda run_id, tipo: [("r1/slide.png", {})])
     monkeypatch.setattr(modulo.repo, "teleprompter_final", lambda run_id: "guion")
     monkeypatch.setattr(modulo.repo, "borrar_artefactos", lambda *a: None)
     monkeypatch.setattr(modulo.repo, "registrar_artefacto", lambda *a: None)
 
-    def montar_y_crear(rutas, tramos, audio, ass, mp4):
+    def montar_y_crear(texto, palabras, audio, mp4, total, musica):
         mp4.write_bytes(b"mp4")
         return SimpleNamespace(duracion=1.5, avisos=[])
 
-    monkeypatch.setattr(modulo, "montar", montar_y_crear)
+    monkeypatch.setattr(modulo, "montar_animado", montar_y_crear)
     return llamadas
 
 
@@ -59,46 +60,30 @@ def test_pedir_voz_nueva_vuelve_a_generarla(entorno):
     assert entorno == {"voz": 2, "texto": 2}
 
 
-def test_usa_las_diapositivas_sin_interfaz_si_existen(entorno, monkeypatch):
-    montadas = []
-    monkeypatch.setattr(
-        modulo.repo,
-        "artefactos_de",
-        lambda run_id, tipo: [(f"r1/{tipo}.png", {})] if tipo == "carrusel_reel" else [],
+def test_una_voz_guardada_de_un_reel_de_diapositivas_no_se_reutiliza(entorno, tmp_path):
+    carpeta = tmp_path / "r1" / "reel"
+    carpeta.mkdir()
+    (carpeta / "voz.mp3").write_bytes(b"mp3")
+    (carpeta / "voz.json").write_text(
+        '{"titulo": "t", "diapositivas": [1], "fragmentos": ["hola mundo"], "caracteres": 10, '
+        '"palabras": [["hola", 0, 0.5], ["mundo", 0.5, 1]]}',
+        encoding="utf-8",
     )
-    (modulo.cargar().artefactos_dir / "r1" / "carrusel_reel.png").write_bytes(b"png")
+    with pytest.raises(RuntimeError, match="--nueva-voz"):
+        modulo.producir_reel("r1")
+    assert entorno == {"voz": 0, "texto": 0}
 
-    def montar(rutas, tramos, audio, ass, mp4):
-        montadas.append([r.name for r in rutas])
+
+def test_la_musica_de_la_carpeta_llega_al_montaje(entorno, monkeypatch, tmp_path):
+    (tmp_path / "musica").mkdir()
+    (tmp_path / "musica" / "fondo.mp3").write_bytes(b"x")
+    usadas = []
+
+    def montar(texto, palabras, audio, mp4, total, musica):
+        usadas.append(musica)
         mp4.write_bytes(b"mp4")
         return SimpleNamespace(duracion=1.5, avisos=[])
 
-    monkeypatch.setattr(modulo, "montar", montar)
+    monkeypatch.setattr(modulo, "montar_animado", montar)
     modulo.producir_reel("r1")
-    assert montadas == [["carrusel_reel.png"]]
-
-
-def test_solo_monta_las_diapositivas_elegidas(entorno, monkeypatch):
-    montadas = []
-    carpeta = modulo.cargar().artefactos_dir / "r1"
-    for n in (1, 2, 3):
-        (carpeta / f"s{n}.png").write_bytes(b"png")
-    monkeypatch.setattr(
-        modulo.repo, "artefactos_de", lambda run_id, tipo: [(f"r1/s{n}.png", {}) for n in (1, 2, 3)]
-    )
-    monkeypatch.setattr(
-        modulo,
-        "redactar_reel",
-        lambda *a, **kw: TextoReel(
-            titulo="¿Qué es un worktree?", diapositivas=[3], fragmentos=["hola mundo"]
-        ),
-    )
-
-    def montar(rutas, tramos, audio, ass, mp4):
-        montadas.append([r.name for r in rutas])
-        mp4.write_bytes(b"mp4")
-        return SimpleNamespace(duracion=1.5, avisos=[])
-
-    monkeypatch.setattr(modulo, "montar", montar)
-    modulo.producir_reel("r1")
-    assert montadas == [["s3.png"]]
+    assert [m.name for m in usadas] == ["fondo.mp3"]
