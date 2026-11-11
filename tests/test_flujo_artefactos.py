@@ -35,12 +35,8 @@ def _carrusel(n: int) -> Carrusel:
 def test_reintentar_el_carrusel_borra_las_diapositivas_del_intento_anterior(tmp_path, monkeypatch):
     repo = RepoEnMemoria()
     intentos = [_carrusel(9), _carrusel(7)]
-    semillas: list[str] = []
 
-    def renderizar(
-        carrusel, carpeta: Path, para_reel: bool = False, semilla: str = ""
-    ) -> list[Path]:
-        semillas.append(semilla)
+    def renderizar(carrusel, carpeta: Path) -> list[Path]:
         carpeta.mkdir(parents=True, exist_ok=True)
         rutas = []
         for i in range(len(carrusel.diapositivas)):
@@ -60,7 +56,6 @@ def test_reintentar_el_carrusel_borra_las_diapositivas_del_intento_anterior(tmp_
     segundo = flujo.producir_carrusel("r1")
 
     assert primero["diapositivas"] == 9 and segundo["diapositivas"] == 7
-    assert semillas and set(semillas) == {"r1"}  # la foto se elige por corrida
     registradas = [ruta for ruta, _ in repo.artefactos_de("r1", "carrusel")]
     assert len(registradas) == 7
     assert not (tmp_path / "r1" / "carrusel" / "slide-08.png").exists()

@@ -4,7 +4,6 @@ import pytest
 from PIL import Image
 
 from fabrica.estaciones.carrusel import Carrusel, Diapositiva, redactar_carrusel, revisar
-from fabrica.produccion import carrusel_png
 from fabrica.produccion.carrusel_png import html_diapositiva, renderizar
 from fabrica.produccion.fotos import elegir
 
@@ -23,7 +22,9 @@ def test_revisar_detecta_exceso_de_texto_pocas_diapositivas_y_falta_de_cta():
     c = _carrusel(3, ultima="Gracias")
     c.diapositivas[0] = Diapositiva(titulo="t" * 80, texto="x" * 200)
     problemas = revisar(c)
-    assert len(problemas) == 4  # nº de diapositivas, título, texto, sin codeia.dev
+    assert (
+        len(problemas) == 5
+    )  # nº de diapositivas, título, texto, apoyo de portada, sin codeia.dev
 
 
 def test_redactar_reintenta_una_vez_con_los_motivos():
@@ -46,7 +47,6 @@ def test_html_escapa_el_texto():
 
 
 def test_renderiza_png_con_las_dimensiones_de_marca(tmp_path, monkeypatch):
-    monkeypatch.setattr(carrusel_png, "_fotos", lambda semilla: (None, None))
     rutas = renderizar(_carrusel(), tmp_path)
     assert len(rutas) == 6 and rutas[0].name == "slide-01.png"
     assert rutas[0].read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
@@ -76,12 +76,21 @@ def test_si_sobran_diapositivas_tras_el_reintento_se_conservan_el_gancho_y_el_ci
     assert c.diapositivas[0].titulo == "Idea 0" and "codeia.dev" in c.diapositivas[-1].titulo
 
 
-def test_html_para_reel_no_lleva_contador_ni_pista():
+def test_html_lleva_contador_y_pista_salvo_la_ultima_que_invita_a_la_comunidad():
     d = Diapositiva(titulo="Idea", texto="texto")
     normal = html_diapositiva(d, 3, 9)
     assert "03/09" in normal and "Desliza" in normal
-    reel = html_diapositiva(d, 3, 9, para_reel=True)
-    assert "03/09" not in reel and "Desliza" not in reel and "Idea" in reel
+    ultima = html_diapositiva(Diapositiva(titulo="Súmate"), 9, 9)
+    assert "Desliza" not in ultima and 'class="url">codeia.dev' in ultima and "Discord" in ultima
+
+
+def test_la_portada_lleva_el_titular_grande_y_la_frase_de_apoyo_sin_visual():
+    d = Diapositiva(
+        titulo="Gasta menos", acento="en cada mensaje", texto="Tres ajustes que lo cambian."
+    )
+    portada, interior = html_diapositiva(d, 1, 6), html_diapositiva(d, 2, 6)
+    assert 'class="apoyo"' in portada and 'id="visual"' not in portada
+    assert 'id="visual"' in interior and 'class="apoyo"' not in interior
 
 
 def test_los_puntos_salen_numerados_y_con_acento_en_el_titular():
@@ -93,7 +102,7 @@ def test_los_puntos_salen_numerados_y_con_acento_en_el_titular():
     )
     html = html_diapositiva(d, 2, 6)
     assert "QUE NO SE ACABE" in html and "en cada mensaje" in html
-    assert "<b>1.</b>" in html and "<b>2.</b>" in html
+    assert "<b>1</b>" in html and "<b>2</b>" in html
 
 
 def test_revisar_limita_los_puntos():
@@ -107,34 +116,11 @@ def test_el_resumen_une_titular_puntos_y_texto():
     assert d.resumen() == "Gasta menos en cada mensaje. Uno. Dos"
 
 
-@pytest.mark.parametrize(
-    "error",
-    [
-        RuntimeError("sin catálogo"),
-        KeyError("expresion"),
-        ValueError("json roto"),
-        ModuleNotFoundError("rembg"),
-    ],
-)
-def test_sin_fotos_el_carrusel_se_renderiza_igualmente(tmp_path, monkeypatch, error):
-    def falla(*a, **k):
-        raise error
-
-    monkeypatch.setattr(carrusel_png, "foto_para", falla)
-    assert carrusel_png._fotos("x") == (None, None)
-    rutas = renderizar(_carrusel(3), tmp_path, semilla="x")
+def test_renderiza_sin_fotos_y_en_claro(tmp_path):
+    rutas = renderizar(_carrusel(3), tmp_path)
     assert len(rutas) == 3 and rutas[0].stat().st_size > 5_000
-
-
-def test_renderiza_con_una_foto_recortada(tmp_path, monkeypatch):
-    foto = tmp_path / "figura.png"
-    Image.new("RGBA", (400, 900), (200, 120, 90, 255)).save(foto)
-    sin = tmp_path / "sin"
-    monkeypatch.setattr(carrusel_png, "_fotos", lambda semilla: (None, None))
-    rutas_sin = renderizar(_carrusel(3), sin)
-    monkeypatch.setattr(carrusel_png, "_fotos", lambda semilla: (foto, foto))
-    rutas = renderizar(_carrusel(3), tmp_path / "con", con_foto=True)
-    assert rutas[0].read_bytes() != rutas_sin[0].read_bytes()  # la foto se ve en la imagen
+    r, g, b = Image.open(rutas[1]).convert("RGB").getpixel((540, 1300))
+    assert min(r, g, b) > 200  # fondo claro
 
 
 def test_html_escapa_antetitulo_acento_y_puntos():
@@ -144,8 +130,7 @@ def test_html_escapa_antetitulo_acento_y_puntos():
     assert "&lt;u&gt;p&lt;/u&gt;" in html
 
 
-def test_un_titular_que_no_cabe_falla_en_vez_de_cortarse(tmp_path, monkeypatch):
-    monkeypatch.setattr(carrusel_png, "_fotos", lambda semilla: (None, None))
+def test_un_titular_que_no_cabe_falla_en_vez_de_cortarse(tmp_path):
     c = Carrusel(
         diapositivas=[
             Diapositiva(titulo="palabra " * 60),
@@ -158,8 +143,7 @@ def test_un_titular_que_no_cabe_falla_en_vez_de_cortarse(tmp_path, monkeypatch):
         renderizar(c, tmp_path)
 
 
-def test_una_palabra_larguisima_no_se_sale_por_los_lados(tmp_path, monkeypatch):
-    monkeypatch.setattr(carrusel_png, "_fotos", lambda semilla: (None, None))
+def test_una_palabra_larguisima_no_se_sale_por_los_lados(tmp_path):
     c = Carrusel(
         diapositivas=[
             Diapositiva(titulo="Antiinflamatoriamente" * 2),
@@ -203,10 +187,78 @@ def test_excluir_de_escrito_como_cadena_no_rompe_la_eleccion(tmp_path):
     assert {elegir("serio", str(i), tmp_path)["archivo"] for i in range(20)} == {"a.png", "b.png"}
 
 
-def test_sin_foto_no_hay_panel_de_pasos_porque_el_visual_y_los_subtitulos_ocupan_esa_franja():
+def test_sin_visual_se_dibujan_los_pasos_de_la_diapositiva():
     d = Diapositiva(antetitulo="El error", titulo="Gasta menos", puntos=["Uno", "Dos"])
-    con_foto = html_diapositiva(d, 2, 6, con_foto=True)
-    sin_foto = html_diapositiva(d, 2, 6, para_reel=True)
-    assert 'id="panel"' in con_foto and "<b>1.</b>" in con_foto
-    assert 'id="panel"' not in sin_foto and 'id="visual"' in sin_foto
-    assert "Gasta menos" in sin_foto and "EL ERROR" in sin_foto  # el titular sí se queda
+    html = html_diapositiva(d, 2, 6)
+    assert 'id="visual"' in html and 'class="paso"' in html
+    assert "Gasta menos" in html and "EL ERROR" in html
+
+
+def test_revisar_limita_la_frase_de_apoyo_de_la_portada():
+    c = _carrusel()
+    c.diapositivas[0] = Diapositiva(titulo="Gancho", texto="x" * 120)
+    assert any("Portada" in p for p in revisar(c))
+
+
+def test_la_monotonia_pide_variar_las_plantillas_y_provoca_un_reintento_sin_tumbar_el_carrusel():
+    from fabrica.estaciones.carrusel import Visual, monotonia
+
+    def con(tipos):
+        c = _carrusel(len(tipos) + 2)
+        for i, t in enumerate(tipos, 1):
+            c.diapositivas[i] = Diapositiva(
+                titulo=f"Idea {i}", visual=Visual(tipo=t, lineas=["a", "b"])
+            )
+        return c
+
+    assert monotonia(con(["lista", "lista", "pasos", "chat"])) == []
+    repetido = con(["lista", "lista", "lista", "chat"])
+    assert "«lista» se repite en 3" in monotonia(repetido)[0]
+
+    class LLM:
+        def __init__(self):
+            self.prompts = []
+
+        def estructurado(self, prompt, esquema, modelo, max_tokens=2048):
+            self.prompts.append(prompt)
+            return repetido
+
+    llm = LLM()
+    assert redactar_carrusel(llm, "m", "guion") == repetido  # se reintenta, pero no falla
+    assert len(llm.prompts) == 2 and "varía los tipos" in llm.prompts[1]
+
+
+def test_si_el_reintento_por_monotonia_sale_peor_se_conserva_el_primero():
+    from fabrica.estaciones.carrusel import Visual
+
+    monotono = _carrusel(6)
+    for i in range(1, 5):
+        monotono.diapositivas[i] = Diapositiva(
+            titulo=f"Idea {i}", visual=Visual(tipo="lista", lineas=["a", "b"])
+        )
+    peor = _carrusel(6)
+    peor.diapositivas[2] = Diapositiva(titulo="t" * 200)
+    respuestas = [monotono, peor]
+
+    class LLM:
+        def estructurado(self, prompt, esquema, modelo, max_tokens=2048):
+            return respuestas.pop(0)
+
+    assert redactar_carrusel(LLM(), "m", "guion") == monotono
+
+
+def test_la_monotonia_cuenta_lo_que_se_pinta_y_solo_en_las_interiores():
+    from fabrica.estaciones.carrusel import Visual, monotonia
+
+    c = _carrusel(6)
+    for i in range(1, 4):  # sin visual del modelo: se pintan sus pasos de respaldo
+        c.diapositivas[i] = Diapositiva(titulo=f"Idea {i}", puntos=["Uno", "Dos"])
+    assert "«pasos» se repite en 3" in monotonia(c)[0]
+    c = _carrusel(6)
+    lista = Visual(tipo="lista", lineas=["a"])
+    c.diapositivas[0] = Diapositiva(titulo="Portada", visual=lista)  # la portada no lo pinta
+    c.diapositivas[1] = Diapositiva(titulo="Idea", visual=lista)
+    c.diapositivas[2] = Diapositiva(titulo="Idea", visual=lista)
+    c.diapositivas[3] = Diapositiva(titulo="Idea", visual=Visual(tipo="chat", lineas=["a", "b"]))
+    c.diapositivas[4] = Diapositiva(titulo="Solo titular")
+    assert monotonia(c) == []
