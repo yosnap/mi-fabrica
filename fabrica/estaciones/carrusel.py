@@ -27,17 +27,21 @@ TEXTO_MAX = 170
 VISUAL_LINEAS_MAX = 5
 VISUAL_LINEA_MAX = 46
 VISUAL_ETIQUETA_MAX = 24
-CHAT_LINEAS_MAX = 4  # con 5 burbujas no cabe en la franja del visual
+CHAT_LINEAS_MAX = 4  # con 5 burbujas no cabe en la diapositiva
+MISMO_VISUAL_MAX = 2  # más diapositivas con la misma plantilla hacen el carrusel monótono
+APOYO_PORTADA_MAX = 90
 CIFRA_MAX = 10  # el dato grande («200.000», «3 pasos») debe caber en una línea
 
 
 class Visual(BaseModel):
-    """Gráfico que ilustra la idea de la diapositiva en el reel (en lugar de una foto)."""
+    """Gráfico que ilustra la idea de la diapositiva y ocupa su mitad inferior."""
 
-    tipo: Literal["codigo", "chat", "antes_despues", "cifra", "lista"] = Field(
+    tipo: Literal["codigo", "chat", "antes_despues", "cifra", "lista", "pasos"] = Field(
         description="codigo: ventana de editor con reglas, comandos o texto de un fichero; chat: conversación "
         "corta (línea 1 la persona, línea 2 la IA, y así); antes_despues: exactamente 2 líneas (lo malo y lo "
-        "bueno); cifra: línea 1 un número o dato corto y línea 2 lo que significa; lista: pasos o ideas breves"
+        "bueno); cifra: línea 1 un número o dato corto y línea 2 lo que significa; lista: ideas o ejemplos "
+        "sueltos, cada uno con su visto; pasos: un procedimiento en orden, numerado (cada línea puede "
+        "empezar por quién lo hace en mayúsculas, «AGENTE: redacta el correo»)"
     )
     etiqueta: str = Field(
         default="",
@@ -69,7 +73,7 @@ class Diapositiva(BaseModel):
 
     visual: Visual | None = Field(
         default=None,
-        description="Gráfico que ilustra la idea (lo que se ve en el reel); las diapositivas interiores lo llevan",
+        description="Gráfico que ilustra la idea; las diapositivas interiores lo llevan",
     )
 
     def resumen(self) -> str:
@@ -109,6 +113,17 @@ def _problemas_visual(i: int, v: Visual) -> list[str]:
     return problemas
 
 
+def monotonia(c: Carrusel) -> list[str]:
+    """Aviso si demasiadas diapositivas repiten la misma plantilla de visual."""
+    tipos = [d.visual.tipo for d in c.diapositivas if d.visual]
+    repetidos = sorted(t for t in set(tipos) if tipos.count(t) > MISMO_VISUAL_MAX)
+    return [
+        f"El visual «{t}» se repite en {tipos.count(t)} diapositivas; como mucho "
+        f"{MISMO_VISUAL_MAX} con la misma plantilla: varía los tipos."
+        for t in repetidos
+    ]
+
+
 def revisar(c: Carrusel) -> list[str]:
     """Problemas comprobables del carrusel; vacío si cumple."""
     problemas: list[str] = []
@@ -141,14 +156,15 @@ def revisar(c: Carrusel) -> list[str]:
             problemas.append(
                 f"Diapositiva {i}: el texto tiene {len(d.texto)} caracteres (máx. {TEXTO_MAX})."
             )
+    if c.diapositivas and len(c.diapositivas[0].texto) > APOYO_PORTADA_MAX:
+        problemas.append(f"Portada: la frase de apoyo no pasa de {APOYO_PORTADA_MAX} caracteres.")
     if c.diapositivas and WEB not in c.diapositivas[-1].resumen().lower():
         problemas.append(f"La última diapositiva debe invitar a la comunidad con {WEB}.")
     return problemas
 
 
 def _sin_visuales_invalidos(c: Carrusel) -> Carrusel:
-    """El visual es un adorno del reel: uno mal formado se quita (se dibuja la lista de respaldo) en
-    vez de tumbar el carrusel."""
+    """Un visual mal formado se quita (se dibujan los pasos de respaldo) en vez de tumbar el carrusel."""
     return c.model_copy(
         update={
             "diapositivas": [
@@ -209,23 +225,30 @@ def redactar_carrusel(
         "para redes. La primera es el gancho (una promesa concreta, no un título genérico). Cada "
         "una defiende una sola idea. La última invita a la comunidad con "
         f"{WEB}. Mismo tono de Paulo, tuteo en plural, sin promesas exageradas, solo lo que dice el "
-        "guion.\n\nFormato de cada diapositiva, pensado para leerse en un segundo con una foto detrás: "
+        "guion.\n\nFormato de cada diapositiva, pensado para leerse en un segundo: "
         f"un antetítulo en mayúsculas de máximo {ANTETITULO_MAX} caracteres (p. ej. «QUE NO SE TE "
         f"ACABE»), un título de máximo {TITULO_MAX} y un acento de máximo {ACENTO_MAX} que completa "
         f"la frase («Gasta menos» + «en cada mensaje»), y como mucho {PUNTOS_MAX} puntos concretos "
         f"(qué hacer exactamente) de máximo {PUNTO_MAX} caracteres, sin párrafos. La portada y la "
-        "última no llevan puntos. Añade también el pie de post, que termine pidiendo comentar con "
-        "una palabra o frase, no solo emojis.\n\nVisual: las diapositivas interiores (ni la portada ni la "
-        "última) llevan además un `visual` que ilustra lo que se cuenta, para verse en un vídeo sin foto. "
-        "Elige el tipo que mejor lo enseñe: codigo (ventana de editor con las reglas, comandos o texto "
-        "exacto de un fichero, etiqueta = su nombre, p. ej. CLAUDE.md), chat (la conversación persona/IA "
-        "que pasa), antes_despues (2 líneas: lo que se hace mal y lo que se hace bien), cifra (un número "
-        "o dato del guion y qué significa) o lista. Solo con datos que salgan del guion, nada inventado, "
-        "y no repitas literalmente el titular."
+        "última no llevan puntos; la portada lleva en `texto` una frase de apoyo de máximo "
+        f"{APOYO_PORTADA_MAX} caracteres que diga qué se lleva quien deslice. Añade también el pie "
+        "de post, que termine pidiendo comentar con una palabra o frase, no solo emojis.\n\n"
+        "Visual: las diapositivas interiores (ni la portada ni la última) llevan además un `visual` "
+        "que ilustra lo que se cuenta y ocupa media diapositiva. Elige el tipo que mejor lo enseñe: "
+        "codigo (ventana de editor con las reglas, comandos o texto exacto de un fichero, etiqueta = "
+        "su nombre, p. ej. CLAUDE.md), chat (la conversación persona/IA que pasa), antes_despues (2 "
+        "líneas: lo que se hace mal y lo que se hace bien), cifra (un número o dato del guion y qué "
+        "significa), lista (ideas o ejemplos sueltos) o pasos (un procedimiento en orden; si lo "
+        "hacen personas distintas, empieza cada línea por quién en mayúsculas: «AGENTE: redacta el "
+        "correo», «TÚ: lo revisas»). Varía: cada diapositiva con una plantilla distinta si puedes, "
+        f"y nunca más de {MISMO_VISUAL_MAX} con el mismo tipo. Incluye un caso práctico contado por "
+        "pasos. Solo con datos que salgan del guion, nada inventado, y no repitas literalmente el "
+        "titular."
     )
     revisor = modelo_revision or modelo
     carrusel = llm.estructurado(base, Carrusel, modelo, max_tokens=4000)
-    problemas = _problemas_totales(llm, revisor, carrusel, hechos)
+    # La monotonía pide un reintento, pero no tumba un carrusel que por lo demás es correcto.
+    problemas = _problemas_totales(llm, revisor, carrusel, hechos) + monotonia(carrusel)
     if problemas:
         log.warning("Carrusel con problemas, se reintenta: %s", problemas)
         carrusel = llm.estructurado(

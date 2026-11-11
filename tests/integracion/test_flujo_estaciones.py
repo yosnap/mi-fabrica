@@ -291,7 +291,6 @@ def test_corrida_completa_con_todas_las_estaciones(dbos_activo, run_id):
     assert enfoques == [("banco", 2), ("hoy", 1)]
     assert artefactos == {
         "carrusel": 6,
-        "carrusel_reel": 6,
         "miniatura_A": 1,
         "miniatura_B": 1,
         "guia_pdf_1": 1,

@@ -1,7 +1,9 @@
-"""Dibuja el visual de una diapositiva del reel (ventana de código, chat, antes y después, cifra o lista).
+"""Dibuja el visual de una diapositiva del carrusel: ventana de código, chat, antes y después, cifra,
+lista con vistos o pasos numerados.
 
-Sustituye a la foto: ilustra lo que dice la voz con la marca CodeIA. Todo el texto sale escapado y el
-contenedor tiene alto fijo, así la comprobación de calidad detecta si el contenido desborda.
+Es lo que da variedad al carrusel: cada tipo es una plantilla distinta con la marca CodeIA en claro.
+Todo el texto sale escapado y el visual va en el flujo de la diapositiva, así la comprobación de
+calidad detecta si el conjunto desborda.
 """
 
 import re
@@ -10,51 +12,65 @@ from html import escape
 from fabrica import marca
 from fabrica.estaciones.carrusel import Diapositiva, Visual
 
-# Zona vertical del visual en la diapositiva de 1080x1350: debajo del titular y por encima de los
-# subtítulos del reel; `test_visuales` comprueba que no llegan a pisarlos.
-VISUAL_TOP = 590
-VISUAL_ALTO = 330
-
-ROJO = "#ff5c7a"
-VERDE = "#3ddc97"
+TINTA = "#170b2b"
+TINTA_SUAVE = "#5b5270"
+ROJO = "#e0234e"
+VERDE = "#0f9d63"
+_VISTO = (
+    '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" '
+    'stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
+)
 
 CSS = f"""
-.visual{{position:absolute;left:70px;right:100px;top:{VISUAL_TOP}px;height:{VISUAL_ALTO}px;z-index:3;overflow:hidden;
-display:flex;flex-direction:column;justify-content:center}}
-.visual>*{{flex-shrink:0}}
-.ventana{{border-radius:28px;background:#0a0614d9;border:2px solid #ffffff2e;overflow:hidden;
-box-shadow:0 0 60px {marca.VIOLETA}66}}
-.barra{{display:flex;align-items:center;gap:12px;padding:16px 24px;background:#ffffff14;font-size:26px;color:{marca.TEXTO_SUAVE}}}
-.barra i{{width:16px;height:16px;border-radius:50%;background:#ffffff40;display:block}}
+.visual{{display:flex;flex-direction:column;min-width:0}}
+.carta{{border-radius:40px;background:#fffffff0;border:2px solid {TINTA}1f;box-shadow:0 30px 90px #5a00ff26}}
+.ventana{{border-radius:32px;background:{TINTA};overflow:hidden;box-shadow:0 30px 90px #5a00ff40}}
+.barra{{display:flex;align-items:center;gap:12px;padding:20px 28px;background:#ffffff14;font-size:28px;color:#cfc9dd}}
+.barra i{{width:18px;height:18px;border-radius:50%;background:#ffffff40;display:block}}
 .barra i:nth-child(1){{background:{marca.MAGENTA}}}.barra span{{margin-left:10px}}
-.cuerpo{{padding:20px 28px;display:flex;flex-direction:column;gap:6px;
-font-family:ui-monospace,Menlo,monospace;color:#fff;line-height:1.25;overflow-wrap:anywhere}}
-.nota{{color:{marca.TEXTO_SUAVE}}}.mas{{color:{VERDE}}}.menos{{color:{ROJO}}}
-.chat{{display:flex;flex-direction:column;gap:14px}}
-.burbuja{{max-width:86%;padding:16px 24px;border-radius:26px;line-height:1.2;color:#fff;overflow-wrap:anywhere}}
-.burbuja.yo{{align-self:flex-end;background:{marca.VIOLETA};border-bottom-right-radius:8px}}
-.burbuja.ia{{align-self:flex-start;background:#ffffff1f;border:2px solid #ffffff26;border-bottom-left-radius:8px}}
-.cifra{{text-align:center;color:#fff}}
-.cifra b{{display:block;line-height:1;font-weight:900;color:{marca.MAGENTA};letter-spacing:-3px;
-text-shadow:0 0 40px {marca.MAGENTA}66;overflow-wrap:anywhere}}
-.cifra span{{display:block;margin-top:14px;line-height:1.2;overflow-wrap:anywhere}}
-.par{{display:flex;flex-direction:column;gap:16px}}
-.tarjeta{{padding:20px 28px;border-radius:26px;background:#0a0614d9;border:2px solid;line-height:1.2;color:#fff;overflow-wrap:anywhere}}
-.tarjeta small{{display:block;font-size:24px;font-weight:800;letter-spacing:3px;margin-bottom:6px}}
+.codigo{{padding:30px 34px 36px;display:flex;flex-direction:column;gap:10px;
+font-family:ui-monospace,Menlo,monospace;color:#fff;line-height:1.3;overflow-wrap:anywhere}}
+.nota{{color:#a79fc0}}.mas{{color:#5fe0a8}}.menos{{color:#ff7d95}}
+.chat{{display:flex;flex-direction:column;gap:22px}}
+.burbuja{{max-width:88%;padding:.6em .75em;border-radius:40px;line-height:1.2;font-weight:600;overflow-wrap:anywhere}}
+.burbuja.yo{{align-self:flex-end;background:linear-gradient(135deg,{marca.VIOLETA},{marca.MAGENTA});color:#fff;
+border-bottom-right-radius:10px}}
+.burbuja.ia{{align-self:flex-start;background:#fff;border:2px solid {TINTA}1f;border-bottom-left-radius:10px;
+box-shadow:0 20px 60px #5a00ff1f}}
+.cifra{{text-align:center}}
+.cifra b{{display:block;line-height:1.05;font-weight:900;letter-spacing:-.03em;padding:0 30px;overflow-wrap:anywhere;
+background:linear-gradient(135deg,{marca.VIOLETA},{marca.MAGENTA});-webkit-background-clip:text;background-clip:text;color:transparent}}
+.cifra span{{display:block;margin-top:10px;line-height:1.2;font-weight:700;color:{TINTA_SUAVE};overflow-wrap:anywhere}}
+.par{{display:flex;flex-direction:column;gap:30px}}
+.tarjeta{{padding:.7em .85em .8em;border-width:3px;line-height:1.18;font-weight:700;overflow-wrap:anywhere}}
+.tarjeta small{{display:block;font-size:28px;font-weight:900;letter-spacing:4px;margin-bottom:14px}}
 .tarjeta.antes{{border-color:{ROJO}}}.tarjeta.antes small{{color:{ROJO}}}
 .tarjeta.despues{{border-color:{VERDE}}}.tarjeta.despues small{{color:{VERDE}}}
-.lista{{padding:24px 30px;border-radius:28px;background:#0a0614d9;border:2px solid #ffffff2e;display:flex;flex-direction:column;
-gap:14px;line-height:1.2;color:#fff;overflow-wrap:anywhere}}
-.lista div{{display:flex;gap:16px}}.lista b{{color:{marca.MAGENTA};min-width:40px}}
+.lista{{padding:.5em .95em}}
+.fila{{display:flex;align-items:center;gap:.6em;font-weight:650;line-height:1.15;padding:.55em 0;
+border-top:2px solid {TINTA}14;overflow-wrap:anywhere}}
+.fila:first-child{{border-top:0}}
+.visto{{flex:none;width:1.25em;height:1.25em;border-radius:50%;background:{VERDE};display:flex;align-items:center;
+justify-content:center}}
+.visto svg{{width:58%;height:58%}}
+.paso{{display:flex;align-items:center;gap:.7em;font-weight:800;line-height:1.12;letter-spacing:-.02em;position:relative;
+padding-bottom:.75em;overflow-wrap:anywhere}}
+.paso:last-child{{padding-bottom:0}}
+.paso:not(:last-child)::after{{content:"";position:absolute;left:calc(1.05em - 2px);top:2.2em;bottom:4px;width:4px;
+border-radius:2px;background:{TINTA}22}}
+.paso>b{{flex:none;width:2.1em;height:2.1em;border-radius:50%;display:flex;align-items:center;justify-content:center;
+font-weight:900;background:#fff;border:4px solid {marca.MAGENTA};color:{marca.MAGENTA}}}
+.paso small{{display:block;font-size:28px;font-weight:800;letter-spacing:3px;color:{marca.MAGENTA};margin-bottom:4px}}
 """
 
 
 def visual_de(d: Diapositiva) -> Visual | None:
-    """Visual que se dibuja: el que pidió el modelo o, si no hay, uno de lista con los pasos o el texto."""
+    """Visual que se dibuja: el que pidió el modelo o, si no hay, los pasos o el texto de la diapositiva."""
     if d.visual and d.visual.lineas:
         return d.visual
-    lineas = d.puntos or ([d.texto] if d.texto else [])
-    return Visual(tipo="lista", lineas=lineas) if lineas else None
+    if d.puntos:
+        return Visual(tipo="pasos" if len(d.puntos) > 1 else "lista", lineas=d.puntos)
+    return Visual(tipo="lista", lineas=[d.texto]) if d.texto else None
 
 
 def _clase_codigo(linea: str) -> str:
@@ -70,7 +86,10 @@ def _clase_codigo(linea: str) -> str:
 def _codigo(v: Visual, px: int) -> str:
     lineas = "".join(f'<div class="{_clase_codigo(x)}">{escape(x)}</div>' for x in v.lineas)
     barra = f'<div class="barra"><i></i><i></i><i></i><span>{escape(v.etiqueta)}</span></div>'
-    return f'<div class="ventana">{barra}<div class="cuerpo" style="font-size:{px}px">{lineas}</div></div>'
+    return (
+        f'<div class="ventana">{barra}<div class="codigo" style="font-size:{round(px * 0.82)}px">'
+        f"{lineas}</div></div>"
+    )
 
 
 def _chat(v: Visual, px: int) -> str:
@@ -84,7 +103,8 @@ def _chat(v: Visual, px: int) -> str:
 def _cifra(v: Visual, px: int) -> str:
     dato = escape(v.lineas[0])
     sentido = escape(v.lineas[1]) if len(v.lineas) > 1 else ""
-    grande = round(px * 3.9)  # baja con el resto del texto si hace falta
+    # Un dato corto («3») se ve enorme; uno largo («200.000») baja para caber en una línea.
+    grande = round(px * (7.5 if len(v.lineas[0]) <= 3 else 3.6))
     return (
         f'<div class="cifra"><b style="font-size:{grande}px">{dato}</b>'
         f'<span style="font-size:{px}px">{sentido}</span></div>'
@@ -95,22 +115,37 @@ def _antes_despues(v: Visual, px: int) -> str:
     antes, despues = (v.lineas + ["", ""])[:2]
     return (
         f'<div class="par" style="font-size:{px}px">'
-        f'<div class="tarjeta antes"><small>ANTES</small>{escape(antes)}</div>'
-        f'<div class="tarjeta despues"><small>DESPUÉS</small>{escape(despues)}</div></div>'
+        f'<div class="carta tarjeta antes"><small>ANTES</small>{escape(antes)}</div>'
+        f'<div class="carta tarjeta despues"><small>DESPUÉS</small>{escape(despues)}</div></div>'
     )
 
 
 _NUMERO_INICIAL = re.compile(r"^\s*\d+\s*[.)\-:]\s*")
+# «AGENTE: saca la lista»: quién hace el paso, como etiqueta encima.
+_QUIEN = re.compile(r"^([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ ]{1,13}):\s+(.+)$")
 
 
 def _lista(v: Visual, px: int) -> str:
-    numerar = len(v.lineas) > 1
-    # El modelo a veces ya numera las líneas; la lista pone su propio número.
-    items = "".join(
-        f"<div>{f'<b>{i}.</b>' if numerar else ''}<span>{escape(_NUMERO_INICIAL.sub('', x))}</span></div>"
-        for i, x in enumerate(v.lineas, 1)
+    filas = "".join(
+        f'<div class="fila"><div class="visto">{_VISTO}</div>'
+        f"<div>{escape(_NUMERO_INICIAL.sub('', x))}</div></div>"
+        for x in v.lineas
     )
-    return f'<div class="lista" style="font-size:{px}px">{items}</div>'
+    return f'<div class="carta lista" style="font-size:{px}px">{filas}</div>'
+
+
+def _pasos(v: Visual, px: int) -> str:
+    pasos = ""
+    for i, x in enumerate(v.lineas, 1):
+        # El modelo a veces ya numera las líneas; los pasos ponen su propio número.
+        texto = _NUMERO_INICIAL.sub("", x)
+        quien = _QUIEN.match(texto)
+        etiqueta = f"<small>{escape(quien.group(1))}</small>" if quien else ""
+        pasos += (
+            f'<div class="paso"><b>{i}</b><div>{etiqueta}'
+            f"{escape(quien.group(2) if quien else texto)}</div></div>"
+        )
+    return f'<div class="pasos" style="font-size:{px}px">{pasos}</div>'
 
 
 _DIBUJOS = {
@@ -119,6 +154,7 @@ _DIBUJOS = {
     "cifra": _cifra,
     "antes_despues": _antes_despues,
     "lista": _lista,
+    "pasos": _pasos,
 }
 
 
