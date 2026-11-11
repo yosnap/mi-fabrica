@@ -107,7 +107,9 @@ def _filtro(duraciones: list[float], fundido: float) -> str:
     return ";".join(pasos)
 
 
-def verificar(ruta: Path) -> Verificacion:
+def verificar(
+    ruta: Path, minimo: float = DURACION_MIN, maximo: float = DURACION_MAX
+) -> Verificacion:
     r = subprocess.run(
         [
             _FFPROBE,
@@ -131,10 +133,8 @@ def verificar(ruta: Path) -> Verificacion:
     duracion = float(datos["format"]["duration"])
     ancho, alto = video.get("width", 0), video.get("height", 0)
     avisos: list[str] = []
-    if not DURACION_MIN <= duracion <= DURACION_MAX:
-        avisos.append(
-            f"Duración de {duracion:.1f} s fuera de {DURACION_MIN:.0f}-{DURACION_MAX:.0f} s"
-        )
+    if not minimo <= duracion <= maximo:
+        avisos.append(f"Duración de {duracion:.1f} s fuera de {minimo:.0f}-{maximo:.0f} s")
     if (ancho, alto) != (ANCHO, ALTO):
         raise ErrorMontaje(f"El reel mide {ancho}x{alto} y debe medir {ANCHO}x{ALTO}")
     if not con_audio:

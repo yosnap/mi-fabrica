@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<style>
+:root{--v:#ae00ff;--m:#ff008c;--f:#f7f3fc;--t:#170b2b;--s:#5b5270;--ok:#0f9d63;--no:#e0234e}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:__ANCHO__px;height:__ALTO__px;overflow:hidden;background:var(--f);color:var(--t);
+font-family:__FUENTE__;-webkit-font-smoothing:antialiased}
+.blob{position:absolute;border-radius:50%;filter:blur(140px);will-change:transform}
+#b1{width:900px;height:900px;background:var(--v);left:380px;top:-200px;opacity:.38}
+#b2{width:820px;height:820px;background:var(--m);left:-340px;top:1250px;opacity:.3}
+#b3{width:600px;height:600px;background:#5a00ff;left:520px;top:900px;opacity:.22}
+#grid{position:absolute;inset:0;background-image:linear-gradient(#170b2b0d 1px,transparent 1px),linear-gradient(90deg,#170b2b0d 1px,transparent 1px);
+background-size:90px 90px;mask-image:radial-gradient(ellipse at 50% 40%,#000 20%,transparent 75%)}
+#velo{position:absolute;inset:0;background:linear-gradient(180deg,#f7f3fcb3 0%,#f7f3fc59 30%,#f7f3fc80 70%,#f7f3fcf2 100%)}
+#logo{position:absolute;left:__IZQ__px;top:130px;height:60px}
+#barra{position:absolute;left:__IZQ__px;right:__DER__px;top:__ARRIBA__px;height:6px;border-radius:3px;background:#170b2b1f;overflow:hidden}
+#barra i{display:block;height:100%;width:100%;transform-origin:left;background:linear-gradient(90deg,var(--v),var(--m))}
+.escena{position:absolute;left:__IZQ__px;right:__DER__px;top:__ESC_Y__px;height:__ESC_ALTO__px;display:flex;flex-direction:column;justify-content:center;will-change:transform,opacity}
+.centro .cont{display:flex;flex-direction:column;align-items:center;text-align:center}
+.a{will-change:transform,opacity}
+.kick{font-size:32px;font-weight:800;letter-spacing:5px;color:var(--m);margin-bottom:24px;text-transform:uppercase}
+.kick.ok{color:var(--ok)}
+h1{font-size:118px;line-height:1.03;font-weight:900;letter-spacing:-4px}
+h2{font-size:84px;line-height:1.06;font-weight:900;letter-spacing:-3px}
+h2.menor{font-size:70px;margin-top:20px}
+.mg{color:var(--m)}
+.pal{display:inline-block;margin-right:.24em}
+.carta,.chip{border-radius:40px;background:#fffffff0;border:2px solid #170b2b1f;box-shadow:0 30px 90px #5a00ff26}
+.carta{padding:44px 46px;margin-top:40px}
+.fila{display:flex;align-items:center;gap:28px;font-size:50px;font-weight:600;line-height:1.15;padding:24px 0;border-top:2px solid #170b2b14}
+.fila:first-child{border-top:0}
+.tic{width:58px;height:58px;border-radius:50%;border:4px solid #170b2b44;display:flex;align-items:center;justify-content:center;flex:none;position:relative}
+.tic svg{width:34px;height:34px;position:relative;stroke:#fff}
+.tic .rel{position:absolute;inset:-4px;border-radius:50%;background:var(--ok)}
+.q{font-size:66px;font-weight:900;letter-spacing:-2px;line-height:1.08}
+.resp{display:flex;align-items:center;flex-wrap:wrap;gap:22px;margin-top:30px;font-size:54px;font-weight:800}
+.pill{display:inline-block;padding:10px 34px;border-radius:999px;font-size:52px;font-weight:900;color:#fff}
+.pill.ok{background:var(--ok)}.pill.no{background:var(--no)}
+.flecha{color:var(--s)}
+.paso{display:flex;align-items:center;gap:34px;font-size:58px;font-weight:800;line-height:1.12;letter-spacing:-1px;margin-top:42px}
+.n{flex:none;width:116px;height:116px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:62px;font-weight:900}
+.n.ok{background:#0f9d631c;border:4px solid var(--ok);color:var(--ok)}
+.n.no{background:#ff008c18;border:4px solid var(--m);color:var(--m)}
+.nota{margin-top:56px;padding:28px 38px;border-radius:28px;background:#0f9d631c;border:3px solid var(--ok);color:var(--ok);font-size:48px;font-weight:800;text-align:center}
+.mini{display:flex;align-items:center;gap:14px;margin-bottom:44px}
+.mini i{font-style:normal;width:60px;height:60px;border-radius:50%;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:34px}
+.mini i.ok{background:var(--ok)}.mini i.no{background:var(--m)}
+.sello{display:inline-block;margin:76px 0 0 150px;transform-origin:left center;padding:16px 34px;border:6px solid var(--m);border-radius:18px;color:var(--m);
+font-size:54px;font-weight:900;letter-spacing:3px;background:#fffffff0;text-transform:uppercase}
+.num{font-size:440px;line-height:1.05;font-weight:900;padding:0 40px;margin:-20px 0;background:linear-gradient(135deg,var(--v),var(--m));
+-webkit-background-clip:text;background-clip:text;color:transparent}
+.bs{font-size:52px;color:var(--s);margin-top:26px;font-weight:600}
+.chips{display:flex;flex-direction:column;align-items:flex-start;gap:28px;margin-top:56px}
+.chip{padding:24px 52px;border-radius:999px;font-size:64px;font-weight:900;letter-spacing:-1px;transform-origin:left center}
+.cierre img{height:140px;margin-bottom:56px}
+.url{margin-top:52px;padding:26px 62px;border-radius:999px;background:linear-gradient(90deg,var(--v),var(--m));color:#fff;font-size:80px;font-weight:900;letter-spacing:-2px;box-shadow:0 0 90px #ae00ff55}
+.disc{margin-top:40px;font-size:48px;font-weight:700;color:var(--s)}
+#sub{position:absolute;left:__IZQ__px;right:__DER__px;top:__SUB_Y__px;height:__SUB_ALTO__px;display:flex;align-items:center;justify-content:center;text-align:center;
+font-size:60px;font-weight:800;line-height:1.2;letter-spacing:-1px}
+#sub span{display:inline-block;margin:0 .13em;padding:2px 12px;border-radius:14px;color:#170b2b55}
+#sub span.d{color:var(--t)}
+#sub span.c{color:#fff;background:var(--m)}
+</style></head><body>
+<div class="blob" id="b1"></div><div class="blob" id="b2"></div><div class="blob" id="b3"></div>
+<div id="grid"></div><div id="velo"></div>
+<img id="logo" src="__LOGO__"><div id="barra"><i></i></div>
+__ESCENAS__
+<div id="sub"></div>
+<script>
+// PAL: [texto, inicio, fin] de cada palabra. Los subtítulos empiezan tras el gancho, que ya se lee en grande.
+const PAL = __PALABRAS__, DUR = __DUR__, GANCHO = __GANCHO__, ALTO_ESCENA = __ESC_ALTO__;
+const cl = (x,a=0,b=1)=>Math.min(b,Math.max(a,x));
+const out3 = p=>1-Math.pow(1-p,3);
+const back = p=>{const c=1.70158,c3=c+1;return 1+c3*Math.pow(p-1,3)+c*Math.pow(p-1,2)};
+const CHECK='<div class="rel"></div><svg viewBox="0 0 24 24" fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+document.querySelectorAll('.tic').forEach(e=>e.innerHTML=CHECK);
+
+// Encoge el contenido de las escenas que no caben en su zona; devuelve el factor de cada una.
+window.ajusta=function(){
+  return [...document.querySelectorAll('.escena')].map(s=>{
+    s.style.display='flex';const c=s.firstElementChild;
+    let f=1;for(let i=0;i<6&&c.scrollHeight*f>ALTO_ESCENA;i++){f=f*ALTO_ESCENA/(c.scrollHeight*f)*0.99;c.style.zoom=f}
+    s.style.display='none';return f});
+};
+
+const grupos=[];let act=[];
+PAL.forEach((p,i)=>{ if(i<GANCHO) return; act.push(i);
+  if(/[.?!:,]$/.test(p[0])||act.length>=4){grupos.push(act);act=[]} });
+if(act.length) grupos.push(act);
+const sub=document.getElementById('sub');let gActual=-1;
+const esc=t=>t.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+
+function elem(e,t){
+  const t0=+e.dataset.in, fx=e.dataset.fx||'sube', d=fx==='pal'?0.28:0.5, p=cl((t-t0)/d);
+  if(p<=0){e.style.opacity=0;return}
+  const o=out3(p), b=back(p);
+  e.style.opacity=cl(p*2.2);
+  if(fx==='sube') e.style.transform=`translateY(${(1-o)*60}px)`;
+  else if(fx==='pal') e.style.transform=`translateY(${(1-o)*46}px) scale(${.86+.14*b})`;
+  else if(fx==='izq') e.style.transform=`translateX(${(1-o)*-120}px)`;
+  else if(fx==='pop') e.style.transform=`scale(${.4+.6*b})`;
+  else if(fx==='sello') e.style.transform=`rotate(-8deg) scale(${2.4-1.4*out3(cl(p*1.6))})`;
+}
+// Pinta el instante t (segundos). Todo se calcula a partir de t: el mismo t da siempre el mismo fotograma.
+window.pinta=function(t){
+  document.querySelectorAll('.escena').forEach(s=>{
+    const de=+s.dataset.de,a=+s.dataset.a, en=de===0?1:cl((t-de)/0.3), sa=cl((a-t)/0.28);
+    const v=t>=de-0.001&&t<a; s.style.display=v?'flex':'none';
+    if(v){s.style.opacity=Math.min(en,sa);
+      s.style.transform=`scale(${1+(1-sa)*0.06}) translateY(${(1-out3(sa))*-40}px)`}
+  });
+  document.querySelectorAll('.a').forEach(e=>elem(e,t));
+  document.querySelectorAll('[data-tic]').forEach(e=>{const p=cl((t-e.dataset.tic)/0.35);
+    e.firstChild.style.transform=`scale(${p?back(p):0})`;e.lastChild.style.opacity=p});
+  document.querySelector('#barra i').style.transform=`scaleX(${cl(t/DUR)})`;
+  const k=t*0.22;
+  b1.style.transform=`translate(${Math.sin(k)*90}px,${Math.cos(k*.8)*70}px)`;
+  b2.style.transform=`translate(${Math.cos(k*.9)*110}px,${Math.sin(k*1.1)*60}px)`;
+  b3.style.transform=`translate(${Math.sin(k*1.3+1)*140}px,${Math.cos(k+2)*120}px)`;
+  let gi=-1; for(let i=0;i<grupos.length;i++){const a=PAL[grupos[i][0]][1], sig=i+1<grupos.length?PAL[grupos[i+1][0]][1]:DUR; if(t>=a-0.05&&t<sig-0.05){gi=i;break}}
+  if(gi!==gActual){gActual=gi;sub.innerHTML=gi<0?'':grupos[gi].map(i=>`<span data-i="${i}">${esc(PAL[i][0])}</span>`).join(' ')}
+  sub.querySelectorAll('span').forEach(s=>{const p=PAL[+s.dataset.i];
+    s.className=t>=p[2]+0.04?'d':(t>=p[1]-0.04?'c':'')});
+  if(gi>=0){const a=PAL[grupos[gi][0]][1];sub.style.opacity=cl((t-a+0.05)/0.12);sub.style.transform=`translateY(${(1-out3(cl((t-a+0.05)/0.2)))*18}px)`}
+};
+</script></body></html>

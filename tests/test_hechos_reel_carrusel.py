@@ -10,22 +10,13 @@ from fabrica.estaciones.carrusel import (
     texto_visible,
 )
 from fabrica.estaciones.reel import TextoReel, redactar_reel
+from tests.guiones_reel import guion
 
 HECHOS = ["Hago proyectos a medida y automatizaciones con n8n para empresas."]
 
 
-def _reel(fragmento: str) -> TextoReel:
-    palabras = " ".join(["palabra"] * 60)
-    return TextoReel(
-        titulo="¿Qué tareas puedes dejarle a un agente?",
-        ganchos=["¿Qué tareas puedes dejarle a un agente?", "Uno", "Dos"],
-        diapositivas=[1, 2, 3],
-        fragmentos=[
-            palabras,
-            fragmento,
-            "Pásate por codeia.dev y únete a nuestra comunidad en Discord.",
-        ],
-    )
+def _reel(caso: str) -> TextoReel:
+    return guion(caso)
 
 
 def _carrusel(
@@ -54,6 +45,10 @@ class LLM:
                     veredictos.append(Clasificacion(frase=numero, tipo="vivencia", hecho=None))
                 elif "nuestra comunidad" in linea:
                     veredictos.append(Clasificacion(frase=numero, tipo="narracion", hecho=None))
+                else:
+                    veredictos.append(
+                        Clasificacion(frase=numero, tipo="tercera_persona", hecho=None)
+                    )
             return Clasificaciones(frases=veredictos)
         return self.escritos.pop(0)
 
@@ -66,7 +61,7 @@ def test_el_reel_con_una_vivencia_inventada_se_reintenta_y_se_corrige():
         ),
     )
     t = redactar_reel(llm, "m", "guion", ["a", "b", "c"], hechos=HECHOS)
-    assert "supervisarlo" in t.fragmentos[1]
+    assert "supervisarlo" in t.fragmentos[5]
     assert any("No consta en tus hechos" in p for p in llm.prompts if "versión anterior" in p)
 
 

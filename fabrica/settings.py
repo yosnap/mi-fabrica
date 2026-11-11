@@ -71,6 +71,8 @@ class Settings(BaseSettings):
     directos_skill_dir: Path = Path.home() / ".claude" / "skills" / "directos-codeia"
     artefactos_dir: Path = Path("artefactos")
     fotos_dir: Path = FICHERO_USUARIO.parent / "fotos"
+    # Música de fondo del reel: se usa una pista de esta carpeta si hay alguna (mp3, m4a o wav).
+    musica_dir: Path = FICHERO_USUARIO.parent / "musica"
 
 
 PROVEEDORES = ("anthropic", "openrouter", "kie", "kie_gemini", "kie_gpt", "openai_compat")
