@@ -128,3 +128,12 @@ def test_pinta_la_pagina_y_monta_el_mp4_con_y_sin_musica(tmp_path):
         assert (v.ancho, v.alto, v.con_audio) == (1080, 1920, True)
         assert v.duracion == pytest.approx(total, abs=0.2)
         assert any("no se pudo mezclar" in a for a in v.avisos) is aviso
+
+
+def test_los_elementos_no_repiten_el_numero_ni_la_marca_que_ya_pone_la_plantilla():
+    t = guion()
+    t.escenas[4].elementos[0].texto = "1. Saca la lista"
+    t.escenas[1].elementos[0].texto = "✓ Investiga un tema"
+    html = modulo.html_reel(t, _voz(t), 90.0)
+    assert "1. Saca la lista" not in html and "<div>Saca la lista</div>" in html
+    assert "✓" not in html.split("<script>")[0]

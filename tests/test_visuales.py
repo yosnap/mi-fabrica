@@ -130,3 +130,18 @@ def test_los_pasos_no_duplican_la_numeracion_y_separan_quien_lo_hace():
     assert "<b>1</b><div>Objetivo</div>" in html and "1. Objetivo" not in html
     assert "<small>AGENTE</small>Redacta el correo" in html
     assert "<div>Tres: sin número</div>" in html
+
+
+def test_los_prefijos_que_anade_el_modelo_no_se_repiten_en_la_plantilla():
+    lineas = ["TÚ: propón un plan", "AGENTE: estos ficheros", "TÚ: adelante", "Tú: gracias"]
+    chat = html_visual(Visual(tipo="chat", lineas=lineas), 38)
+    assert chat.count('class="burbuja yo"') == 3 and chat.count('class="burbuja ia"') == 1
+    assert "TÚ:" not in chat and "AGENTE:" not in chat and ">adelante<" in chat
+    par = html_visual(
+        Visual(tipo="antes_despues", lineas=["MAL: cambia todo", "BIEN: limpia tres campos"]), 38
+    )
+    assert "MAL:" not in par and "BIEN:" not in par and ">limpia tres campos<" in par
+    lista = html_visual(
+        Visual(tipo="lista", lineas=["✓ Campos del formulario", "- Estado", "2026: año"]), 38
+    )
+    assert "✓" not in lista and "<div>Estado</div>" in lista and "<div>2026: año</div>" in lista

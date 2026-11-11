@@ -96,6 +96,14 @@ def tramos(texto: TextoReel, palabras: list[Palabra], total: float) -> list[_Tra
     ]
 
 
+# El modelo a veces numera o marca los elementos; la plantilla ya pone su número o su visto.
+_MARCA_INICIAL = re.compile(r"^\s*(\d+\s*[.)\-:]|[✓✔☑✅•·▪◦–—-]+)\s*")
+
+
+def _limpio(texto: str) -> str:
+    return escape(_MARCA_INICIAL.sub("", texto))
+
+
 def _resalta(texto: str) -> str:
     return re.sub(r"\*(.+?)\*", r'<span class="mg">\1</span>', escape(texto))
 
@@ -139,7 +147,7 @@ def _lista(t: _Tramo, _: list) -> str:
     momentos = t.elementos()
     filas = "".join(
         f'<div class="fila a"{t.en(m, "izq")}><div class="tic" data-tic="{t.tope(m + 0.6):.2f}"></div>'
-        f"<div>{escape(el.texto)}</div></div>"
+        f"<div>{_limpio(el.texto)}</div></div>"
         for el, (m, _) in zip(t.escena.elementos, momentos, strict=True)
     )
     carta = f'<div class="carta a"{t.en(momentos[0][0] - 0.25)}>{filas}</div>'
@@ -174,7 +182,7 @@ def _pasos(t: _Tramo, previos: list) -> str:
         previos.append((len(previos) + 1, el.positivo))
         html += (
             f'<div class="paso a"{t.en(m, "izq")}><div class="n {"ok" if el.positivo else "no"}">'
-            f"{len(previos)}</div><div>{escape(el.texto)}</div></div>"
+            f"{len(previos)}</div><div>{_limpio(el.texto)}</div></div>"
         )
     ultimo, pos = momentos[-1]
     if e.nota:
@@ -200,7 +208,7 @@ def _cifra(t: _Tramo, _: list) -> str:
 
 def _nombres(t: _Tramo, _: list) -> str:
     chips = "".join(
-        f'<div class="chip a"{t.en(m, "pop")}>{escape(el.texto)}</div>'
+        f'<div class="chip a"{t.en(m, "pop")}>{_limpio(el.texto)}</div>'
         for el, (m, _) in zip(t.escena.elementos, t.elementos(), strict=True)
     )
     return _rotulo(t) + _titular(t) + f'<div class="chips">{chips}</div>'

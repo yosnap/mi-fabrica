@@ -88,11 +88,24 @@ def _codigo(v: Visual, px: int) -> str:
     )
 
 
+# El modelo a veces escribe quién habla o una marca delante de la línea; la plantilla ya lo enseña.
+_HABLA = re.compile(
+    r"^\s*(TÚ|TU|YO|USUARIO|PERSONA|AGENTE|IA|CLAUDE|ASISTENTE)\s*:\s*", re.IGNORECASE
+)
+_PERSONA = {"tú", "tu", "yo", "usuario", "persona"}
+_VEREDICTO = re.compile(r"^\s*(MAL|BIEN|ANTES|DESPUÉS|DESPUES|SÍ|SI|NO)\s*:\s*", re.IGNORECASE)
+_VINETA = re.compile(r"^\s*[✓✔☑✅•·▪◦*–—-]+\s*")
+
+
 def _chat(v: Visual, px: int) -> str:
-    burbujas = "".join(
-        f'<div class="burbuja {"yo" if i % 2 == 0 else "ia"}">{escape(x)}</div>'
-        for i, x in enumerate(v.lineas)
-    )
+    burbujas = ""
+    for i, x in enumerate(v.lineas):
+        habla = _HABLA.match(x)
+        # Con el nombre delante manda quién habla; sin él se alternan, empezando por la persona.
+        persona = habla.group(1).lower() in _PERSONA if habla else i % 2 == 0
+        burbujas += (
+            f'<div class="burbuja {"yo" if persona else "ia"}">{escape(_HABLA.sub("", x))}</div>'
+        )
     return f'<div class="chat" style="font-size:{px}px">{burbujas}</div>'
 
 
@@ -111,8 +124,8 @@ def _antes_despues(v: Visual, px: int) -> str:
     antes, despues = (v.lineas + ["", ""])[:2]
     return (
         f'<div class="par" style="font-size:{px}px">'
-        f'<div class="carta tarjeta antes"><small>ANTES</small>{escape(antes)}</div>'
-        f'<div class="carta tarjeta despues"><small>DESPUÉS</small>{escape(despues)}</div></div>'
+        f'<div class="carta tarjeta antes"><small>ANTES</small>{escape(_VEREDICTO.sub("", antes))}</div>'
+        f'<div class="carta tarjeta despues"><small>DESPUÉS</small>{escape(_VEREDICTO.sub("", despues))}</div></div>'
     )
 
 
@@ -123,7 +136,7 @@ _QUIEN = re.compile(r"^([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ ]{1,13}):\s+(.+)$")
 
 def _lista(v: Visual, px: int) -> str:
     filas = "".join(
-        f'<div class="fila"><div class="visto">{_VISTO}</div><div>{escape(x)}</div></div>'
+        f'<div class="fila"><div class="visto">{_VISTO}</div><div>{escape(_VINETA.sub("", x))}</div></div>'
         for x in v.lineas
     )
     return f'<div class="carta lista" style="font-size:{px}px">{filas}</div>'

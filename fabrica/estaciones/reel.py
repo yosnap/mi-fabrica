@@ -34,7 +34,7 @@ ELEMENTOS = {
     "titular": (0, 0),
     "lista": (2, 4),
     "tarjetas": (2, 2),
-    "pasos": (2, 3),
+    "pasos": (1, 3),
     "cifra": (0, 0),
     "nombres": (2, 4),
     "cierre": (0, 0),
@@ -142,7 +142,7 @@ def _largos(n: int, e: Escena) -> list[str]:
     ]
 
 
-def _revisar_escena(n: int, e: Escena) -> list[str]:
+def _revisar_escena(n: int, e: Escena, estricto: bool) -> list[str]:
     problemas = _largos(n, e)
     if not e.texto.strip():
         problemas.append(f"Escena {n}: el texto hablado está vacío.")
@@ -160,7 +160,8 @@ def _revisar_escena(n: int, e: Escena) -> list[str]:
     if e.tipo == "tarjetas" and any(not el.etiqueta.strip() for el in e.elementos):
         problemas.append(f"Escena {n} (tarjetas): cada tarjeta necesita su etiqueta.")
     desde = 0
-    for el in e.elementos:
+    # Sin el modo estricto no se exige: el montaje reparte por la escena lo que no encuentre.
+    for el in e.elementos if estricto else []:
         pos = posicion(el.cuando, e.texto, desde)
         if pos is None:
             problemas.append(
@@ -172,8 +173,18 @@ def _revisar_escena(n: int, e: Escena) -> list[str]:
     return problemas
 
 
-def revisar(t: TextoReel) -> list[str]:
-    """Problemas comprobables del guion por escenas; vacío si cumple."""
+def acotar(t: TextoReel) -> TextoReel:
+    """Recorta los elementos que sobran en cada escena, en vez de perder el reel por uno de más."""
+    escenas = [
+        e.model_copy(update={"elementos": e.elementos[: ELEMENTOS[e.tipo][1]]}) for e in t.escenas
+    ]
+    return t.model_copy(update={"escenas": escenas})
+
+
+def revisar(t: TextoReel, estricto: bool = True) -> list[str]:
+    """Problemas comprobables del guion por escenas; vacío si cumple.
+
+    Con `estricto` también se exige que cada elemento aparezca con palabras de su escena."""
     problemas: list[str] = []
     n_titulo = len(t.titulo.split())
     if not PALABRAS_TITULO[0] <= n_titulo <= PALABRAS_TITULO[1]:
@@ -199,7 +210,7 @@ def revisar(t: TextoReel) -> list[str]:
     if "pasos" not in tipos:
         problemas.append("Falta el caso práctico: al menos una escena de tipo «pasos».")
     for n, e in enumerate(t.escenas, 1):
-        problemas += _revisar_escena(n, e)
+        problemas += _revisar_escena(n, e, estricto)
     palabras = len(texto_hablado(t).split())
     if not PALABRAS_MIN <= palabras <= PALABRAS_MAX:
         problemas.append(
@@ -227,9 +238,10 @@ def _problemas(
     modelo_revision: str,
     texto: TextoReel,
     hechos: list[str] | None,
+    estricto: bool = True,
 ) -> list[str]:
     """Reglas del texto y, si se dan los hechos, primera persona sin respaldo en lo que dirá la voz."""
-    problemas = revisar(texto)
+    problemas = revisar(texto, estricto)
     if hechos is not None:
         problemas += calidad_hechos.revisar(llm, modelo_revision, texto_hablado(texto), hechos)
     return problemas
@@ -284,7 +296,7 @@ def redactar_reel(
         "- lista: rótulo, titular y de 2 a 4 elementos que se van marcando. Sirve para «qué es».\n"
         "- tarjetas: rótulo, titular y 2 tarjetas; en cada una el texto es una pregunta o un caso, "
         "el detalle la condición («Si puedes») y la etiqueta el veredicto en una palabra.\n"
-        "- pasos: rótulo y 2 o 3 pasos numerados (la numeración sigue de una escena de pasos a la "
+        "- pasos: rótulo y de 1 a 3 pasos numerados (la numeración sigue de una escena de pasos a la "
         "siguiente); nota y sello opcionales. El caso práctico ocupa una o dos escenas de pasos.\n"
         "- cifra: rótulo, un número o palabra muy corta en grande (el titular) y la nota debajo.\n"
         "- nombres: rótulo, titular y de 2 a 4 nombres propios (herramientas).\n"
@@ -317,5 +329,7 @@ def redactar_reel(
             modelo,
             max_tokens=4000,
         )
-        exigir("El texto del reel", _problemas(llm, revisor, texto, hechos))
+        # Tras el reintento se arregla lo que tiene arreglo y solo tumba el reel lo que no lo tiene.
+        texto = acotar(texto)
+        exigir("El texto del reel", _problemas(llm, revisor, texto, hechos, estricto=False))
     return texto

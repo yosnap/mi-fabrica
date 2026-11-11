@@ -55,7 +55,7 @@ font-size:54px;font-weight:900;letter-spacing:3px;background:#fffffff0;text-tran
 .cierre img{height:140px;margin-bottom:56px}
 .url{margin-top:52px;padding:26px 62px;border-radius:999px;background:linear-gradient(90deg,var(--v),var(--m));color:#fff;font-size:80px;font-weight:900;letter-spacing:-2px;box-shadow:0 0 90px #ae00ff55}
 .disc{margin-top:40px;font-size:48px;font-weight:700;color:var(--s)}
-#sub{position:absolute;left:__IZQ__px;right:__DER__px;top:__SUB_Y__px;height:__SUB_ALTO__px;display:flex;align-items:center;justify-content:center;text-align:center;
+#sub{position:absolute;left:__IZQ__px;right:__DER__px;top:__SUB_Y__px;height:__SUB_ALTO__px;display:flex;flex-wrap:wrap;align-items:center;align-content:center;justify-content:center;text-align:center;
 font-size:60px;font-weight:800;line-height:1.2;letter-spacing:-1px}
 #sub span{display:inline-block;margin:0 .13em;padding:2px 12px;border-radius:14px;color:#170b2b55}
 #sub span.d{color:var(--t)}
@@ -75,11 +75,15 @@ const back = p=>{const c=1.70158,c3=c+1;return 1+c3*Math.pow(p-1,3)+c*Math.pow(p
 const CHECK='<div class="rel"></div><svg viewBox="0 0 24 24" fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 document.querySelectorAll('.tic').forEach(e=>e.innerHTML=CHECK);
 
-// Encoge el contenido de las escenas que no caben en su zona; devuelve el factor de cada una.
+// Ajusta cada escena a su zona: agranda la que queda corta de contenido y encoge la que no cabe.
+// Devuelve el factor de cada una.
 window.ajusta=function(){
   return [...document.querySelectorAll('.escena')].map(s=>{
     s.style.display='flex';const c=s.firstElementChild;
-    let f=1;for(let i=0;i<6&&c.scrollHeight*f>ALTO_ESCENA;i++){f=f*ALTO_ESCENA/(c.scrollHeight*f)*0.99;c.style.zoom=f}
+    let f=1;
+    for(const g of [1.45,1.3,1.15]){c.style.zoom=g;if(c.scrollHeight*g<=ALTO_ESCENA*0.8){f=g;break}}
+    c.style.zoom=f;
+    for(let i=0;i<6&&c.scrollHeight*f>ALTO_ESCENA;i++){f=f*ALTO_ESCENA/(c.scrollHeight*f)*0.99;c.style.zoom=f}
     s.style.display='none';return f});
 };
 
