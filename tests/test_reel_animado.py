@@ -137,3 +137,13 @@ def test_los_elementos_no_repiten_el_numero_ni_la_marca_que_ya_pone_la_plantilla
     html = modulo.html_reel(t, _voz(t), 90.0)
     assert "1. Saca la lista" not in html and "<div>Saca la lista</div>" in html
     assert "✓" not in html.split("<script>")[0]
+
+
+def test_los_pasos_nunca_entran_antes_que_el_anterior():
+    t = guion()
+    pasos = t.escenas[4]
+    pasos.elementos[0].cuando = " ".join(pasos.texto.split()[-2:])  # el primero apunta al final
+    pasos.elementos[1].cuando = "inexistente"
+    tramo = modulo.tramos(t, _voz(t), 90.0)[4]
+    momentos = [m for m, _ in tramo.elementos()]
+    assert momentos == sorted(momentos)

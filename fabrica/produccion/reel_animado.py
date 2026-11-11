@@ -22,6 +22,7 @@ from fabrica import marca
 from fabrica.estaciones.reel import Escena, TextoReel, clave, posicion
 from fabrica.produccion import zona_segura as zona
 from fabrica.produccion.reel_mp4 import _FFMPEG, FPS, ErrorMontaje, Verificacion, verificar
+from fabrica.produccion.visuales import sin_marca
 from fabrica.voz.elevenlabs import Palabra
 
 log = logging.getLogger("fabrica.reel")
@@ -63,14 +64,17 @@ class _Tramo:
 
     def elementos(self) -> list[tuple[float, int]]:
         """Instante de cada elemento; si su `cuando` no está en la voz, se reparten por la escena."""
-        n, desde, salida = len(self.escena.elementos), 0, []
+        n, desde, antes, salida = len(self.escena.elementos), 0, self.inicio, []
         for i, el in enumerate(self.escena.elementos):
             m = self.momento(el.cuando, desde)
             if m is None:
-                salida.append((self.inicio + (self.fin - self.inicio) * (i + 1) / (n + 2), desde))
-                continue
-            salida.append(m)
-            desde = m[1] + 1
+                # Entre el elemento anterior y el final, dejando sitio a los que faltan.
+                instante, pos = antes + (self.fin - antes) / (n - i + 1), desde
+            else:
+                # Nunca antes que el anterior: los pasos se ven en su orden.
+                instante, pos, desde = max(m[0], antes), m[1], m[1] + 1
+            salida.append((instante, pos))
+            antes = instante
         return salida
 
 
@@ -96,12 +100,9 @@ def tramos(texto: TextoReel, palabras: list[Palabra], total: float) -> list[_Tra
     ]
 
 
-# El modelo a veces numera o marca los elementos; la plantilla ya pone su número o su visto.
-_MARCA_INICIAL = re.compile(r"^\s*(\d+\s*[.)\-:]|[✓✔☑✅•·▪◦–—-]+)\s*")
-
-
 def _limpio(texto: str) -> str:
-    return escape(_MARCA_INICIAL.sub("", texto))
+    """El modelo a veces numera o marca los elementos; la plantilla ya pone su número o su visto."""
+    return escape(sin_marca(texto))
 
 
 def _resalta(texto: str) -> str:

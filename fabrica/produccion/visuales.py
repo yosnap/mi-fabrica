@@ -94,15 +94,26 @@ _HABLA = re.compile(
 )
 _PERSONA = {"tú", "tu", "yo", "usuario", "persona"}
 _VEREDICTO = re.compile(r"^\s*(MAL|BIEN|ANTES|DESPUÉS|DESPUES|SÍ|SI|NO)\s*:\s*", re.IGNORECASE)
-_VINETA = re.compile(r"^\s*[✓✔☑✅•·▪◦*–—-]+\s*")
+# Solo cuentan como marca si las sigue un espacio: «-30 %», «2.000 euros» o «*clave*» son texto.
+_VINETA = re.compile(r"^\s*[✓✔☑✅•·▪◦*–—-]+\s+")
+_NUMERO_INICIAL = re.compile(r"^\s*\d{1,2}[.)\-:]\s+")
+
+
+def sin_marca(texto: str, numero: bool = True) -> str:
+    """El texto sin la viñeta o la numeración que el modelo pone delante; si no queda nada, tal cual."""
+    limpio = _VINETA.sub("", texto)
+    if numero:
+        limpio = _NUMERO_INICIAL.sub("", limpio)
+    return limpio if limpio.strip() else texto
 
 
 def _chat(v: Visual, px: int) -> str:
     burbujas = ""
-    for i, x in enumerate(v.lineas):
+    persona = False
+    for x in v.lineas:
         habla = _HABLA.match(x)
-        # Con el nombre delante manda quién habla; sin él se alternan, empezando por la persona.
-        persona = habla.group(1).lower() in _PERSONA if habla else i % 2 == 0
+        # Con el nombre delante manda quién habla; sin él responde el otro, empezando por la persona.
+        persona = habla.group(1).lower() in _PERSONA if habla else not persona
         burbujas += (
             f'<div class="burbuja {"yo" if persona else "ia"}">{escape(_HABLA.sub("", x))}</div>'
         )
@@ -129,14 +140,13 @@ def _antes_despues(v: Visual, px: int) -> str:
     )
 
 
-_NUMERO_INICIAL = re.compile(r"^\s*\d+\s*[.)\-:]\s*")
 # «AGENTE: saca la lista»: quién hace el paso, como etiqueta encima.
 _QUIEN = re.compile(r"^([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ ]{1,13}):\s+(.+)$")
 
 
 def _lista(v: Visual, px: int) -> str:
     filas = "".join(
-        f'<div class="fila"><div class="visto">{_VISTO}</div><div>{escape(_VINETA.sub("", x))}</div></div>'
+        f'<div class="fila"><div class="visto">{_VISTO}</div><div>{escape(sin_marca(x, numero=False))}</div></div>'
         for x in v.lineas
     )
     return f'<div class="carta lista" style="font-size:{px}px">{filas}</div>'
@@ -146,7 +156,7 @@ def _pasos(v: Visual, px: int) -> str:
     pasos = ""
     for i, x in enumerate(v.lineas, 1):
         # El modelo a veces ya numera las líneas; los pasos ponen su propio número.
-        texto = _NUMERO_INICIAL.sub("", x)
+        texto = sin_marca(x)
         quien = _QUIEN.match(texto)
         etiqueta = f"<small>{escape(quien.group(1))}</small>" if quien else ""
         pasos += (
