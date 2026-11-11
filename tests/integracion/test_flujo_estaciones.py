@@ -183,7 +183,7 @@ def _sintetizar_falso(texto, ajustes):
     return Voz(b"mp3", palabras, 100)
 
 
-def _montar_falso(rutas, tramos, audio, ass, mp4):
+def _montar_falso(texto, palabras, audio, mp4, total, musica):
     mp4.write_bytes(b"mp4")
     return SimpleNamespace(duracion=12.0, avisos=[])
 
@@ -233,13 +233,12 @@ def dbos_activo(tmp_path_factory):
         "redactar_reel",
         lambda llm, modelo, guion, descripciones, **kw: TextoReel(
             titulo="¿Sabes qué es un worktree?",
-            diapositivas=[1, 2, 3],
-            fragmentos=[f"Idea {i}." for i in range(3)],
+            escenas=[{"tipo": "titular", "texto": f"Idea {i}."} for i in range(3)],
         ),
     )
     parches.setattr(reel_modulo, "sintetizar", _sintetizar_falso)
     parches.setattr(reel_modulo, "duracion_de", lambda ruta: 11.0)
-    parches.setattr(reel_modulo, "montar", _montar_falso)
+    parches.setattr(reel_modulo, "montar_animado", _montar_falso)
     iniciar_dbos()
     yield ajustes
     DBOS.destroy()

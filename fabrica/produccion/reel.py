@@ -1,4 +1,4 @@
-"""Genera el reel de una corrida: texto hablado, voz, subtítulos y montaje."""
+"""Genera el reel de una corrida: guion por escenas, voz y montaje animado."""
 
 import json
 import logging
@@ -11,8 +11,8 @@ from fabrica.estado import repositorio as repo
 from fabrica.llm.clientes import crear_cliente
 from fabrica.llm.consumo import atribuir
 from fabrica.produccion.carrusel_png import sha256
-from fabrica.produccion.reel_ass import generar_ass
-from fabrica.produccion.reel_mp4 import COLA_S, duracion_de, montar, tramos_diapositivas
+from fabrica.produccion.reel_animado import montar_animado, musica_para
+from fabrica.produccion.reel_mp4 import COLA_S, duracion_de
 from fabrica.settings import cargar, modelo_para
 from fabrica.voz.elevenlabs import Palabra, Voz, sintetizar
 from fabrica.voz.pronunciacion import para_voz, restaurar
@@ -45,13 +45,14 @@ def _voz_guardada(carpeta: Path) -> tuple[TextoReel, Voz] | None:
     if not (audio.exists() and datos.exists()):
         return None
     d = json.loads(datos.read_text(encoding="utf-8"))
+    if not d.get("escenas"):
+        # Los reeles anteriores eran diapositivas con voz: su guion no describe escenas.
+        raise RuntimeError(
+            "La voz guardada es de un reel de diapositivas y no sirve para el animado; "
+            "repítelo con --nueva-voz (vuelve a escribir el guion y gasta voz)"
+        )
     palabras = [Palabra(*p) for p in d["palabras"]]
-    # Las voces guardadas antes de elegir diapositivas y título cubrían todo el carrusel.
-    texto = TextoReel(
-        titulo=d.get("titulo", ""),
-        diapositivas=d.get("diapositivas") or list(range(1, len(d["fragmentos"]) + 1)),
-        fragmentos=d["fragmentos"],
-    )
+    texto = TextoReel(titulo=d["titulo"], ganchos=d.get("ganchos", []), escenas=d["escenas"])
     return texto, Voz(audio.read_bytes(), palabras, d["caracteres"])
 
 
@@ -61,14 +62,10 @@ def producir_reel(run_id: str, nueva_voz: bool = False) -> ResultadoReel:
     Reutiliza el texto y la voz ya generados (no gasta créditos) salvo que se pida `nueva_voz`.
     """
     ajustes = cargar()
-    # Las diapositivas sin interfaz de carrusel existen solo en corridas recientes.
-    carrusel = repo.artefactos_de(run_id, "carrusel_reel") or repo.artefactos_de(run_id, "carrusel")
+    # El carrusel solo da contexto al guion: el reel ya no enseña sus diapositivas.
+    carrusel = repo.artefactos_de(run_id, "carrusel")
     if not carrusel:
         raise RuntimeError(f"La corrida {run_id} no tiene diapositivas de carrusel")
-    todas = [ajustes.artefactos_dir / ruta for ruta, _ in carrusel]
-    faltan = [r.name for r in todas if not r.exists()]
-    if faltan:
-        raise RuntimeError(f"Faltan los ficheros de diapositivas: {faltan}")
     descripciones = [meta.get("alt", "") for _, meta in carrusel]
 
     carpeta = ajustes.artefactos_dir / run_id / "reel"
@@ -97,15 +94,12 @@ def producir_reel(run_id: str, nueva_voz: bool = False) -> ResultadoReel:
     carpeta.mkdir(parents=True, exist_ok=True)
     if not guardada:
         _guardar_voz(carpeta, texto, voz)
-    rutas = [todas[n - 1] for n in texto.diapositivas]
     audio = carpeta / "voz.mp3"
     total = duracion_de(audio) + COLA_S
-    tramos = tramos_diapositivas(voz.palabras, [len(f.split()) for f in fragmentos], total)
-    ass = carpeta / "reel.ass"
-    ass.write_text(generar_ass(voz.palabras, total, texto.titulo), encoding="utf-8")
     (carpeta / "texto.txt").write_text(locucion + "\n", encoding="utf-8")
     mp4 = carpeta / "reel.mp4"
-    verificacion = montar(rutas, tramos, audio, ass, mp4)
+    musica = musica_para(ajustes.musica_dir, run_id)
+    verificacion = montar_animado(texto, voz.palabras, audio, mp4, total, musica)
 
     repo.registrar_artefacto(
         run_id,
