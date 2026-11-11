@@ -73,6 +73,14 @@ def revisar(g: Guia) -> list[str]:
     return p
 
 
+def acotar(g: Guia) -> Guia:
+    """Recorta las secciones, los pasos y las casillas que sobran, en vez de perder la guía por ello."""
+    secciones = [
+        s.model_copy(update={"pasos": s.pasos[: PASOS[1]]}) for s in g.secciones[: SECCIONES[1]]
+    ]
+    return g.model_copy(update={"secciones": secciones, "checklist": g.checklist[: CHECKLIST[1]]})
+
+
 def redactar_guia(llm: ClienteLLM, modelo: str, titulo: str, teleprompter: str) -> Guia:
     """Escribe la guía; si incumple las reglas, la reintenta una vez con los motivos."""
     base = (
@@ -100,5 +108,6 @@ def redactar_guia(llm: ClienteLLM, modelo: str, titulo: str, teleprompter: str) 
             modelo,
             max_tokens=6000,
         )
+        guia = acotar(guia)
         exigir("La guía", revisar(guia))
     return guia

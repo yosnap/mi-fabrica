@@ -123,3 +123,26 @@ def test_revisar_rechaza_palabras_que_la_voz_separaria():
     t = guion()
     t.escenas[-1].texto = t.escenas[-1].texto.replace("codeia.dev y", "codeia.dev—y")
     assert any("codeia.dev solo" in p or "la voz separa" in p for p in revisar(t))
+
+
+def test_tras_el_reintento_se_recorta_lo_que_sobra_y_no_tumba_el_reel_un_cuando_sin_encontrar():
+    regular = guion()
+    regular.escenas[1].elementos[0].cuando = "Analiza"  # no está en el texto: se repartirá
+    regular.escenas[4].elementos.append(regular.escenas[4].elementos[0].model_copy())  # 4 pasos
+    llm = LLM(_corto(), regular)
+    t = redactar_reel(llm, "m", "guion", ["a"])
+    assert len(t.escenas[4].elementos) == 3 and t.escenas[1].elementos[0].cuando == "Analiza"
+
+
+def test_una_escena_del_caso_practico_puede_llevar_un_solo_paso():
+    t = guion()
+    t.escenas[5].elementos = t.escenas[5].elementos[:1]
+    assert revisar(t) == []
+
+
+def test_el_primer_intento_exige_que_cada_elemento_tenga_sus_palabras():
+    regular = guion()
+    regular.escenas[1].elementos[0].cuando = "Analiza"
+    llm = LLM(regular, guion())
+    redactar_reel(llm, "m", "guion", ["a"])
+    assert len(llm.prompts) == 2 and "Analiza" in llm.prompts[1]

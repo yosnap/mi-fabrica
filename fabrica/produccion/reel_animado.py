@@ -22,6 +22,7 @@ from fabrica import marca
 from fabrica.estaciones.reel import Escena, TextoReel, clave, posicion
 from fabrica.produccion import zona_segura as zona
 from fabrica.produccion.reel_mp4 import _FFMPEG, FPS, ErrorMontaje, Verificacion, verificar
+from fabrica.produccion.visuales import sin_marca
 from fabrica.voz.elevenlabs import Palabra
 
 log = logging.getLogger("fabrica.reel")
@@ -63,14 +64,17 @@ class _Tramo:
 
     def elementos(self) -> list[tuple[float, int]]:
         """Instante de cada elemento; si su `cuando` no está en la voz, se reparten por la escena."""
-        n, desde, salida = len(self.escena.elementos), 0, []
+        n, desde, antes, salida = len(self.escena.elementos), 0, self.inicio, []
         for i, el in enumerate(self.escena.elementos):
             m = self.momento(el.cuando, desde)
             if m is None:
-                salida.append((self.inicio + (self.fin - self.inicio) * (i + 1) / (n + 2), desde))
-                continue
-            salida.append(m)
-            desde = m[1] + 1
+                # Entre el elemento anterior y el final, dejando sitio a los que faltan.
+                instante, pos = antes + (self.fin - antes) / (n - i + 1), desde
+            else:
+                # Nunca antes que el anterior: los pasos se ven en su orden.
+                instante, pos, desde = max(m[0], antes), m[1], m[1] + 1
+            salida.append((instante, pos))
+            antes = instante
         return salida
 
 
@@ -94,6 +98,11 @@ def tramos(texto: TextoReel, palabras: list[Palabra], total: float) -> list[_Tra
         _Tramo(e, palabras[a:b], ini, fin)
         for e, (a, b), ini, fin in zip(texto.escenas, cortes, inicios, fines, strict=True)
     ]
+
+
+def _limpio(texto: str) -> str:
+    """El modelo a veces numera o marca los elementos; la plantilla ya pone su número o su visto."""
+    return escape(sin_marca(texto))
 
 
 def _resalta(texto: str) -> str:
@@ -139,7 +148,7 @@ def _lista(t: _Tramo, _: list) -> str:
     momentos = t.elementos()
     filas = "".join(
         f'<div class="fila a"{t.en(m, "izq")}><div class="tic" data-tic="{t.tope(m + 0.6):.2f}"></div>'
-        f"<div>{escape(el.texto)}</div></div>"
+        f"<div>{_limpio(el.texto)}</div></div>"
         for el, (m, _) in zip(t.escena.elementos, momentos, strict=True)
     )
     carta = f'<div class="carta a"{t.en(momentos[0][0] - 0.25)}>{filas}</div>'
@@ -174,7 +183,7 @@ def _pasos(t: _Tramo, previos: list) -> str:
         previos.append((len(previos) + 1, el.positivo))
         html += (
             f'<div class="paso a"{t.en(m, "izq")}><div class="n {"ok" if el.positivo else "no"}">'
-            f"{len(previos)}</div><div>{escape(el.texto)}</div></div>"
+            f"{len(previos)}</div><div>{_limpio(el.texto)}</div></div>"
         )
     ultimo, pos = momentos[-1]
     if e.nota:
@@ -200,7 +209,7 @@ def _cifra(t: _Tramo, _: list) -> str:
 
 def _nombres(t: _Tramo, _: list) -> str:
     chips = "".join(
-        f'<div class="chip a"{t.en(m, "pop")}>{escape(el.texto)}</div>'
+        f'<div class="chip a"{t.en(m, "pop")}>{_limpio(el.texto)}</div>'
         for el, (m, _) in zip(t.escena.elementos, t.elementos(), strict=True)
     )
     return _rotulo(t) + _titular(t) + f'<div class="chips">{chips}</div>'
