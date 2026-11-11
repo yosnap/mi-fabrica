@@ -116,15 +116,44 @@ def test_el_guion_se_rechaza_si_hay_vivencia_sin_hecho():
     assert any("No consta" in p for p in r.final.problemas)
 
 
-def test_lo_citado_los_comandos_y_los_nombres_de_carpeta_no_son_primera_persona():
+def test_los_comandos_las_rutas_y_los_nombres_de_carpeta_no_son_primera_persona():
     for frase in [
-        "«cd ~/proyectos/mi-proyecto».",
-        "Riley Brown publicó «Start Using Claude Code For EVERYTHING (Trust Me)».",
-        'Escribe `git commit -m "mi cambio"` y pulsa intro.',
+        "cd ~/proyectos/mi-proyecto",
+        "Escribe `git commit -m mi-cambio` y pulsa intro.",
         "Entra en C:\\Users\\Nombre\\mi\\carpeta.",
     ]:
         assert not hechos._marcada(frase), frase
-    assert hechos._marcada("Riley publicó un vídeo y a mí me sirvió.")
+    # Lo citado sí se mira: una vivencia entre comillas no se le oculta al revisor.
+    assert hechos._marcada("Siempre lo digo: «llevo diez años automatizando para mis clientes».")
+
+
+def test_hablar_al_espectador_no_tapa_una_experiencia_de_paulo():
+    for frase in [
+        "Ya veréis que llevo años con esto.",
+        "Como sabéis, trabajo con empresas desde hace años.",
+        "Lo uso a diario en mis proyectos de consultoría.",
+    ]:
+        llm = LLM([Clasificacion(frase=0, tipo="narracion")])
+        assert len(hechos.revisar(llm, "m", frase, HECHOS)) == 1, frase
+
+
+def test_el_repaso_conserva_una_vivencia_nueva_que_detecte():
+    class Repaso(LLM):
+        def estructurado(self, prompt, esquema, modelo, max_tokens=2048):
+            self.prompts.append(prompt)
+            if len(self.prompts) == 1:
+                return Clasificaciones(frases=[])
+            return Clasificaciones(
+                frases=[
+                    Clasificacion(frase=0, tipo="vivencia"),
+                    Clasificacion(frase=1, tipo="narracion"),
+                ]
+            )
+
+    p = hechos.revisar(
+        Repaso([]), "m", "Ahorró diez horas al equipo. Ahora me toca probarlo.", HECHOS
+    )
+    assert len(p) == 1 and "No consta" in p[0]
 
 
 def test_las_frases_con_primera_persona_se_piden_expresamente_y_se_repasan_si_faltan():

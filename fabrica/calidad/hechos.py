@@ -24,7 +24,8 @@ PRIMERA_PERSONA = re.compile(
 # experiencia pasada ya es una afirmación y se trata como tal.
 EXPERIENCIA = re.compile(
     r"\d+\s*(años|meses|veces|repos|proyectos|clientes)"
-    r"|\b(años|meses|siempre|nunca|cliente|clientes|empresa|empresas|en mi experiencia)\b",
+    r"|\b(años|meses|siempre|nunca|cliente|clientes|empresa|empresas|en mi experiencia"
+    r"|a diario|desde hace|año pasado|mes pasado|semana pasada|mi equipo|mis proyectos)\b",
     re.IGNORECASE,
 )
 # Una frase que se dirige al espectador («si nunca has abierto una terminal») habla de él, no de Paulo:
@@ -36,17 +37,19 @@ AL_ESPECTADOR = re.compile(
 )
 
 
-# Lo citado (un título ajeno, un prompt de ejemplo, un comando) no lo afirma Paulo, y «mi-proyecto»
-# es un nombre de carpeta: nada de eso cuenta como primera persona.
-_CITADO = re.compile(r"«[^»]*»|“[^”]*”|\"[^\"]*\"|`[^`]*`|\b\w+-\w[\w-]*|\S*[/\\]\S*")
+# Un comando, una ruta o un nombre de carpeta («mi-proyecto») no son primera persona. Lo que va
+# entre comillas sí se mira: lo decide el modelo, que distingue una cita ajena de una de Paulo.
+_NO_ES_PROSA = re.compile(r"`[^`]*`|\b\w+-\w[\w-]*|\S*[/\\]\S*")
 
 
 def _marcada(frase: str) -> bool:
-    return bool(PRIMERA_PERSONA.search(_CITADO.sub(" ", frase)))
+    return bool(PRIMERA_PERSONA.search(_NO_ES_PROSA.sub(" ", frase)))
 
 
 def _experiencia_de_paulo(frase: str) -> bool:
-    return bool(EXPERIENCIA.search(frase)) and not AL_ESPECTADOR.search(frase)
+    # Hablarle al espectador solo exculpa si la frase no lleva además primera persona de Paulo.
+    al_espectador = AL_ESPECTADOR.search(frase) and not _marcada(frase)
+    return bool(EXPERIENCIA.search(frase)) and not al_espectador
 
 
 def elementos(ruta: Path = RUTA) -> list[str]:
@@ -140,7 +143,7 @@ def revisar(llm: ClienteLLM, modelo: str, texto: str, hechos: list[str]) -> list
         sin_clasificar = [i for i in marcadas if i not in por_frase]
         if sin_clasificar:
             repaso = _clasificar(llm, modelo, todas, hechos, sin_clasificar)
-            por_frase |= {i: c for i, c in repaso.items() if i in sin_clasificar}
+            por_frase |= {i: c for i, c in repaso.items() if i not in por_frase}
     problemas: list[str] = []
     # La expresión regular es una red de seguridad: lo que reconoce debe haber sido clasificado.
     # Lo que el modelo clasifica como vivencia u opinión se exige aunque la expresión no lo vea.
