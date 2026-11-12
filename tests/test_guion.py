@@ -272,3 +272,53 @@ def test_si_el_juez_la_da_por_buena_solo_se_pide_el_retoque_de_la_regla():
     reescritura = next(x for x in llm.prompts if "Versión anterior" in x)
     assert modulo.SOLO_RETOQUE in reescritura and "máximo 25" in reescritura
     assert "mejora del juez" not in reescritura
+
+
+def test_el_guion_no_cuenta_los_videos_de_la_competencia():
+    from fabrica.estaciones.guion import menciona_competencia
+
+    angulo = {
+        **ANGULO,
+        "evidencia": [
+            "Nick Saraev publicó «THE world's shortest Claude Code course» (245.135 visitas)"
+        ],
+        "piezas": [
+            {
+                "autor": "Juan Pe Navarro | IA y Automatización",
+                "titulo": "Dame 15 Minutos Y Te Doy",
+                "url": "u",
+            }
+        ],
+    }
+
+    def problemas(texto: str) -> list[str]:
+        return menciona_competencia(texto, angulo)
+
+    assert problemas("Vamos a repartir el trabajo entre tres agentes, ¿vale?") == []
+    assert "Nick Saraev" in problemas("Como cuenta Nick Saraev, esto va rápido.")[0]
+    assert "Juan Pe Navarro" in problemas("Juan Pe Navarro lo explica en su vídeo.")[0]
+    assert "«Dame 15 Minutos" in problemas("En «Dame 15 Minutos Y Te Doy» se ve.")[0]
+    assert len(problemas("Ese vídeo tiene 7.551 visitas.")) == 1
+    assert len(problemas("Va a 2,4 veces su media.")) == 1
+
+
+def test_el_prompt_del_escritor_y_del_juez_dejan_fuera_a_la_competencia():
+    from fabrica.estaciones import guion as modulo
+
+    class Capta:
+        def estructurado(self, prompt, esquema, modelo, max_tokens=2048):
+            self.prompt = prompt
+            raise StopIteration
+
+    llm = Capta()
+    for llamada in (
+        lambda: modulo.escribir(
+            llm, "m", ANGULO, Enfoque(titulo="t", resumen="r", por_que_funciona="p")
+        ),
+        lambda: modulo.juzgar(llm, "m", ANGULO, Guion(hook="h", bloques=[], cierre="c")),
+    ):
+        try:
+            llamada()
+        except StopIteration:
+            pass
+        assert "vídeos de otros creadores" in llm.prompt
