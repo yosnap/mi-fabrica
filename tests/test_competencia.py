@@ -84,6 +84,7 @@ def test_los_datos_de_los_videos_pasan_a_evidencia_y_el_guion_recibe_el_hueco():
     assert a["evidencia"] == ANGULO["evidencia"]  # lo que dicen otros no es evidencia
     bloque = bloque_prompt(a)
     assert "Según Autor1: el comando es «claude»" in bloque and "no menciona de quién es" in bloque
+    assert "`por_verificar`" in bloque
     assert "Nadie enseña a revisar el resultado." in bloque and "No repitas ese recorrido" in bloque
     assert con_estudio(ANGULO, None) is ANGULO and bloque_prompt(ANGULO) == ""
 

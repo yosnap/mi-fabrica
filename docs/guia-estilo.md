@@ -10,7 +10,7 @@ Borrador redactado a partir de la transcripción del directo «Orca, sesión 5»
 ## Vocabulario
 - «Agentes» y «agente» siempre en español.
 - Términos técnicos en inglés tal cual (worktree, prompt, commit, push) y explicados con un ejemplo concreto.
-- Marcadores orales para guiar: «¿vale?», «¿no?», «bueno», «pues», «entonces», «fijaros».
+- Marcadores orales para guiar: «¿vale?», «¿no?», «bueno», «pues», «entonces», «fíjate».
 
 ## Estructura
 - Gancho primero, sin saludo; el saludo a la comunidad va justo después.

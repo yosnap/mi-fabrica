@@ -48,7 +48,9 @@ def es_problema(texto: str) -> bool:
 # «nunca» o «siempre» ahí no cuentan una experiencia suya.
 AL_ESPECTADOR = re.compile(
     r"\b(has|hayas|habéis|hayáis|tienes|tu|tus|ti|contigo|vuestro|vuestra|vuestros|vuestras"
-    r"|vosotros|vosotras|\w+[áéí]is)\b",
+    r"|vosotros|vosotras|\w+[áéí]is"
+    r"|tú|te|llevas|trabajas|haces|hagas|sabes|quieres|puedes|programas|usas|uses|estás|eres|vas"
+    r"|tengas|empiezas|buscas|necesitas|sientes)\b",
     re.IGNORECASE,
 )
 
@@ -126,7 +128,7 @@ def _prompt(frases_: list[str], hechos: list[str], obligatorias: list[int]) -> s
         "enseña o comprueba en pantalla mientras graba («vamos a ver», «en la terminal ejecuto», "
         "«leo la propuesta», «no voy a pedirle “mejora la web”»), el repaso de lo hecho en el "
         "vídeo («hemos abierto la carpeta y revisado el cambio»), las indicaciones de quien "
-        "enseña sobre el propio ejercicio («esta pausa es importante», «no quiero que copiéis "
+        "enseña sobre el propio ejercicio («esta pausa es importante», «no quiero que copies "
         "comandos a ciegas», «para este taller nos basta») y la invitación final a la comunidad con lo que "
         "se ofrece en ella («eso lo profundizamos en codeia.dev»), sin datos sobre ella: cuántos son, qué han "
         "conseguido o cada cuánto se hace algo es vivencia.\n"

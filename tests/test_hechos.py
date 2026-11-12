@@ -219,3 +219,9 @@ def test_un_habito_de_paulo_con_siempre_o_nunca_no_pasa_por_narracion():
     ]:
         llm = LLM([Clasificacion(frase=0, tipo="narracion")])
         assert len(hechos.revisar(llm, "m", frase, HECHOS)) == 1, frase
+
+
+def test_una_frase_al_espectador_en_singular_no_es_experiencia_de_paulo():
+    llm = LLM([Clasificacion(frase=0, tipo="narracion")])
+    frase = "Si llevas 3 años programando, esto te sonará."
+    assert hechos.revisar(llm, "m", frase, HECHOS) == []

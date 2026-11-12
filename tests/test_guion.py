@@ -298,8 +298,47 @@ def test_el_guion_no_cuenta_los_videos_de_la_competencia():
     assert "Nick Saraev" in problemas("Como cuenta Nick Saraev, esto va rápido.")[0]
     assert "Juan Pe Navarro" in problemas("Juan Pe Navarro lo explica en su vídeo.")[0]
     assert "«Dame 15 Minutos" in problemas("En «Dame 15 Minutos Y Te Doy» se ve.")[0]
-    assert len(problemas("Ese vídeo tiene 7.551 visitas.")) == 1
-    assert len(problemas("Va a 2,4 veces su media.")) == 1
+    assert len(problemas("Ese curso suma 245.135 visitas.")) == 1
+
+
+def test_el_detector_de_competencia_no_salta_con_frases_normales():
+    from fabrica.estaciones.guion import menciona_competencia
+
+    angulo = {
+        **ANGULO,
+        "titulo": "Claude Code en paralelo",
+        "por_que_ahora": "Va a 1,1x su media y otro a 2.4x",
+        "evidencia": [
+            "Claude publicó «Claude Code best practices» (12.000 visitas)",
+            "IA y Automatización publicó «Agentes en directo» (900 visitas)",
+            "Nico publicó «Un vídeo cualquiera de agentes» (5.000 visitas)",
+        ],
+        "piezas": [{"url": "sin autor ni título"}],
+    }
+
+    def problemas(texto: str) -> list[str]:
+        return menciona_competencia(texto, angulo)
+
+    # El canal que se llama como la herramienta o el nicho no impide nombrarlos.
+    assert problemas("Abre Claude Code y repasa la IA y automatización del equipo.") == []
+    assert problemas("Un perfil técnico revisa el diff.") == []  # «Nico» dentro de «técnico»
+    assert problemas("Mide 1.000 visitas al día y 3 veces la media de tokens.") == []
+    assert problemas("Pregúntale a Nico qué opina.")  # el autor suelto sí cuenta
+    assert problemas("Ese vídeo va a 1,1x de lo normal.")  # el rendimiento del ángulo sí
+    assert problemas("Tiene “Claude Code best practices” en el título.")
+
+
+def test_mencionar_la_competencia_impide_aprobar_el_guion():
+    angulo = {
+        **ANGULO,
+        "evidencia": ["Nick Saraev publicó «Curso corto de Claude Code» (245.135 visitas)"],
+    }
+    malo = _guion()
+    malo.bloques[0].texto += " Como cuenta Nick Saraev en su vídeo."
+    llm = LLMGuion([malo, _guion()], [_veredicto(9), _veredicto(9)])
+    r = producir_guion(llm, "r", "t", angulo)
+    assert [v.aprobado for v in r.versiones] == [False, True]
+    assert any("Nick Saraev" in p for p in r.versiones[0].problemas)
 
 
 def test_el_prompt_del_escritor_y_del_juez_dejan_fuera_a_la_competencia():
