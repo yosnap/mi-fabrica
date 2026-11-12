@@ -79,7 +79,7 @@ figure { margin: 0 0 16px; }
 video { max-width: 100%; height: auto; border-radius: 12px; background: #000; }
 details { margin: 8px 0; }
 details ul { color: var(--suave); }
-.etiqueta-esperando_aprobacion, .etiqueta-borrador, .etiqueta-programada { background: #3a2a05; color: #ffd27a; }
+.etiqueta-aprobada, .etiqueta-esperando_aprobacion, .etiqueta-borrador, .etiqueta-programada { background: #3a2a05; color: #ffd27a; }
 .etiqueta-cancelada, .etiqueta-archivada { background: #2a1d47; color: var(--suave); }
 
 pre { max-width: 100%; }

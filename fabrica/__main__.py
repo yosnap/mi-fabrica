@@ -297,9 +297,6 @@ def enviar(
 @app.command("publicar-reel")
 def publicar_reel_cmd(run_id: str) -> None:
     """Envía a SocialBu el reel ya generado de una corrida (borrador o programado según el modo)."""
-    if not typer.confirm(f"¿Has revisado el reel de {run_id} y quieres enviarlo a SocialBu?"):
-        typer.echo("No se ha enviado nada.")
-        raise typer.Exit(1)
     from datetime import UTC, datetime
 
     from fabrica.estado import repositorio as repo
@@ -312,6 +309,11 @@ def publicar_reel_cmd(run_id: str) -> None:
         raise typer.BadParameter(
             f"La corrida {run_id} no tiene reel: ejecuta `fabrica reel {run_id}`"
         )
+    if repo.estado_de(run_id) not in ("aprobada", "completada", "fallida"):
+        raise typer.BadParameter(f"La corrida {run_id} no está aprobada: no se envía nada.")
+    if not typer.confirm(f"¿Has revisado el reel de {run_id} y quieres enviarlo a SocialBu?"):
+        typer.echo("No se ha enviado nada.")
+        raise typer.Exit(1)
     for red, texto in textos_reel(artefactos[0][1]["titulo"]).items():
         repo.guardar_texto_publicacion(run_id, red, "reel", texto)
     a = cargar()

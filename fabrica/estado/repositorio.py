@@ -286,6 +286,29 @@ def estado_de(run_id: str) -> str | None:
     return fila[0] if fila else None
 
 
+def tomar_para_enviar(run_id: str, desde: tuple[str, ...]) -> str | None:
+    """Pasa la corrida a «publicando» si está en uno de los estados `desde`, de forma atómica.
+
+    Devuelve el estado que tenía; None si no estaba en ninguno (otro envío en marcha, o no existe).
+    """
+    with conexion() as con:
+        fila = con.execute(
+            "update fabrica.runs r set estado = 'publicando', terminado = null"
+            " from (select estado from fabrica.runs where run_id = %s for update) antes"
+            " where r.run_id = %s and r.estado = any(%s) returning antes.estado",
+            (run_id, run_id, list(desde)),
+        ).fetchone()
+    return fila[0] if fila else None
+
+
+def titulo_elegido(run_id: str) -> str | None:
+    with conexion() as con:
+        fila = con.execute(
+            "select titulo from fabrica.angulos where run_id = %s and elegido", (run_id,)
+        ).fetchone()
+    return fila[0] if fila else None
+
+
 def ultimos_runs(limite: int = 5) -> list[tuple]:
     with conexion() as con:
         return con.execute(
