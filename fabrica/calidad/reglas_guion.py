@@ -1,6 +1,7 @@
 """Reglas comprobables de un guion. Son deterministas: no dependen de ningún modelo."""
 
 import re
+import unicodedata
 
 PALABRAS_MIN = 700
 PALABRAS_MAX = 1400
@@ -21,6 +22,60 @@ FRASES_PROHIBIDAS = (
 )
 # «¿eh?» es una coletilla interrogativa normal; solo se marcan los «eh» de duda.
 MULETILLAS = re.compile(r"(?<!¿)\b(e+h+|e+hm+|mmm+)\b(?!\?)", re.IGNORECASE)
+
+
+# Con esquema, con «www.» o un dominio con una terminación habitual: «claude.ai/install.sh» cuenta.
+URL = re.compile(
+    r"(?:https?://|www\.)[^\s«»\"'<>)]+"
+    r"|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|dev|ai|io|org|net|es|app)\b(?:/[^\s«»\"'<>)]*)?",
+    re.IGNORECASE,
+)
+_SIN_PESO = {
+    "para", "como", "desde", "sobre", "entre", "con", "los", "las", "del", "una", "unos", "que",
+    "por", "codeia", "dev",
+}  # fmt: skip
+
+
+def _llano(texto: str) -> str:
+    sin_tildes = unicodedata.normalize("NFD", texto.lower())
+    return "".join(c for c in sin_tildes if unicodedata.category(c) != "Mn")
+
+
+def palabras_de_oferta(oferta: str) -> list[str]:
+    """Las palabras con peso de la oferta: las que el cierre tiene que decir, con sus palabras."""
+    todas = re.findall(r"[a-zñ0-9]+", _llano(oferta))
+    return [p for p in dict.fromkeys(todas) if len(p) >= 3 and p not in _SIN_PESO]
+
+
+def _raiz(palabra: str) -> str:
+    """Patrón de la palabra al principio de otra: entera si es corta, sin la última letra si no."""
+    if len(palabra) <= 5:
+        return rf"\b{re.escape(palabra)}\b"
+    return rf"\b{re.escape(palabra[:-1])}"
+
+
+def oferta_sin_decir(cierre: str, oferta: str) -> list[str]:
+    """Lo que falta de la oferta en el cierre; vacío si la dice.
+
+    Basta con más de la mitad de sus palabras con peso, y vale la misma raíz: «programar» cuenta
+    si el cierre dice «programando», pero «code» no cuenta por «codeia». Una oferta sin palabras con peso
+    («IA») tiene que aparecer tal cual.
+    """
+    claves, dicho = palabras_de_oferta(oferta), _llano(cierre)
+    if not claves:
+        literal = rf"\b{re.escape(_llano(oferta).strip())}\b"
+        return [] if re.search(literal, dicho) else [oferta]
+    faltan = [p for p in claves if not re.search(_raiz(p), dicho)]
+    return faltan if len(faltan) > (len(claves) - 1) // 2 else []
+
+
+def url_llana(url: str) -> str:
+    """La dirección sin esquema, sin «www.» ni barra final y en minúsculas, para compararla."""
+    return re.sub(r"^(https?://)?(www\.)?", "", url.strip().rstrip(".,;:").lower()).rstrip("/")
+
+
+def urls(texto: str) -> list[str]:
+    return list(dict.fromkeys(u.rstrip(".,;:") for u in URL.findall(texto)))
 
 
 def contar_palabras(texto: str) -> int:
@@ -51,8 +106,11 @@ def revisar(hook: str, bloques: list[str], cierre: str, oferta: str | None = Non
         problemas.append(f"Demasiado largo: {palabras} palabras; máximo {PALABRAS_MAX}.")
     if "codeia" not in cierre.lower():
         problemas.append("El cierre debe invitar a la comunidad mencionando codeia.dev.")
-    if oferta and oferta.lower() not in cierre.lower():
-        problemas.append(f"El cierre debe ofrecer, tal cual, «{oferta}».")
+    faltan = oferta_sin_decir(cierre, oferta) if oferta else []
+    if faltan:
+        problemas.append(
+            f"El cierre debe ofrecer «{oferta}» dicho con naturalidad; faltan: {', '.join(faltan)}."
+        )
     prohibidas = [f for f in FRASES_PROHIBIDAS if f in completo.lower()]
     if prohibidas:
         problemas.append(f"Promesas exageradas: {', '.join(prohibidas)}.")

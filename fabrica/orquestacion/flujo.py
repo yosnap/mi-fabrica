@@ -92,6 +92,7 @@ def escribir_guion(run_id: str, angulo: dict) -> dict:
         [e.model_dump() for e in r.enfoques.enfoques],
         r.enfoques.elegido,
     )
+    final = r.final
     for v in r.versiones:
         repo.guardar_guion(
             run_id,
@@ -104,12 +105,15 @@ def escribir_guion(run_id: str, angulo: dict) -> dict:
                 "problemas": v.problemas,
                 "notas": v.veredicto.notas(),
                 "mejoras": v.veredicto.mejoras,
+                "por_verificar": v.guion.por_verificar,
+                # La versión con la que sigue la corrida: es la que leen las demás estaciones.
+                "elegida": v is final,
             },
             v.aprobado,
         )
-    final = r.final
     return {
         "hook": final.guion.hook,
+        "por_verificar": final.guion.por_verificar,
         "aprobado": final.aprobado,
         "version": final.numero,
         "notas": final.veredicto.notas(),
@@ -628,7 +632,12 @@ def _corrida(run_id: str, fecha: str) -> str:
         f"Carrusel de {carrusel['diapositivas']} diapositivas listo."
         + (f"\n{_linea_reel(reel)}" if reel else "")
         + (f"\n{coste}" if coste else "")
-        + (f"\nPendiente: {'; '.join(guion['problemas'])}" if guion["problemas"] else ""),
+        + (f"\nPendiente: {'; '.join(guion['problemas'])}" if guion["problemas"] else "")
+        + (
+            f"\nVerifica antes de grabar: {'; '.join(guion['por_verificar'])}"
+            if guion.get("por_verificar")
+            else ""
+        ),
         bool(reel),
     )
 

@@ -105,18 +105,91 @@ def test_muletilla_distingue_la_coletilla_interrogativa():
     assert any("muletillas" in m for m in problemas("Pues eh, esto es así."))
 
 
-def test_cierre_exige_la_oferta_del_catalogo():
-    ok = reglas.revisar(
-        "Gancho.",
-        [_texto(250)] * 4,
-        "Pasaros por codeia.dev: Workshops y directos",
-        "workshops y directos",
+def test_el_cierre_ofrece_lo_del_catalogo_con_sus_palabras():
+    oferta = "Agentes de IA para programar y automatizar (Claude Code)"
+
+    def problemas(cierre: str) -> list[str]:
+        return reglas.revisar("Gancho.", [_texto(250)] * 4, cierre, oferta)
+
+    natural = "En codeia.dev seguimos programando con agentes y Claude Code, pasaros."
+    assert problemas(natural) == []
+    assert problemas(f"Pasaros por codeia.dev: {oferta}.") == []
+    mal = problemas("Pasaros por codeia.dev, tenemos workshops y directos.")
+    assert len(mal) == 1 and "agentes" in mal[0] and "claude" in mal[0]
+    assert reglas.revisar("Gancho.", [_texto(250)] * 4, "Pasaros por codeia.dev") == []
+
+
+def test_las_urls_que_no_vienen_de_la_evidencia_quedan_por_verificar():
+    from fabrica.estaciones.guion import con_urls_por_verificar
+
+    g = _guion()
+    g.bloques[0].texto += " Instala desde https://claude.ai/install.sh. Fuente: https://a.test"
+    g.por_verificar = ["npm install -g claude"]
+    g = con_urls_por_verificar(g, ANGULO)
+    assert g.por_verificar == ["npm install -g claude", "https://claude.ai/install.sh"]
+    assert con_urls_por_verificar(g, ANGULO).por_verificar == g.por_verificar
+
+
+def test_el_juez_recibe_lo_pendiente_de_verificar_y_no_pide_quitar_la_oferta():
+    from fabrica.estaciones.guion import juzgar
+
+    class Juez:
+        def estructurado(self, prompt, esquema, modelo, max_tokens=2048):
+            self.prompt = prompt
+            return _veredicto(9)
+
+    g, llm = _guion(), Juez()
+    g.por_verificar = ["npm install -g <claude>"]
+    juzgar(llm, "m", {**ANGULO, "oferta": "Workshops"}, g)
+    assert "- npm install -g claude\n" in llm.prompt and "no pidas quitarlo" in llm.prompt
+    assert "no bajes la nota por ellos" in llm.prompt
+    assert "esté o no en la lista" in llm.prompt  # una cifra no se cuela por la lista
+
+
+def test_sin_version_aprobada_vale_la_mejor_y_no_la_ultima():
+    from fabrica.estaciones.guion import ResultadoGuion, Version
+
+    def version(n, problemas, nota, aprobado=False):
+        return Version(n, _guion(), problemas, _veredicto(nota), aprobado)
+
+    r = ResultadoGuion(
+        None, [version(1, ["a", "b"], 9), version(2, ["a"], 6), version(3, ["a"], 5)]
     )
-    assert ok == []
-    mal = reglas.revisar(
-        "Gancho.", [_texto(250)] * 4, "Pasaros por codeia.dev", "Workshops y directos"
+    assert r.final.numero == 2
+    r = ResultadoGuion(None, [version(1, [], 9, True), version(2, [], 9)])
+    assert r.final.numero == 1
+    # Una vivencia sin respaldo pesa más que dos problemas de forma.
+    inventa = ["No consta en tus hechos, ponla en tercera persona o quítala: «Llevo dos años»"]
+    r = ResultadoGuion(None, [version(1, inventa, 9), version(2, ["largo", "gancho"], 6)])
+    assert r.final.numero == 2
+
+
+def test_la_oferta_no_se_cumple_sola():
+    def faltan(cierre: str, oferta: str) -> list[str]:
+        return reglas.oferta_sin_decir(cierre, oferta)
+
+    assert faltan("Pasaros por codeia.dev.", "Claude Code") == ["claude", "code"]
+    assert faltan("En codeia.dev seguimos con Claude Code.", "Claude Code") == []
+    assert faltan("Pasaros por codeia.dev.", "Comunidad en codeia.dev") == ["comunidad"]
+    assert faltan("Es rápido, pasaros directamente.", "API y directos") == ["api", "directos"]
+    assert faltan("Pasaros por codeia.dev.", "IA") == ["IA"]
+    assert faltan("En codeia.dev hablamos de IA.", "IA") == []
+
+
+def test_las_urls_se_reconocen_sin_esquema_y_se_comparan_enteras():
+    from fabrica.estaciones.guion import con_urls_por_verificar
+
+    g = _guion()
+    g.bloques[0].texto += (
+        " Abre claude.ai/install.sh, luego HTTPS://A.TEST/ y https://a.test/otra."
+        " Pasaros por codeia.dev y nunca por https://codeia.dev.falso.com ni index.html."
     )
-    assert any("ofrecer" in p for p in mal)
+    g = con_urls_por_verificar(g, ANGULO)
+    assert g.por_verificar == [
+        "claude.ai/install.sh",
+        "https://a.test/otra",
+        "https://codeia.dev.falso.com",
+    ]
 
 
 def test_el_estilo_de_cierre_es_estable_y_rota():
@@ -125,6 +198,7 @@ def test_el_estilo_de_cierre_es_estable_y_rota():
     assert estilo_para({"idea_id": 3}) == estilo_para({"idea_id": 3})
     assert len({estilo_para({"idea_id": i}) for i in range(len(ESTILOS))}) == len(ESTILOS)
     assert "«X»" in instruccion({"idea_id": 1, "oferta": "X"})
+    assert "naturalidad" in instruccion({"idea_id": 1, "oferta": "X"})
     assert "Ofrece" not in instruccion({})
 
 
