@@ -54,7 +54,11 @@ def test_redactar_reintenta_una_vez_con_los_motivos():
     llm = LLM()
     g = redactar_guia(llm, "m", "tema", "guion")
     assert len(g.checklist) == 8 and len(llm.prompts) == 2
-    assert "checklist" in llm.prompts[1] and "segunda persona del plural" in llm.prompts[0]
+    assert (
+        "checklist" in llm.prompts[1]
+        and "segunda persona del singular" in llm.prompts[0]
+        and "vosotros" in llm.prompts[0]
+    )
 
 
 def test_renderiza_un_pdf_con_texto_seleccionable_y_las_fuentes(tmp_path):

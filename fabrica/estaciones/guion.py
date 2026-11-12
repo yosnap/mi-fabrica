@@ -6,6 +6,7 @@ pasa las reglas ni el juez, se reescribe sobre la versión anterior con el motiv
 
 import json
 import logging
+import re
 from dataclasses import dataclass
 
 from pydantic import BaseModel, Field
@@ -17,7 +18,7 @@ from fabrica.estaciones.cierres import instruccion as instruccion_cierre
 from fabrica.estilo import bloque_estilo
 from fabrica.llm.clientes import ClienteLLM
 from fabrica.llm.consumo import subestacion
-from fabrica.perfil import PERFIL
+from fabrica.perfil import NICHO, PERFIL
 
 log = logging.getLogger("fabrica.guion")
 
@@ -172,8 +173,10 @@ def escribir(
         "promesa o el dato más fuerte, sin saludo; el saludo a la comunidad va justo después, "
         f"dentro del primer bloque. Gancho de máximo {reglas.HOOK_MAX_PALABRAS} palabras, entre {reglas.BLOQUES_MIN} y {reglas.BLOQUES_MAX} "
         f"bloques y un cierre que invite a la comunidad (codeia.dev). En total entre "
-        f"{reglas.PALABRAS_MIN} y {reglas.PALABRAS_MAX} palabras. Usa solo los datos de la "
-        "evidencia y nombra la fuente al decirlos; si algo no consta, no lo afirmes. La única "
+        f"{reglas.PALABRAS_MIN} y {reglas.PALABRAS_MAX} palabras. La evidencia sobre "
+        "vídeos de otros creadores sirve para elegir el tema y el enfoque, no para contarla: el "
+        "guion no menciona esos vídeos, ni a sus autores, ni sus títulos, ni sus visitas, ni cuántas veces superan su media. Si algo "
+        "no consta en la evidencia, no lo afirmes. La única "
         "excepción son los comandos, las direcciones y los requisitos técnicos que el tutorial "
         "necesita para poder seguirse: puedes incluirlos aunque no consten, pero copia cada uno "
         "en `por_verificar` para que Paulo lo compruebe antes de grabar. Cifras, resultados y "
@@ -206,6 +209,72 @@ def con_urls_por_verificar(guion: Guion, angulo: dict) -> Guion:
     return guion.model_copy(update={"por_verificar": [*guion.por_verificar, *nuevas]})
 
 
+_PUBLICO = re.compile(r"^(.+?) publicó «([^»]+)»")
+# Cifras de rendimiento que trae el ángulo: «245.135 visitas», «160k visitas», «1,1x», «2.4x su media».
+_CIFRA = re.compile(
+    r"(\d[\d.,]*\s*k?)\s*(visitas|vistas|visualizaciones|reproducciones|views)"
+    r"|(\d+(?:[.,]\d+)?)\s*x\b",
+    re.IGNORECASE,
+)
+
+
+def _competidores(angulo: dict) -> list[tuple[str, str]]:
+    """(autor, título) de cada vídeo de la competencia del ángulo, de las piezas o de la evidencia."""
+    pares = [(p.get("autor", ""), p.get("titulo", "")) for p in angulo.get("piezas", [])]
+    for e in angulo.get("evidencia", []):
+        m = _PUBLICO.match(str(e))
+        if m:
+            pares.append((m.group(1), m.group(2)))
+    # «Juan Pe Navarro | IA y Automatización»: el nombre es lo de antes de la barra o el guion.
+    return [(re.split(r"\s[|·–-]\s", a)[0].strip(), t.strip()) for a, t in pares]
+
+
+def _cifras(angulo: dict) -> set[str]:
+    """Las cifras de visitas y rendimiento de la competencia que constan en el ángulo."""
+    fuentes = [*map(str, angulo.get("evidencia", [])), str(angulo.get("por_que_ahora", ""))]
+    cifras = set()
+    for texto in fuentes:
+        for m in _CIFRA.finditer(texto):
+            cifra = (m.group(1) or m.group(3) or "").strip().lower()
+            if len(cifra.replace(".", "").replace(",", "")) >= 2:
+                cifras.add(cifra)
+    return cifras
+
+
+def _llano(texto: str) -> str:
+    return " ".join(texto.lower().replace("“", "«").replace("”", "»").replace('"', "«").split())
+
+
+def menciona_competencia(texto: str, angulo: dict) -> list[str]:
+    """Problemas si el guion habla de los vídeos de otros creadores: sirven para elegir, no para contar.
+
+    Un nombre de canal que también es el tema o el nicho («Claude», «IA y Automatización») no
+    cuenta: el guion tiene que poder nombrar la herramienta de la que habla.
+    """
+    bajo = _llano(texto)
+    tema = _llano(f"{angulo.get('titulo', '')} {NICHO} {PERFIL}")
+    vistos = []
+    for autor, titulo in _competidores(angulo):
+        nombre = _llano(autor)
+        suelto = re.search(rf"(?<!\w){re.escape(nombre)}(?!\w)", bajo)
+        if len(nombre) >= 4 and nombre not in tema and suelto:
+            vistos.append(autor)
+        frase = _llano(titulo)[:30]
+        if len(frase) >= 20 and frase in bajo:
+            vistos.append(f"«{titulo[:40]}»")
+    problemas = []
+    if vistos:
+        lista = ", ".join(dict.fromkeys(vistos))
+        problemas.append(f"Quita las menciones a vídeos de otros creadores: {lista}.")
+    cifras = [c for c in _cifras(angulo) if re.search(rf"(?<![\d.,]){re.escape(c)}(?![\d])", bajo)]
+    if cifras:
+        problemas.append(
+            "Quita las visitas y el rendimiento de los vídeos de otros creadores "
+            f"({', '.join(sorted(cifras))}): no se cuentan en el guion."
+        )
+    return problemas
+
+
 def juzgar(llm: ClienteLLM, modelo: str, angulo: dict, guion: Guion) -> Veredicto:
     pendientes = "\n".join(
         f"- {' '.join(p.replace('<', ' ').replace('>', ' ').split())}" for p in guion.por_verificar
@@ -214,6 +283,8 @@ def juzgar(llm: ClienteLLM, modelo: str, angulo: dict, guion: Guion) -> Veredict
     prompt = (
         f"{PERFIL}\n{bloque_estilo()}\nÁngulo y evidencia disponibles:\n{_ficha(angulo)}\n\n"
         f"Guion a evaluar:\n{guion.teleprompter()}\n\n"
+        "El guion no debe mencionar los vídeos de otros creadores (autores, títulos, visitas, rendimiento frente a su media): "
+        "si aparecen, pide quitarlos, nunca atribuirlos mejor. "
         "Puntúa de 1 a 10 con criterio exigente: gancho, claridad, voz (¿suena a Paulo?), sin_humo "
         "(¿afirma algo que no está en la evidencia?) y accionable. Pon sin_humo 3 o menos si "
         "aparece alguna cifra o resultado que no conste en la evidencia, esté o no en la lista "
@@ -249,6 +320,7 @@ def producir_guion(
         problemas = reglas.revisar(
             guion.hook, [b.texto for b in guion.bloques], guion.cierre, angulo.get("oferta")
         )
+        problemas += menciona_competencia(guion.teleprompter(), angulo)
         if hechos is not None:
             problemas += calidad_hechos.revisar(
                 llm, modelo_razonamiento, guion.teleprompter(), hechos
