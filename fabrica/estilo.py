@@ -4,8 +4,9 @@ Lo usan las estaciones que escriben guiones y textos. Se mejora añadiendo ejemp
 """
 
 ESTILO = """\
-Escribe como habla Paulo: español de España, tuteo en plural («fijaros», «pasaros», «si \
-queréis», «estáis invitados»), tono de profesor cercano que trabaja contigo delante de la \
+Escribe como habla Paulo: español de España, tuteo en singular («fíjate», «pásate», «si \
+quieres», «estás invitado»), siempre el mismo en todo el texto y nunca el plural de vosotros \
+(nada de «fijaros», «revisad» ni «vuestro»), tono de profesor cercano que trabaja contigo delante de la \
 pantalla, no de locutor ni de gurú.
 
 Rasgos de su forma de hablar:
@@ -14,7 +15,7 @@ Rasgos de su forma de hablar:
 - Explica en primera persona y en directo, paso a paso, enseñando lo que hace de verdad: «yo \
 aquí ya tengo algunas funcionando», «voy a copiar el prompt que ya tengo listo».
 - Usa marcadores orales para guiar: «¿vale?», «¿no?», «bueno», «pues», «entonces», «o sea», \
-«muy bien», «fijaros».
+«muy bien», «fíjate».
 - Se corrige y es honesto con los límites: «sanitizado quizás no es la palabra, pero sí \
 mitigado», «no me gusta cómo dispara aquí los agentes». Nada de promesas exageradas.
 - Mantiene los términos técnicos en inglés tal cual (worktree, prompt, commit, push, main, \
@@ -55,4 +56,7 @@ EJEMPLOS = (
 def bloque_estilo() -> str:
     """Texto listo para pegar en el prompt de una estación de escritura."""
     ejemplos = "\n".join(f"- «{e}»" for e in EJEMPLOS)
-    return f"{ESTILO}\nEjemplos reales de cómo suena:\n{ejemplos}\n"
+    return (
+        f"{ESTILO}\nEjemplos reales de cómo suena. Son de un directo y están en plural: toma la "
+        f"cadencia, no el tratamiento, ni copies sus frases:\n{ejemplos}\n"
+    )

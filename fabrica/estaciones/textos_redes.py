@@ -59,7 +59,7 @@ def redactar_textos(
     base = (
         f"{PERFIL}\nTema: {titulo}\n\nPie de post base:\n{pie}\n\nDiapositivas del carrusel:\n{resumen}\n\n"
         "Escribe el texto que acompaña al carrusel en cada red, con el tono de Paulo y tuteo en "
-        "plural. Respeta los límites de caracteres, usa solo lo que dicen las diapositivas, no "
+        "singular («revisa», «tu agente»), nunca el plural de vosotros. Respeta los límites de caracteres, usa solo lo que dicen las diapositivas, no "
         f"prometas material que no exista y no inventes enlaces. Facebook y LinkedIn invitan a {WEB}."
     )
     textos = llm.estructurado(base, TextosRedes, modelo)

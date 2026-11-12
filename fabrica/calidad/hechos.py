@@ -186,7 +186,7 @@ def revisar(llm: ClienteLLM, modelo: str, texto: str, hechos: list[str]) -> list
 
 
 def bloque_prompt(hechos: list[str] | None) -> str:
-    """Lo único que se puede afirmar en primera persona; el resto va en tercera persona o en plural."""
+    """Lo único que se puede afirmar en primera persona; el resto, en tercera persona o impersonal."""
     if hechos is None:
         return ""
     lista = "\n".join(
