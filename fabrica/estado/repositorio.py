@@ -155,11 +155,16 @@ def guardar_guion(
         )
 
 
+# El guion que vale de una corrida es el que el paso del guion marcó como elegido; las corridas
+# anteriores a esa marca siguen con su última versión.
+ORDEN_GUION = "coalesce((qc->>'elegida')::boolean, false) desc, version desc"
+
+
 def teleprompter_final(run_id: str) -> str:
-    """Texto del guion más reciente de la corrida."""
+    """Texto del guion que vale de la corrida."""
     with conexion() as con:
         fila = con.execute(
-            "select teleprompter from fabrica.guiones where run_id = %s order by version desc limit 1",
+            f"select teleprompter from fabrica.guiones where run_id = %s order by {ORDEN_GUION} limit 1",
             (run_id,),
         ).fetchone()
     if fila is None:

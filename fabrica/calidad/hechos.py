@@ -23,11 +23,27 @@ PRIMERA_PERSONA = re.compile(
 # Una «narración» solo anuncia lo que ocurre en el propio vídeo; si lleva cifras o marcas de
 # experiencia pasada ya es una afirmación y se trata como tal.
 EXPERIENCIA = re.compile(
-    r"\d+\s*(años|meses|veces|repos|proyectos|clientes)"
-    r"|\b(años|meses|siempre|nunca|cliente|clientes|empresa|empresas|en mi experiencia"
+    r"\d[\d.,]*\s*(años|meses|veces|repos|proyectos|clientes|miembros|alumnos|personas|usuarios)"
+    r"|\bsomos\s+(ya\s+)?(más|casi|unos|\d)"
+    r"|\b(años|meses|cliente|clientes|empresa|empresas|en mi experiencia"
     r"|a diario|desde hace|año pasado|mes pasado|semana pasada|mi equipo|mis proyectos)\b",
     re.IGNORECASE,
 )
+_HABITUAL = re.compile(r"\b(siempre|nunca)\b", re.IGNORECASE)
+# «Siempre reviso», «nunca dejamos», «lo reviso siempre»: el hábito lo cuenta quien habla.
+_HABITO_PROPIO = re.compile(
+    r"\b(siempre|nunca)\s+(?:(?:lo|la|los|las|le|les|me|nos|se)\s+)?[a-zñáéíóú]{2,}(?:o|amos|emos|imos)\b"
+    r"|\b[a-zñáéíóú]{3,}(?:o|amos|emos|imos)\s+(siempre|nunca)\b",
+    re.IGNORECASE,
+)
+PROBLEMAS = ("No consta en tus hechos", "Primera persona sin clasificar", "Afirmación personal")
+
+
+def es_problema(texto: str) -> bool:
+    """Si un problema del guion viene de este revisor: algo dicho en boca de Paulo sin respaldo."""
+    return texto.startswith(PROBLEMAS)
+
+
 # Una frase que se dirige al espectador («si nunca has abierto una terminal») habla de él, no de Paulo:
 # «nunca» o «siempre» ahí no cuentan una experiencia suya.
 AL_ESPECTADOR = re.compile(
@@ -49,7 +65,10 @@ def _marcada(frase: str) -> bool:
 def _experiencia_de_paulo(frase: str) -> bool:
     # Hablarle al espectador solo exculpa si la frase no lleva además primera persona de Paulo.
     al_espectador = AL_ESPECTADOR.search(frase) and not _marcada(frase)
-    return bool(EXPERIENCIA.search(frase)) and not al_espectador
+    # «Siempre» y «nunca» solo cuentan experiencia si la frase habla de Paulo: «una primera
+    # generación casi nunca es el final» es una observación general.
+    habitual = _HABITO_PROPIO.search(frase) or (_HABITUAL.search(frase) and _marcada(frase))
+    return bool(EXPERIENCIA.search(frase) or habitual) and not al_espectador
 
 
 def elementos(ruta: Path = RUTA) -> list[str]:
@@ -106,9 +125,11 @@ def _prompt(frases_: list[str], hechos: list[str], obligatorias: list[int]) -> s
         "- «narracion»: todo lo que ocurre dentro del propio vídeo. Lo que Paulo anuncia, hace, "
         "enseña o comprueba en pantalla mientras graba («vamos a ver», «en la terminal ejecuto», "
         "«leo la propuesta», «no voy a pedirle “mejora la web”»), el repaso de lo hecho en el "
-        "vídeo («hemos abierto la carpeta y revisado el cambio») y las indicaciones de quien "
+        "vídeo («hemos abierto la carpeta y revisado el cambio»), las indicaciones de quien "
         "enseña sobre el propio ejercicio («esta pausa es importante», «no quiero que copiéis "
-        "comandos a ciegas», «para este taller nos basta»).\n"
+        "comandos a ciegas», «para este taller nos basta») y la invitación final a la comunidad con lo que "
+        "se ofrece en ella («eso lo profundizamos en codeia.dev»), sin datos sobre ella: cuántos son, qué han "
+        "conseguido o cada cuánto se hace algo es vivencia.\n"
         "- «vivencia»: algo que Paulo o su equipo han hecho, usan, tienen o han vivido fuera de "
         "este vídeo: su trayectoria, sus clientes, sus proyectos, sus hábitos, sus resultados "
         "(«llevo dos años con esto», «lo uso a diario», «nos ahorró diez horas»).\n"
