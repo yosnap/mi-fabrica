@@ -43,7 +43,7 @@ def redactar_ficha(llm: ClienteLLM, modelo: str, capitulos: str, muestra: str) -
     base = (
         f"{PERFIL}\nCapítulos del vídeo:\n{capitulos}\n\nArranque de la transcripción:\n{muestra}\n\n"
         "Escribe la ficha de YouTube de este directo largo: un título que prometa lo que el vídeo "
-        "cumple, sin mayúsculas ni signos de más; un párrafo de resumen con tuteo en plural; "
+        "cumple, sin mayúsculas ni signos de más; un párrafo de resumen con tuteo en singular; "
         "etiquetas útiles para buscarlo. No inventes enlaces ni material que no se mencione."
     )
     ficha = llm.estructurado(base, Ficha, modelo)

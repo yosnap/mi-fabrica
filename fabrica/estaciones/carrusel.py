@@ -244,7 +244,7 @@ def redactar_carrusel(
         f"Convierte el guion en un carrusel de {DIAPOSITIVAS_MIN} a {DIAPOSITIVAS_MAX} diapositivas "
         "para redes. La primera es el gancho (una promesa concreta, no un título genérico). Cada "
         "una defiende una sola idea. La última invita a la comunidad con "
-        f"{WEB}. Mismo tono de Paulo, tuteo en plural, sin promesas exageradas, solo lo que dice el "
+        f"{WEB}. Mismo tono de Paulo, tuteo en singular («revisa», «tu agente», nunca «revisad» ni «vuestro»), sin promesas exageradas, solo lo que dice el "
         "guion.\n\nFormato de cada diapositiva, pensado para leerse en un segundo: "
         f"un antetítulo en mayúsculas de máximo {ANTETITULO_MAX} caracteres (p. ej. «QUE NO SE TE "
         f"ACABE»), un título de máximo {TITULO_MAX} y un acento de máximo {ACENTO_MAX} que completa "
