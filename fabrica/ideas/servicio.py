@@ -2,8 +2,10 @@
 
 import logging
 
+from fabrica.calidad import hechos as calidad_hechos
 from fabrica.canales.telegram import ErrorTelegram, Telegram
 from fabrica.ideas import repositorio as repo
+from fabrica.ideas import temas
 from fabrica.ideas.catalogo import elementos
 from fabrica.ideas.generar import IdeaPropuesta, generar
 from fabrica.ideas.repositorio import PiezaRef
@@ -61,8 +63,16 @@ def generar_ideas(a: Settings) -> str:
     piezas = repo.piezas_candidatas()
     _, llm = crear_cliente(a)
     senales = senales_repo.recientes()
+    linea = temas.elementos()
     ideas = generar(
-        llm, modelo_para("razonamiento", a), piezas, elementos(), repo.titulos_recientes(), senales
+        llm,
+        modelo_para("razonamiento", a),
+        piezas,
+        elementos(),
+        repo.titulos_recientes(),
+        senales,
+        linea,
+        calidad_hechos.elementos(),
     )
     if not ideas:
         return "El modelo no propuso ninguna idea que cumpla las reglas (fuentes y catálogo)"
@@ -71,11 +81,12 @@ def generar_ideas(a: Settings) -> str:
     bot = _bot(a)
     sin_enviar = 0
     for posicion, idea in enumerate(ideas, start=1):
+        en_linea = "; ".join(linea[i].split(":")[0] for i in idea.temas)
         idea_id = repo.guardar(
             idea.titulo,
             idea.gancho,
             idea.por_que_funciona,
-            idea.encaje,
+            idea.encaje + (f" En la línea de CodeIA: {en_linea}." if en_linea else ""),
             idea.oferta,
             idea.puntuacion,
             idea.piezas,

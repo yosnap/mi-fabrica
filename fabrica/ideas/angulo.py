@@ -17,6 +17,7 @@ def desde_idea(idea: IdeaGuardada, piezas: list[PiezaRef]) -> dict:
         "publico": idea.encaje,
         "evidencia": evidencia,
         "fuentes": [p.url for p in piezas],
+        "piezas": [{"autor": p.autor, "titulo": p.titulo, "url": p.url} for p in piezas],
         "puntuacion": idea.puntuacion,
         "oferta": idea.oferta,
         "idea_id": idea.id,
