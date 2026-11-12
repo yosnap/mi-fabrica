@@ -155,11 +155,20 @@ def guardar_guion(
         )
 
 
+# El guion que vale de una corrida: el aprobado; si ninguno lo está, el de menos problemas y, a
+# igualdad, mejor nota.
+ORDEN_GUION = (
+    "aprobado_qc desc, coalesce(jsonb_array_length(qc->'problemas'), 0),"
+    " (select coalesce(sum(value::int), 0) from jsonb_each_text(coalesce(qc->'notas', '{}'::jsonb)))"
+    " desc, version desc"
+)
+
+
 def teleprompter_final(run_id: str) -> str:
-    """Texto del guion más reciente de la corrida."""
+    """Texto del guion que vale de la corrida."""
     with conexion() as con:
         fila = con.execute(
-            "select teleprompter from fabrica.guiones where run_id = %s order by version desc limit 1",
+            f"select teleprompter from fabrica.guiones where run_id = %s order by {ORDEN_GUION} limit 1",
             (run_id,),
         ).fetchone()
     if fila is None:

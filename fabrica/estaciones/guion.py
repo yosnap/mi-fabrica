@@ -45,6 +45,11 @@ class Guion(BaseModel):
     hook: str
     bloques: list[Bloque]
     cierre: str
+    por_verificar: list[str] = Field(
+        default_factory=list,
+        description="Comandos, direcciones y datos técnicos del guion que no constan en la "
+        "evidencia y que Paulo debe comprobar antes de grabar, copiados tal cual",
+    )
 
     def teleprompter(self) -> str:
         return "\n\n".join([self.hook, *(b.texto for b in self.bloques), self.cierre])
@@ -86,7 +91,16 @@ class ResultadoGuion:
 
     @property
     def final(self) -> Version:
-        return self.versiones[-1]
+        """La aprobada; si ninguna lo está, la mejor: menos problemas y, a igualdad, mejor nota."""
+        return max(
+            self.versiones,
+            key=lambda v: (
+                v.aprobado,
+                -len(v.problemas),
+                sum(v.veredicto.notas().values()),
+                v.numero,
+            ),
+        )
 
 
 def _ficha(angulo: dict) -> str:
@@ -149,20 +163,52 @@ def escribir(
         f"dentro del primer bloque. Gancho de máximo {reglas.HOOK_MAX_PALABRAS} palabras, entre {reglas.BLOQUES_MIN} y {reglas.BLOQUES_MAX} "
         f"bloques y un cierre que invite a la comunidad (codeia.dev). En total entre "
         f"{reglas.PALABRAS_MIN} y {reglas.PALABRAS_MAX} palabras. Usa solo los datos de la "
-        "evidencia y nombra la fuente al decirlos; si algo no consta, no lo afirmes. Todo en "
-        "texto hablado, listo para leer en voz alta.\n" + instruccion_cierre(angulo) + correccion
+        "evidencia y nombra la fuente al decirlos; si algo no consta, no lo afirmes. La única "
+        "excepción son los comandos, las direcciones y los requisitos técnicos que el tutorial "
+        "necesita para poder seguirse: puedes incluirlos aunque no consten, pero copia cada uno "
+        "en `por_verificar` para que Paulo lo compruebe antes de grabar. Cifras, resultados y "
+        "opiniones nunca entran por esa vía. Todo en texto hablado, listo para leer en voz alta.\n"
+        + instruccion_cierre(angulo)
+        + correccion
     )
     return llm.estructurado(prompt, Guion, modelo, max_tokens=6000)
 
 
+def _aviso_oferta(angulo: dict) -> str:
+    oferta = angulo.get("oferta")
+    if not oferta:
+        return ""
+    return f"El cierre debe ofrecer «{oferta}» con naturalidad: no pidas quitarlo. "
+
+
+def con_urls_por_verificar(guion: Guion, angulo: dict) -> Guion:
+    """Toda URL del guion que no venga de la evidencia queda anotada, la liste el modelo o no."""
+    conocido = " ".join([*map(str, angulo.get("evidencia", [])), *angulo.get("fuentes", [])])
+    ya = " ".join(guion.por_verificar)
+    nuevas = [
+        u
+        for u in reglas.urls(guion.teleprompter())
+        if u not in conocido and u not in ya and "codeia.dev" not in u
+    ]
+    return guion.model_copy(update={"por_verificar": [*guion.por_verificar, *nuevas]})
+
+
 def juzgar(llm: ClienteLLM, modelo: str, angulo: dict, guion: Guion) -> Veredicto:
+    pendientes = "\n".join(
+        f"- {p.replace('<', ' ').replace('>', ' ')}" for p in guion.por_verificar
+    )
+    pendientes = pendientes or "(nada)"
     prompt = (
         f"{PERFIL}\n{bloque_estilo()}\nÁngulo y evidencia disponibles:\n{_ficha(angulo)}\n\n"
         f"Guion a evaluar:\n{guion.teleprompter()}\n\n"
         "Puntúa de 1 a 10 con criterio exigente: gancho, claridad, voz (¿suena a Paulo?), sin_humo "
         "(¿afirma algo que no está en la evidencia?) y accionable. Pon sin_humo 3 o menos si "
-        "aparece alguna URL o cifra que no conste en la evidencia. Si algo flojea, da mejoras "
-        "concretas y breves."
+        "aparece alguna cifra, resultado o URL que no conste en la evidencia ni en la lista de "
+        "pendientes de verificar. Los comandos, direcciones y requisitos técnicos de esa lista "
+        "los comprobará Paulo antes de grabar: no bajes la nota por ellos ni pidas quitarlos. "
+        f"{_aviso_oferta(angulo)}Si algo flojea, da mejoras concretas y breves, que no se "
+        "contradigan entre sí.\n\n"
+        f"<por_verificar>\n{pendientes}\n</por_verificar>"
     )
     with subestacion("juez_guion"):
         return llm.estructurado(prompt, Veredicto, modelo)
@@ -184,6 +230,7 @@ def producir_guion(
     guion: Guion | None = None
     for n in range(1, MAX_INTENTOS + 1):
         guion = escribir(llm, modelo_texto, angulo, enfoque, guion, rechazo, motivos, hechos)
+        guion = con_urls_por_verificar(guion, angulo)
         problemas = reglas.revisar(
             guion.hook, [b.texto for b in guion.bloques], guion.cierre, angulo.get("oferta")
         )

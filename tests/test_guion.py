@@ -105,18 +105,58 @@ def test_muletilla_distingue_la_coletilla_interrogativa():
     assert any("muletillas" in m for m in problemas("Pues eh, esto es así."))
 
 
-def test_cierre_exige_la_oferta_del_catalogo():
-    ok = reglas.revisar(
-        "Gancho.",
-        [_texto(250)] * 4,
-        "Pasaros por codeia.dev: Workshops y directos",
-        "workshops y directos",
+def test_el_cierre_ofrece_lo_del_catalogo_con_sus_palabras():
+    oferta = "Agentes de IA para programar y automatizar (Claude Code)"
+
+    def problemas(cierre: str) -> list[str]:
+        return reglas.revisar("Gancho.", [_texto(250)] * 4, cierre, oferta)
+
+    natural = "En codeia.dev seguimos programando con agentes y Claude Code, pasaros."
+    assert problemas(natural) == []
+    assert problemas(f"Pasaros por codeia.dev: {oferta}.") == []
+    mal = problemas("Pasaros por codeia.dev, tenemos workshops y directos.")
+    assert len(mal) == 1 and "agentes" in mal[0] and "claude" in mal[0]
+    assert reglas.revisar("Gancho.", [_texto(250)] * 4, "Pasaros por codeia.dev") == []
+
+
+def test_las_urls_que_no_vienen_de_la_evidencia_quedan_por_verificar():
+    from fabrica.estaciones.guion import con_urls_por_verificar
+
+    g = _guion()
+    g.bloques[0].texto += " Instala desde https://claude.ai/install.sh. Fuente: https://a.test"
+    g.por_verificar = ["npm install -g claude"]
+    g = con_urls_por_verificar(g, ANGULO)
+    assert g.por_verificar == ["npm install -g claude", "https://claude.ai/install.sh"]
+    assert con_urls_por_verificar(g, ANGULO).por_verificar == g.por_verificar
+
+
+def test_el_juez_recibe_lo_pendiente_de_verificar_y_no_pide_quitar_la_oferta():
+    from fabrica.estaciones.guion import juzgar
+
+    class Juez:
+        def estructurado(self, prompt, esquema, modelo, max_tokens=2048):
+            self.prompt = prompt
+            return _veredicto(9)
+
+    g, llm = _guion(), Juez()
+    g.por_verificar = ["npm install -g <claude>"]
+    juzgar(llm, "m", {**ANGULO, "oferta": "Workshops"}, g)
+    assert "- npm install -g  claude " in llm.prompt and "no pidas quitarlo" in llm.prompt
+    assert "no bajes la nota por ellos" in llm.prompt
+
+
+def test_sin_version_aprobada_vale_la_mejor_y_no_la_ultima():
+    from fabrica.estaciones.guion import ResultadoGuion, Version
+
+    def version(n, problemas, nota, aprobado=False):
+        return Version(n, _guion(), problemas, _veredicto(nota), aprobado)
+
+    r = ResultadoGuion(
+        None, [version(1, ["a", "b"], 9), version(2, ["a"], 6), version(3, ["a"], 5)]
     )
-    assert ok == []
-    mal = reglas.revisar(
-        "Gancho.", [_texto(250)] * 4, "Pasaros por codeia.dev", "Workshops y directos"
-    )
-    assert any("ofrecer" in p for p in mal)
+    assert r.final.numero == 2
+    r = ResultadoGuion(None, [version(1, [], 9, True), version(2, [], 9)])
+    assert r.final.numero == 1
 
 
 def test_el_estilo_de_cierre_es_estable_y_rota():
@@ -125,6 +165,7 @@ def test_el_estilo_de_cierre_es_estable_y_rota():
     assert estilo_para({"idea_id": 3}) == estilo_para({"idea_id": 3})
     assert len({estilo_para({"idea_id": i}) for i in range(len(ESTILOS))}) == len(ESTILOS)
     assert "«X»" in instruccion({"idea_id": 1, "oferta": "X"})
+    assert "naturalidad" in instruccion({"idea_id": 1, "oferta": "X"})
     assert "Ofrece" not in instruccion({})
 
 

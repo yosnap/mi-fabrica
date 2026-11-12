@@ -22,6 +22,7 @@
   <p class="nota">Control de calidad: {{ "superado" if c.guion.aprobado_qc else "NO superado" }}{% if c.guion.qc.notas %} ·
     {% for k, v in c.guion.qc.notas.items() %}{{ k.replace("_", " ") }} {{ v }}/10{{ ", " if not loop.last }}{% endfor %}{% endif %}</p>
   {% if c.guion.qc.problemas %}<details><summary>Pendiente de corregir ({{ c.guion.qc.problemas|length }})</summary><ul>{% for p in c.guion.qc.problemas %}<li>{{ p }}</li>{% endfor %}</ul></details>{% endif %}
+  {% if c.guion.qc.por_verificar %}<details open><summary>Verifica antes de grabar ({{ c.guion.qc.por_verificar|length }})</summary><ul>{% for p in c.guion.qc.por_verificar %}<li><code>{{ p }}</code></li>{% endfor %}</ul></details>{% endif %}
   {% if c.guion.qc.mejoras %}<details><summary>Mejoras sugeridas ({{ c.guion.qc.mejoras|length }})</summary><ul>{% for p in c.guion.qc.mejoras %}<li>{{ p }}</li>{% endfor %}</ul></details>{% endif %}
   {% endif %}
   <details><summary>Texto completo del guion</summary><pre class="resultado">{{ c.guion.texto }}</pre></details>

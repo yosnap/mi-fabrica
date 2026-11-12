@@ -19,5 +19,8 @@ def instruccion(angulo: dict) -> str:
     oferta = angulo.get("oferta")
     base = f"Estilo del cierre: {estilo_para(angulo)} Menciona codeia.dev."
     if oferta:
-        base += f" Ofrece esto, tal cual y sin añadir nada más: «{oferta}»."
+        base += (
+            f" Ofrece esto y nada más: «{oferta}». Dilo con naturalidad, como lo diría Paulo "
+            "hablando, pero usando sus palabras para que se reconozca."
+        )
     return base

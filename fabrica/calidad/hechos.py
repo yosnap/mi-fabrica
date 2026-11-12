@@ -24,10 +24,11 @@ PRIMERA_PERSONA = re.compile(
 # experiencia pasada ya es una afirmación y se trata como tal.
 EXPERIENCIA = re.compile(
     r"\d+\s*(años|meses|veces|repos|proyectos|clientes)"
-    r"|\b(años|meses|siempre|nunca|cliente|clientes|empresa|empresas|en mi experiencia"
+    r"|\b(años|meses|cliente|clientes|empresa|empresas|en mi experiencia"
     r"|a diario|desde hace|año pasado|mes pasado|semana pasada|mi equipo|mis proyectos)\b",
     re.IGNORECASE,
 )
+_HABITUAL = re.compile(r"\b(siempre|nunca)\b", re.IGNORECASE)
 # Una frase que se dirige al espectador («si nunca has abierto una terminal») habla de él, no de Paulo:
 # «nunca» o «siempre» ahí no cuentan una experiencia suya.
 AL_ESPECTADOR = re.compile(
@@ -49,7 +50,10 @@ def _marcada(frase: str) -> bool:
 def _experiencia_de_paulo(frase: str) -> bool:
     # Hablarle al espectador solo exculpa si la frase no lleva además primera persona de Paulo.
     al_espectador = AL_ESPECTADOR.search(frase) and not _marcada(frase)
-    return bool(EXPERIENCIA.search(frase)) and not al_espectador
+    # «Siempre» y «nunca» solo cuentan experiencia si la frase habla de Paulo: «una primera
+    # generación casi nunca es el final» es una observación general.
+    habitual = _HABITUAL.search(frase) and _marcada(frase)
+    return bool(EXPERIENCIA.search(frase) or habitual) and not al_espectador
 
 
 def elementos(ruta: Path = RUTA) -> list[str]:

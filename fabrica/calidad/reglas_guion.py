@@ -1,6 +1,7 @@
 """Reglas comprobables de un guion. Son deterministas: no dependen de ningún modelo."""
 
 import re
+import unicodedata
 
 PALABRAS_MIN = 700
 PALABRAS_MAX = 1400
@@ -21,6 +22,35 @@ FRASES_PROHIBIDAS = (
 )
 # «¿eh?» es una coletilla interrogativa normal; solo se marcan los «eh» de duda.
 MULETILLAS = re.compile(r"(?<!¿)\b(e+h+|e+hm+|mmm+)\b(?!\?)", re.IGNORECASE)
+
+
+URL = re.compile(r"https?://[^\s«»\"'<>)]+")
+_SIN_PESO = {"para", "como", "desde", "sobre", "entre", "con", "los", "las", "del", "una", "unos"}
+
+
+def _llano(texto: str) -> str:
+    sin_tildes = unicodedata.normalize("NFD", texto.lower())
+    return "".join(c for c in sin_tildes if unicodedata.category(c) != "Mn")
+
+
+def palabras_de_oferta(oferta: str) -> list[str]:
+    """Las palabras con peso de la oferta: las que el cierre tiene que decir, con sus palabras."""
+    todas = re.findall(r"[a-zñ0-9]+", _llano(oferta))
+    return [p for p in dict.fromkeys(todas) if len(p) >= 3 and p not in _SIN_PESO]
+
+
+def oferta_sin_decir(cierre: str, oferta: str) -> list[str]:
+    """Palabras de la oferta que faltan en el cierre; vacío si dice al menos la mitad.
+
+    Vale la misma raíz: «programar» cuenta si el cierre dice «programando».
+    """
+    claves, dicho = palabras_de_oferta(oferta), _llano(cierre)
+    faltan = [p for p in claves if p[:6] not in dicho]
+    return faltan if len(faltan) > len(claves) // 2 else []
+
+
+def urls(texto: str) -> list[str]:
+    return list(dict.fromkeys(u.rstrip(".,;:") for u in URL.findall(texto)))
 
 
 def contar_palabras(texto: str) -> int:
@@ -51,8 +81,11 @@ def revisar(hook: str, bloques: list[str], cierre: str, oferta: str | None = Non
         problemas.append(f"Demasiado largo: {palabras} palabras; máximo {PALABRAS_MAX}.")
     if "codeia" not in cierre.lower():
         problemas.append("El cierre debe invitar a la comunidad mencionando codeia.dev.")
-    if oferta and oferta.lower() not in cierre.lower():
-        problemas.append(f"El cierre debe ofrecer, tal cual, «{oferta}».")
+    faltan = oferta_sin_decir(cierre, oferta) if oferta else []
+    if faltan:
+        problemas.append(
+            f"El cierre debe ofrecer «{oferta}» dicho con naturalidad; faltan: {', '.join(faltan)}."
+        )
     prohibidas = [f for f in FRASES_PROHIBIDAS if f in completo.lower()]
     if prohibidas:
         problemas.append(f"Promesas exageradas: {', '.join(prohibidas)}.")

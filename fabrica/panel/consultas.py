@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from fabrica.estado.repositorio import conexion
+from fabrica.estado.repositorio import ORDEN_GUION, conexion
 
 POR_PAGINA = 25
 
@@ -49,7 +49,7 @@ def corrida(run_id: str) -> dict[str, Any] | None:
         r = base[0]
         guion = filas(
             "select hook, teleprompter, qc, aprobado_qc, version from fabrica.guiones"
-            " where run_id = %s order by version desc limit 1",
+            f" where run_id = %s order by {ORDEN_GUION} limit 1",
             (run_id,),
         )
         angulo = filas(

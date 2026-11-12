@@ -104,6 +104,7 @@ def escribir_guion(run_id: str, angulo: dict) -> dict:
                 "problemas": v.problemas,
                 "notas": v.veredicto.notas(),
                 "mejoras": v.veredicto.mejoras,
+                "por_verificar": v.guion.por_verificar,
             },
             v.aprobado,
         )
