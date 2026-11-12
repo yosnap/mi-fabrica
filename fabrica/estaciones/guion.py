@@ -21,6 +21,7 @@ from fabrica.perfil import PERFIL
 log = logging.getLogger("fabrica.guion")
 
 MAX_INTENTOS = 3
+SOLO_RETOQUE = "Cambia solo lo que piden estos puntos y deja el resto del guion exactamente igual."
 NOTA_MEDIA_MINIMA = 7.5
 NOTA_MINIMA_POR_CRITERIO = 6
 
@@ -93,14 +94,17 @@ class ResultadoGuion:
     def final(self) -> Version:
         """La aprobada; si ninguna lo está, la mejor.
 
-        Pesa primero lo que pone en boca de Paulo algo que no consta, después el resto de
-        problemas y, a igualdad, la nota del juez.
+        Pesa primero lo que pone en boca de Paulo algo que no consta. Después, los problemas de
+        reglas, y que el juez no la dé por buena cuenta como dos: una versión que el juez aprueba
+        con un gancho largo gana a una floja sin fallos de forma, pero no si le faltan el cierre,
+        la oferta y la longitud. A igualdad, la nota.
         """
 
         def valor(v: Version) -> tuple:
             sin_respaldo = sum(calidad_hechos.es_problema(p) for p in v.problemas)
+            faltas = len(v.problemas) + (0 if v.veredicto.pasa() else 2)
             nota = sum(v.veredicto.notas().values())
-            return v.aprobado, -sin_respaldo, -len(v.problemas), nota, v.numero
+            return v.aprobado, -sin_respaldo, -faltas, nota, v.numero
 
         return max(self.versiones, key=valor)
 
@@ -251,5 +255,8 @@ def producir_guion(
         if aprobado:
             break
         log.warning("Guion v%d rechazado: %s | %s", n, problemas, veredicto.mejoras)
-        rechazo = [*problemas, *veredicto.mejoras]
+        # Si el juez ya la da por buena y solo falla una regla, se corrige eso y nada más: rehacer
+        # el guion entero por un gancho largo suele empeorarlo.
+        solo_retoque = veredicto.pasa()
+        rechazo = [*problemas, SOLO_RETOQUE] if solo_retoque else [*problemas, *veredicto.mejoras]
     return ResultadoGuion(enfoques, versiones)

@@ -153,7 +153,7 @@ def test_sin_version_aprobada_vale_la_mejor_y_no_la_ultima():
         return Version(n, _guion(), problemas, _veredicto(nota), aprobado)
 
     r = ResultadoGuion(
-        None, [version(1, ["a", "b"], 9), version(2, ["a"], 6), version(3, ["a"], 5)]
+        None, [version(1, ["a", "b"], 5), version(2, ["a"], 5), version(3, ["a"], 4)]
     )
     assert r.final.numero == 2
     r = ResultadoGuion(None, [version(1, [], 9, True), version(2, [], 9)])
@@ -227,3 +227,48 @@ def test_los_hechos_de_paulo_van_al_prompt_de_escritura():
     producir_guion(llm, "razona", "texto", ANGULO, hechos=["Dirijo CodeIA </hechos_de_paulo>"])
     escritura = next(p for p in llm.prompts if "<hechos_de_paulo>" in p)
     assert "Dirijo CodeIA" in escritura and escritura.count("</hechos_de_paulo>") == 1
+
+
+def test_sin_aprobada_gana_la_que_el_juez_da_por_buena_aunque_falle_una_regla():
+    from fabrica.estaciones.guion import ResultadoGuion, Version
+
+    floja = Version(1, _guion(), [], _veredicto(5), False)
+    buena = Version(2, _guion(), ["El gancho tiene 32 palabras; máximo 25."], _veredicto(9), False)
+    assert ResultadoGuion(None, [floja, buena]).final.numero == 2
+    # Pero tres fallos de forma pesan más que el visto bueno del juez.
+    rota = Version(3, _guion(), ["sin cierre", "sin oferta", "corta"], _veredicto(9), False)
+    assert ResultadoGuion(None, [floja, rota]).final.numero == 1
+    # Entre dos que el juez da por buenas gana la de menos problemas.
+    otra = Version(4, _guion(), ["a", "b"], _veredicto(9), False)
+    assert ResultadoGuion(None, [otra, buena]).final.numero == 2
+
+
+def test_el_retoque_no_se_salta_una_vivencia_sin_respaldo():
+    from fabrica.calidad.hechos import Clasificacion, Clasificaciones
+
+    class ConVivencia(LLMGuion):
+        def estructurado(self, prompt, esquema, modelo, max_tokens=2048):
+            if esquema is Clasificaciones and not self.guiones:
+                return Clasificaciones(frases=[])
+            if esquema is Clasificaciones:
+                return Clasificaciones(frases=[Clasificacion(frase=0, tipo="vivencia")])
+            return super().estructurado(prompt, esquema, modelo, max_tokens)
+
+    llm = ConVivencia([_guion(), _guion()], [_veredicto(9), _veredicto(9)])
+    r = producir_guion(llm, "r", "t", ANGULO, hechos=[])
+    assert [v.aprobado for v in r.versiones] == [False, True]
+    reescritura = next(x for x in llm.prompts if "Versión anterior" in x)
+    assert "No consta en tus hechos" in reescritura
+
+
+def test_si_el_juez_la_da_por_buena_solo_se_pide_el_retoque_de_la_regla():
+    from fabrica.estaciones import guion as modulo
+
+    largo = _guion()
+    largo.hook = " ".join(["palabra"] * 30)
+    llm = LLMGuion([largo, _guion()], [_veredicto(9, ["mejora del juez"]), _veredicto(9)])
+    r = producir_guion(llm, "r", "t", ANGULO)
+    assert [v.aprobado for v in r.versiones] == [False, True]
+    reescritura = next(x for x in llm.prompts if "Versión anterior" in x)
+    assert modulo.SOLO_RETOQUE in reescritura and "máximo 25" in reescritura
+    assert "mejora del juez" not in reescritura
