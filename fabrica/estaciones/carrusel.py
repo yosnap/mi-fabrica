@@ -142,7 +142,8 @@ HOLGURA = 1.35
 def revisar(c: Carrusel, holgura: float = 1.0) -> list[str]:
     """Problemas comprobables del carrusel; vacío si cumple.
 
-    `holgura` multiplica los límites de longitud del texto corrido, no los de cantidad.
+    `holgura` multiplica los límites de longitud de los pasos, el texto y la frase de apoyo. No
+    toca los de cantidad ni los del titular: un titular largo obligaría a quitar lo demás.
     """
     problemas: list[str] = []
     n = len(c.diapositivas)
@@ -156,7 +157,7 @@ def revisar(c: Carrusel, holgura: float = 1.0) -> list[str]:
             ("título", d.titulo, TITULO_MAX),
             ("acento", d.acento, ACENTO_MAX),
         ):
-            if len(valor) > maximo * holgura:
+            if len(valor) > maximo:
                 problemas.append(
                     f"Diapositiva {i}: el {nombre} tiene {len(valor)} caracteres (máx. {maximo})."
                 )
@@ -283,6 +284,11 @@ def redactar_carrusel(
         if pendientes and not problemas:
             # El primero solo era monótono: mejor repetitivo que perderlo por un reintento peor.
             log.warning("El reintento por monotonía salió peor; se conserva el primero")
+            return carrusel
+        solo_largo = problemas == revisar(carrusel)  # sin problemas de hechos
+        if pendientes and solo_largo and not revisar(carrusel, HOLGURA):
+            # El primero solo se pasaba un poco de largo: se pinta igual, con la letra más pequeña.
+            log.warning("El reintento salió peor; se conserva el primero, que cabe con holgura")
             return carrusel
         exigir("El carrusel", pendientes)
         carrusel = segundo
