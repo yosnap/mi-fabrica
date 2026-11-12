@@ -155,13 +155,9 @@ def guardar_guion(
         )
 
 
-# El guion que vale de una corrida: el aprobado; si ninguno lo está, el de menos problemas y, a
-# igualdad, mejor nota.
-ORDEN_GUION = (
-    "aprobado_qc desc, coalesce(jsonb_array_length(qc->'problemas'), 0),"
-    " (select coalesce(sum(value::int), 0) from jsonb_each_text(coalesce(qc->'notas', '{}'::jsonb)))"
-    " desc, version desc"
-)
+# El guion que vale de una corrida es el que el paso del guion marcó como elegido; las corridas
+# anteriores a esa marca siguen con su última versión.
+ORDEN_GUION = "coalesce((qc->>'elegida')::boolean, false) desc, version desc"
 
 
 def teleprompter_final(run_id: str) -> str:

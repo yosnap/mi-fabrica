@@ -206,3 +206,16 @@ def test_siempre_y_nunca_solo_cuentan_experiencia_si_la_frase_habla_de_paulo():
     general = "Vamos a hacer otra petición, porque una primera generación casi nunca es el final."
     assert hechos.revisar(llm, "m", general, HECHOS) == []
     assert len(hechos.revisar(llm, "m", "Yo siempre reviso cada cambio a mano.", HECHOS)) == 1
+
+
+def test_un_habito_de_paulo_con_siempre_o_nunca_no_pasa_por_narracion():
+    for frase in [
+        "Nunca subo nada a producción sin tests.",
+        "Siempre reviso cada cambio a mano.",
+        "En codeia.dev nunca dejamos a nadie atrás.",
+        "Lo comprobamos siempre antes de publicar.",
+        "Ya somos más de 2.000 en la comunidad.",
+        "En el Discord hay 2.000 miembros activos.",
+    ]:
+        llm = LLM([Clasificacion(frase=0, tipo="narracion")])
+        assert len(hechos.revisar(llm, "m", frase, HECHOS)) == 1, frase
