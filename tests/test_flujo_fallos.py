@@ -155,16 +155,29 @@ def test_al_rechazar_la_idea_vuelve_a_guardada(monkeypatch):
     assert reg.devueltas == ["fabrica-2026-11-04"]
 
 
+def _sin_envio(monkeypatch):
+    def prohibido(*a):
+        raise AssertionError("aprobar no debe enviar nada a SocialBu")
+
+    monkeypatch.setattr(flujo, "publicar", prohibido)
+
+
 def test_al_aprobar_la_idea_no_se_devuelve(monkeypatch):
     reg = Registro(monkeypatch, decision="aprobado")
     reg.produccion_normal(monkeypatch)
-    monkeypatch.setattr(
-        flujo,
-        "publicar",
-        lambda *a: {"modo": "borrador", "ok": ["x"], "fallidas": {}, "inciertas": []},
-    )
+    _sin_envio(monkeypatch)
     assert _corrida() == "aprobado"
     assert reg.devueltas == []
+
+
+def test_aprobar_no_envia_nada_y_dice_como_enviarlo_tras_revisar(monkeypatch):
+    reg = Registro(monkeypatch, decision="aprobado")
+    reg.produccion_normal(monkeypatch)
+    _sin_envio(monkeypatch)
+    assert _corrida() == "aprobado"
+    assert reg.estados[-1] == ("aprobada", True)
+    assert "No se ha enviado nada" in reg.mensajes[-1]
+    assert "fabrica enviar fabrica-2026-11-04" in reg.mensajes[-1]
 
 
 @pytest.mark.parametrize(
@@ -175,13 +188,34 @@ def test_al_aprobar_la_idea_no_se_devuelve(monkeypatch):
         ({"modo": "borrador", "ok": [], "fallidas": {}, "inciertas": ["ig"]}, "fallida"),
     ],
 )
-def test_el_estado_final_refleja_lo_que_salio(monkeypatch, pub, estado_final):
-    reg = Registro(monkeypatch, decision="aprobado")
-    reg.produccion_normal(monkeypatch)
-    monkeypatch.setattr(flujo, "publicar", lambda *a: pub)
-    assert _corrida() == "aprobado"
-    assert reg.estados[-1] == (estado_final, True)
-    assert "Borradores creados" in reg.mensajes[-1]
+def test_enviar_solo_va_con_una_corrida_aprobada_y_deja_el_estado_de_lo_que_salio(
+    monkeypatch, pub, estado_final
+):
+    estados = {"r": "aprobada", "otra": "esperando_aprobacion"}
+    cambios: list[tuple] = []
+    monkeypatch.setattr(flujo.repo, "estado_de", lambda run_id: estados.get(run_id))
+    monkeypatch.setattr(flujo.repo, "actualizar_estado", lambda *a, **k: cambios.append((a, k)))
+
+    class Con:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def execute(self, *a):
+            return SimpleNamespace(fetchone=lambda: ("Título",))
+
+    monkeypatch.setattr(flujo.repo, "conexion", Con)
+    enviados = []
+    monkeypatch.setattr(flujo, "publicar", lambda *a: enviados.append(a) or pub)
+    for run_id in ("otra", "no-existe"):
+        with pytest.raises(ValueError, match="solo se envía una corrida aprobada"):
+            flujo.enviar_corrida(run_id)
+    assert enviados == []
+    assert "Borradores creados" in flujo.enviar_corrida("r")
+    assert enviados == [("r", "Título")]
+    assert cambios[-1] == (("r", estado_final), {"terminado": True})
 
 
 def test_el_resumen_pide_revisar_las_redes_inciertas():
@@ -202,11 +236,7 @@ def test_aprobar_sin_video_descarta_solo_el_reel(monkeypatch):
     reg.produccion_normal(monkeypatch)
     descartes: list[tuple] = []
     monkeypatch.setattr(flujo, "descartar_publicaciones", lambda *a: descartes.append(a))
-    monkeypatch.setattr(
-        flujo,
-        "publicar",
-        lambda *a: {"modo": "borrador", "ok": ["x"], "fallidas": {}, "inciertas": []},
-    )
+    _sin_envio(monkeypatch)
     assert _corrida() == "aprobado_sin_video"
     assert descartes == [("fabrica-2026-11-04", "reel")]
 

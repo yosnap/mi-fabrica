@@ -699,8 +699,40 @@ def _corrida(run_id: str, fecha: str) -> str:
         return decision
     if decision == "aprobado_sin_video":
         descartar_publicaciones(run_id, "reel")
-    marcar_estado(run_id, "publicando")
-    pub = publicar(run_id, elegido["titulo"])
-    _aviso(enviar_mensaje, run_id, _resumen_publicacion(pub))
-    marcar_estado(run_id, "fallida" if _publicacion_fallida(pub) else "completada", terminado=True)
+    # Aprobar no envía nada: Paulo revisa el contenido y lo manda él a SocialBu con `fabrica enviar`.
+    marcar_estado(run_id, "aprobada", terminado=True)
+    _aviso(enviar_mensaje, run_id, aviso_aprobada(run_id))
     return decision
+
+
+def aviso_aprobada(run_id: str) -> str:
+    return (
+        f"Aprobada {run_id}. No se ha enviado nada a SocialBu.\n\n"
+        f"Revisa el contenido en artefactos/{run_id}/ y, cuando esté bien, envíalo con:\n"
+        f"fabrica enviar {run_id}"
+    )
+
+
+ESTADO_PARA_ENVIAR = "aprobada"
+
+
+def enviar_corrida(run_id: str) -> str:
+    """Envía a SocialBu el contenido de una corrida aprobada y ya revisada. Devuelve el resumen.
+
+    Solo lo lanza Paulo, a mano, cuando ha revisado el contenido.
+    """
+    estado = repo.estado_de(run_id)
+    if estado != ESTADO_PARA_ENVIAR:
+        raise ValueError(
+            f"La corrida {run_id} está «{estado or 'no existe'}»: solo se envía una corrida aprobada."
+        )
+    with repo.conexion() as con:
+        fila = con.execute(
+            "select titulo from fabrica.angulos where run_id = %s and elegido", (run_id,)
+        ).fetchone()
+    titulo = fila[0] if fila else run_id
+    repo.actualizar_estado(run_id, "publicando")
+    pub = getattr(publicar, "__wrapped__", publicar)(run_id, titulo)
+    final = "fallida" if _publicacion_fallida(pub) else "completada"
+    repo.actualizar_estado(run_id, final, terminado=True)
+    return _resumen_publicacion(pub)

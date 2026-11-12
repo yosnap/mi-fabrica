@@ -277,6 +277,15 @@ def artefactos_de(run_id: str, tipo: str) -> list[tuple[str, dict]]:
     return [(f[0], f[1]) for f in filas]
 
 
+def estado_de(run_id: str) -> str | None:
+    """Estado de la corrida; None si no existe."""
+    with conexion() as con:
+        fila = con.execute(
+            "select estado from fabrica.runs where run_id = %s", (run_id,)
+        ).fetchone()
+    return fila[0] if fila else None
+
+
 def ultimos_runs(limite: int = 5) -> list[tuple]:
     with conexion() as con:
         return con.execute(

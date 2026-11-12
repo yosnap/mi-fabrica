@@ -272,9 +272,34 @@ def reel(
         typer.echo(f"Aviso: {aviso}")
 
 
+@app.command()
+def enviar(
+    run_id: str,
+    si: bool = typer.Option(False, "--si", help="No pregunta (solo si ya lo has revisado)"),
+) -> None:
+    """Envía a SocialBu el carrusel y el reel de una corrida aprobada, tras revisarlos."""
+    from fabrica.orquestacion.flujo import enviar_corrida
+
+    a = cargar()
+    destino = "borradores" if a.publicacion_modo != "programar" else "publicaciones programadas"
+    if not si and not typer.confirm(
+        f"¿Has revisado el contenido de artefactos/{run_id}/ y quieres enviarlo a SocialBu "
+        f"como {destino}?"
+    ):
+        typer.echo("No se ha enviado nada.")
+        raise typer.Exit(1)
+    try:
+        typer.echo(enviar_corrida(run_id))
+    except ValueError as e:
+        raise typer.BadParameter(str(e)) from None
+
+
 @app.command("publicar-reel")
 def publicar_reel_cmd(run_id: str) -> None:
     """Envía a SocialBu el reel ya generado de una corrida (borrador o programado según el modo)."""
+    if not typer.confirm(f"¿Has revisado el reel de {run_id} y quieres enviarlo a SocialBu?"):
+        typer.echo("No se ha enviado nada.")
+        raise typer.Exit(1)
     from datetime import UTC, datetime
 
     from fabrica.estado import repositorio as repo
