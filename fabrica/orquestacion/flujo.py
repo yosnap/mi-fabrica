@@ -2,6 +2,7 @@
 
 import logging
 import shutil
+import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -12,6 +13,7 @@ from dbos._error import DBOSAwaitedWorkflowCancelledError, DBOSWorkflowCancelled
 from fabrica.calidad import hechos as calidad_hechos
 from fabrica.canales.telegram import Telegram
 from fabrica.estaciones.carrusel import redactar_carrusel
+from fabrica.estaciones.competencia import con_estudio, estudiar
 from fabrica.estaciones.guia import redactar_guia
 from fabrica.estaciones.guion import producir_guion
 from fabrica.estaciones.miniatura import redactar_miniaturas
@@ -33,6 +35,7 @@ from fabrica.publicacion.destinos import REEL
 from fabrica.publicacion.reel import publicar_reel, textos_reel
 from fabrica.publicacion.socialbu import SocialBu
 from fabrica.settings import cargar, modelo_para
+from fabrica.vigilancia.transcripciones import transcripcion
 
 log = logging.getLogger("fabrica.flujo")
 
@@ -65,6 +68,36 @@ def elegir_idea(run_id: str) -> dict | None:
     angulo = desde_idea(idea, ideas_repo.piezas_de(idea.piezas))
     repo.guardar_angulos(run_id, [angulo])
     return angulo
+
+
+VIDEOS_A_ESTUDIAR = 3
+PIEZAS_A_PROBAR = 5
+SEGUNDOS_PARA_TRANSCRIBIR = 240  # si YouTube va lento, el guion no espera más que esto
+
+
+@DBOS.step()
+def estudiar_competencia(run_id: str, angulo: dict) -> dict:
+    """Lee los vídeos en los que se apoya la idea y añade al ángulo qué cuentan y qué les falta.
+
+    Nunca tumba la corrida: sin transcripciones, o si algo falla, el ángulo sigue como estaba.
+    """
+    try:
+        ajustes, limite, videos = cargar(), time.monotonic() + SEGUNDOS_PARA_TRANSCRIBIR, []
+        for pieza in angulo.get("piezas", [])[:PIEZAS_A_PROBAR]:
+            if len(videos) == VIDEOS_A_ESTUDIAR or time.monotonic() > limite:
+                break
+            texto = transcripcion(pieza["url"])
+            if texto:
+                videos.append((pieza["autor"], pieza["titulo"], texto))
+        if not videos:
+            return angulo
+        _, llm = crear_cliente(ajustes)
+        with atribuir(run_id, "competencia"):
+            estudio = estudiar(llm, modelo_para("razonamiento", ajustes), angulo, videos)
+        return con_estudio(angulo, estudio)
+    except Exception as e:  # noqa: BLE001 - es un apoyo: cualquier fallo deja el ángulo como estaba
+        log.warning("No se pudo estudiar la competencia de %s: %r", run_id, e)
+        return angulo
 
 
 @DBOS.step()
@@ -584,6 +617,7 @@ def _corrida(run_id: str, fecha: str) -> str:
         )
         return "sin_ideas"
     marcar_estado(run_id, "produciendo")
+    elegido = estudiar_competencia(run_id, elegido)
     guion = escribir_guion(run_id, elegido)
     if not guion["aprobado"] and not guion.get("producir_aunque_no_pase", False):
         return _parar_si_no_pasa(run_id, guion)

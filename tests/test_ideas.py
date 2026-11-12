@@ -161,6 +161,7 @@ def _preparar_servicio(monkeypatch, ideas, bot):
     monkeypatch.setattr(servicio.senales_repo, "recientes", list)
     monkeypatch.setattr(servicio.repo, "guardar", lambda *a: guardadas.append(a) or len(guardadas))
     monkeypatch.setattr(servicio, "elementos", lambda: CATALOGO)
+    monkeypatch.setattr(servicio.temas, "elementos", list)
     monkeypatch.setattr(servicio, "crear_cliente", lambda a: (None, LLMFalso(ideas)))
     monkeypatch.setattr(servicio, "modelo_para", lambda *a: "m")
     monkeypatch.setattr(servicio, "_bot", lambda a: bot)
@@ -200,3 +201,21 @@ def test_angulo_desde_idea_usa_solo_fuentes_de_la_competencia():
     assert a["titulo"] == "T" and a["idea_id"] == 7
     assert any("12.000 visitas" in e for e in a["evidencia"])
     assert a["publico"] == "Para quien empieza"
+
+
+def test_con_temas_de_codeia_cada_idea_debe_ir_en_su_linea():
+    temas = ["Skills: crear una skill desde cero", "REA: ingeniería inversa de apps"]
+    en_linea = idea([1, 2], titulo="En línea").model_copy(update={"temas": [1, 7]})
+    llm = LLMFalso([en_linea, idea([1, 2], titulo="Genérica")])
+    validas = generar(
+        llm, "m", [pieza(1), pieza(2)], CATALOGO, [], None, temas, ["Trabajo con Orca y AgentKit"]
+    )
+    assert [i.titulo for i in validas] == ["En línea"] and validas[0].temas == [1]
+    assert "[1] REA: ingeniería inversa de apps" in llm.prompt
+    assert "- Trabajo con Orca y AgentKit" in llm.prompt and "desde cero" in llm.prompt
+
+
+def test_sin_fichero_de_temas_las_ideas_se_generan_como_antes():
+    llm = LLMFalso([idea([1, 2])])
+    assert len(generar(llm, "m", [pieza(1), pieza(2)], CATALOGO, [])) == 1
+    assert "temas_codeia" not in llm.prompt
