@@ -262,3 +262,49 @@ def test_la_monotonia_cuenta_lo_que_se_pinta_y_solo_en_las_interiores():
     c.diapositivas[3] = Diapositiva(titulo="Idea", visual=Visual(tipo="chat", lineas=["a", "b"]))
     c.diapositivas[4] = Diapositiva(titulo="Solo titular")
     assert monotonia(c) == []
+
+
+def _largo(n: int) -> str:
+    return ("palabra " * 40)[:n].strip()
+
+
+def test_tras_el_reintento_un_texto_algo_largo_no_tumba_el_carrusel_y_se_pinta_entero(tmp_path):
+    from fabrica.calidad.exigencia import ErrorCalidad
+    from fabrica.estaciones.carrusel import HOLGURA, TITULO_MAX
+    from fabrica.produccion import carrusel_png
+
+    def con_apoyo(largo: int, titulo: int = TITULO_MAX) -> Carrusel:
+        c = _carrusel()
+        c.diapositivas[0] = Diapositiva(
+            titulo=_largo(titulo), acento=_largo(32), texto=_largo(largo)
+        )
+        c.diapositivas[1] = Diapositiva(titulo="Pasos", puntos=[_largo(121)] * 3)
+        return c
+
+    class LLM:
+        def __init__(self, *respuestas: Carrusel) -> None:
+            self.respuestas = list(respuestas)
+
+        def estructurado(self, prompt, esquema, modelo, max_tokens=2048):
+            return self.respuestas.pop(0)
+
+    assert revisar(con_apoyo(121)) and revisar(con_apoyo(121), HOLGURA) == []
+    c = redactar_carrusel(LLM(con_apoyo(121), con_apoyo(121)), "m", "guion")
+    assert len(renderizar(c, tmp_path)) == 6
+    # Se pinta entero: la portada conserva la frase de apoyo y los pasos siguen ahí.
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as p:
+        page = p.chromium.launch().new_page(viewport={"width": 1080, "height": 1350})
+        assert carrusel_png._ajustar(page, c.diapositivas[0], 1, 6)
+        assert carrusel_png._ajustar(page, c.diapositivas[1], 2, 6)
+    with pytest.raises(ErrorCalidad, match="Portada"):
+        redactar_carrusel(LLM(con_apoyo(200), con_apoyo(200)), "m", "guion")
+    # La holgura no vale para el titular ni para la cantidad de pasos.
+    assert revisar(con_apoyo(60, titulo=TITULO_MAX + 5), HOLGURA)
+    muchos = _carrusel()
+    muchos.diapositivas[1] = Diapositiva(titulo="Pasos", puntos=["a", "b", "c", "d"])
+    assert revisar(muchos, HOLGURA)
+    # Si el primero solo era algo largo y el reintento sale peor, vale el primero.
+    c = redactar_carrusel(LLM(con_apoyo(121), _carrusel(1)), "m", "guion")
+    assert len(c.diapositivas) == 6
