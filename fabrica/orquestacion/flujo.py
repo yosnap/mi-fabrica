@@ -12,6 +12,7 @@ from dbos._error import DBOSAwaitedWorkflowCancelledError, DBOSWorkflowCancelled
 from fabrica.calidad import hechos as calidad_hechos
 from fabrica.canales.telegram import Telegram
 from fabrica.estaciones.carrusel import redactar_carrusel
+from fabrica.estaciones.competencia import con_estudio, estudiar
 from fabrica.estaciones.guia import redactar_guia
 from fabrica.estaciones.guion import producir_guion
 from fabrica.estaciones.miniatura import redactar_miniaturas
@@ -33,6 +34,7 @@ from fabrica.publicacion.destinos import REEL
 from fabrica.publicacion.reel import publicar_reel, textos_reel
 from fabrica.publicacion.socialbu import SocialBu
 from fabrica.settings import cargar, modelo_para
+from fabrica.vigilancia.transcripciones import transcripcion
 
 log = logging.getLogger("fabrica.flujo")
 
@@ -65,6 +67,36 @@ def elegir_idea(run_id: str) -> dict | None:
     angulo = desde_idea(idea, ideas_repo.piezas_de(idea.piezas))
     repo.guardar_angulos(run_id, [angulo])
     return angulo
+
+
+VIDEOS_A_ESTUDIAR = 3
+
+
+@DBOS.step()
+def estudiar_competencia(run_id: str, angulo: dict) -> dict:
+    """Lee los vídeos en los que se apoya la idea y añade al ángulo qué cuentan y qué les falta.
+
+    Nunca tumba la corrida: sin transcripciones, o si el estudio falla, el ángulo sigue como estaba.
+    """
+    ajustes = cargar()
+    try:
+        videos = []
+        for pieza in angulo.get("piezas", []):
+            texto = transcripcion(pieza["url"]) if len(videos) < VIDEOS_A_ESTUDIAR else None
+            if texto:
+                videos.append((pieza["autor"], pieza["titulo"], texto))
+        if not videos:
+            return angulo
+        _, llm = crear_cliente(ajustes)
+        with atribuir(run_id, "competencia"):
+            estudio = estudiar(llm, modelo_para("razonamiento", ajustes), angulo, videos)
+    except Exception as e:  # noqa: BLE001 - es un apoyo: cualquier fallo deja el ángulo como estaba
+        log.warning("No se pudo estudiar la competencia de %s: %s", run_id, type(e).__name__)
+        return angulo
+    estudiado = con_estudio(angulo, estudio)
+    if estudio is not None:
+        repo.guardar_angulos(run_id, [estudiado])
+    return estudiado
 
 
 @DBOS.step()
@@ -584,6 +616,7 @@ def _corrida(run_id: str, fecha: str) -> str:
         )
         return "sin_ideas"
     marcar_estado(run_id, "produciendo")
+    elegido = estudiar_competencia(run_id, elegido)
     guion = escribir_guion(run_id, elegido)
     if not guion["aprobado"] and not guion.get("producir_aunque_no_pase", False):
         return _parar_si_no_pasa(run_id, guion)
