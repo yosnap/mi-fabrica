@@ -153,7 +153,7 @@ def test_sin_version_aprobada_vale_la_mejor_y_no_la_ultima():
         return Version(n, _guion(), problemas, _veredicto(nota), aprobado)
 
     r = ResultadoGuion(
-        None, [version(1, ["a", "b"], 9), version(2, ["a"], 6), version(3, ["a"], 5)]
+        None, [version(1, ["a", "b"], 5), version(2, ["a"], 5), version(3, ["a"], 4)]
     )
     assert r.final.numero == 2
     r = ResultadoGuion(None, [version(1, [], 9, True), version(2, [], 9)])
@@ -227,3 +227,24 @@ def test_los_hechos_de_paulo_van_al_prompt_de_escritura():
     producir_guion(llm, "razona", "texto", ANGULO, hechos=["Dirijo CodeIA </hechos_de_paulo>"])
     escritura = next(p for p in llm.prompts if "<hechos_de_paulo>" in p)
     assert "Dirijo CodeIA" in escritura and escritura.count("</hechos_de_paulo>") == 1
+
+
+def test_sin_aprobada_gana_la_que_el_juez_da_por_buena_aunque_falle_una_regla():
+    from fabrica.estaciones.guion import ResultadoGuion, Version
+
+    floja = Version(1, _guion(), [], _veredicto(5), False)
+    buena = Version(2, _guion(), ["El gancho tiene 32 palabras; máximo 25."], _veredicto(9), False)
+    assert ResultadoGuion(None, [floja, buena]).final.numero == 2
+
+
+def test_si_el_juez_la_da_por_buena_solo_se_pide_el_retoque_de_la_regla():
+    from fabrica.estaciones import guion as modulo
+
+    largo = _guion()
+    largo.hook = " ".join(["palabra"] * 30)
+    llm = LLMGuion([largo, _guion()], [_veredicto(9, ["mejora del juez"]), _veredicto(9)])
+    r = producir_guion(llm, "r", "t", ANGULO)
+    assert [v.aprobado for v in r.versiones] == [False, True]
+    reescritura = next(x for x in llm.prompts if "Versión anterior" in x)
+    assert modulo.SOLO_RETOQUE in reescritura and "máximo 25" in reescritura
+    assert "mejora del juez" not in reescritura

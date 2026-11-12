@@ -134,8 +134,16 @@ def monotonia(c: Carrusel) -> list[str]:
     ]
 
 
-def revisar(c: Carrusel) -> list[str]:
-    """Problemas comprobables del carrusel; vacío si cumple."""
+# Tras el reintento, un texto algo más largo no tumba el carrusel: el dibujo baja el tamaño de
+# letra hasta que cabe y, si no cabe, simplifica la diapositiva.
+HOLGURA = 1.35
+
+
+def revisar(c: Carrusel, holgura: float = 1.0) -> list[str]:
+    """Problemas comprobables del carrusel; vacío si cumple.
+
+    `holgura` multiplica los límites de longitud del texto corrido, no los de cantidad.
+    """
     problemas: list[str] = []
     n = len(c.diapositivas)
     if not DIAPOSITIVAS_MIN <= n <= DIAPOSITIVAS_MAX:
@@ -148,11 +156,11 @@ def revisar(c: Carrusel) -> list[str]:
             ("título", d.titulo, TITULO_MAX),
             ("acento", d.acento, ACENTO_MAX),
         ):
-            if len(valor) > maximo:
+            if len(valor) > maximo * holgura:
                 problemas.append(
                     f"Diapositiva {i}: el {nombre} tiene {len(valor)} caracteres (máx. {maximo})."
                 )
-        if len(d.puntos) > PUNTOS_MAX or any(len(x) > PUNTO_MAX for x in d.puntos):
+        if len(d.puntos) > PUNTOS_MAX or any(len(x) > PUNTO_MAX * holgura for x in d.puntos):
             problemas.append(
                 f"Diapositiva {i}: como mucho {PUNTOS_MAX} puntos de {PUNTO_MAX} caracteres."
             )
@@ -162,11 +170,11 @@ def revisar(c: Carrusel) -> list[str]:
             )
         if d.visual:
             problemas += _problemas_visual(i, d.visual)
-        if len(d.texto) > TEXTO_MAX:
+        if len(d.texto) > TEXTO_MAX * holgura:
             problemas.append(
                 f"Diapositiva {i}: el texto tiene {len(d.texto)} caracteres (máx. {TEXTO_MAX})."
             )
-    if c.diapositivas and len(c.diapositivas[0].texto) > APOYO_PORTADA_MAX:
+    if c.diapositivas and len(c.diapositivas[0].texto) > APOYO_PORTADA_MAX * holgura:
         problemas.append(f"Portada: la frase de apoyo no pasa de {APOYO_PORTADA_MAX} caracteres.")
     if c.diapositivas and WEB not in c.diapositivas[-1].resumen().lower():
         problemas.append(f"La última diapositiva debe invitar a la comunidad con {WEB}.")
@@ -212,8 +220,9 @@ def _problemas_totales(
     modelo_revision: str,
     c: Carrusel,
     hechos: list[str] | None,
+    holgura: float = 1.0,
 ) -> list[str]:
-    problemas = revisar(c)
+    problemas = revisar(c, holgura)
     if hechos is not None:
         problemas += calidad_hechos.revisar(llm, modelo_revision, texto_visible(c), hechos)
     return problemas
@@ -270,7 +279,7 @@ def redactar_carrusel(
             max_tokens=4000,
         )
         segundo = _sin_visuales_invalidos(_acotar(segundo))
-        pendientes = _problemas_totales(llm, revisor, segundo, hechos)
+        pendientes = _problemas_totales(llm, revisor, segundo, hechos, HOLGURA)
         if pendientes and not problemas:
             # El primero solo era monótono: mejor repetitivo que perderlo por un reintento peor.
             log.warning("El reintento por monotonía salió peor; se conserva el primero")

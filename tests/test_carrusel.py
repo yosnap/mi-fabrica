@@ -262,3 +262,31 @@ def test_la_monotonia_cuenta_lo_que_se_pinta_y_solo_en_las_interiores():
     c.diapositivas[3] = Diapositiva(titulo="Idea", visual=Visual(tipo="chat", lineas=["a", "b"]))
     c.diapositivas[4] = Diapositiva(titulo="Solo titular")
     assert monotonia(c) == []
+
+
+def _largo(n: int) -> str:
+    return ("palabra " * 40)[:n].strip()
+
+
+def test_tras_el_reintento_un_texto_algo_largo_no_tumba_el_carrusel_y_se_pinta(tmp_path):
+    from fabrica.calidad.exigencia import ErrorCalidad
+    from fabrica.estaciones.carrusel import HOLGURA
+
+    def con_apoyo(largo: int) -> Carrusel:
+        c = _carrusel()
+        c.diapositivas[0] = Diapositiva(titulo=_largo(47), acento=_largo(37), texto=_largo(largo))
+        c.diapositivas[1] = Diapositiva(titulo="Pasos", puntos=[_largo(118)] * 3)
+        return c
+
+    class LLM:
+        def __init__(self, largo: int) -> None:
+            self.largo = largo
+
+        def estructurado(self, prompt, esquema, modelo, max_tokens=2048):
+            return con_apoyo(self.largo)
+
+    assert revisar(con_apoyo(118)) and revisar(con_apoyo(118), HOLGURA) == []
+    c = redactar_carrusel(LLM(118), "m", "guion")
+    assert len(renderizar(c, tmp_path)) == 6  # cabe: el dibujo baja el tamaño de letra
+    with pytest.raises(ErrorCalidad, match="Portada"):
+        redactar_carrusel(LLM(200), "m", "guion")
