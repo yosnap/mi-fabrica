@@ -542,7 +542,7 @@ def _detalle_envio(pub: dict, de: str = "") -> str:
             f"{r} ({e})" for r, e in pub["fallidas"].items()
         )
     if pub["inciertas"]:
-        texto += f"\nResultado incierto {de}, revisadlo en SocialBu antes de reenviar: ".replace(
+        texto += f"\nResultado incierto {de}, revísalo en SocialBu antes de reenviar: ".replace(
             " ,", ","
         ) + ", ".join(pub["inciertas"])
     return texto
@@ -639,7 +639,7 @@ def _corrida(run_id: str, fecha: str) -> str:
             run_id,
             reel["ruta"],
             f"Vista previa del reel ({_minutos_segundos(reel['duracion'])}). "
-            "Se envía a SocialBu solo si aprobáis.",
+            "No se envía a SocialBu hasta que lo revises y lo envíes tú.",
         )
     secciones = [f"{red.upper()}\n{texto}" for red, texto in textos.items()]
     if reel:
@@ -650,7 +650,8 @@ def _corrida(run_id: str, fecha: str) -> str:
     _aviso(
         enviar_mensaje,
         run_id,
-        "Textos por red (solo se publican si aprobáis):\n\n" + "\n\n".join(secciones),
+        "Textos por red (nada sale hasta que los revises y los envíes tú):\n\n"
+        + "\n\n".join(secciones),
     )
     marcar_estado(run_id, "esperando_aprobacion")
     media = sum(guion["notas"].values()) / len(guion["notas"])
@@ -699,8 +700,46 @@ def _corrida(run_id: str, fecha: str) -> str:
         return decision
     if decision == "aprobado_sin_video":
         descartar_publicaciones(run_id, "reel")
-    marcar_estado(run_id, "publicando")
-    pub = publicar(run_id, elegido["titulo"])
-    _aviso(enviar_mensaje, run_id, _resumen_publicacion(pub))
-    marcar_estado(run_id, "fallida" if _publicacion_fallida(pub) else "completada", terminado=True)
+    # Aprobar no envía nada: Paulo revisa el contenido y lo manda él a SocialBu con `fabrica enviar`.
+    marcar_estado(run_id, "aprobada", terminado=True)
+    _aviso(enviar_mensaje, run_id, aviso_aprobada(run_id))
     return decision
+
+
+def aviso_aprobada(run_id: str) -> str:
+    return (
+        f"Aprobada {run_id}. No se ha enviado nada a SocialBu.\n\n"
+        f"Revisa el contenido en artefactos/{run_id}/ y, cuando esté bien, envíalo con:\n"
+        f"fabrica enviar {run_id}"
+    )
+
+
+# «fallida» también se admite: solo se reenvían las redes que no salieron.
+ESTADOS_PARA_ENVIAR = ("aprobada", "fallida")
+_NADA = {"modo": "borrador", "ok": [], "fallidas": {}, "inciertas": []}
+
+
+def enviar_corrida(run_id: str) -> str:
+    """Envía a SocialBu el contenido de una corrida aprobada y ya revisada. Devuelve el resumen.
+
+    Solo lo lanza Paulo, a mano, cuando ha revisado el contenido. Si algo falla a mitad, la corrida
+    vuelve a su estado y se puede relanzar: las redes ya enviadas o dudosas no se repiten.
+    """
+    antes = repo.tomar_para_enviar(run_id, ESTADOS_PARA_ENVIAR)
+    if antes is None:
+        raise ValueError(
+            f"La corrida {run_id} no está aprobada (o ya se está enviando): no se envía nada."
+        )
+    try:
+        if run_id.startswith("short-"):
+            from fabrica.orquestacion.shorts import publicar_short
+
+            pub = publicar_short(run_id) or dict(_NADA)
+        else:
+            pub = publicar(run_id, repo.titulo_elegido(run_id) or run_id)
+    except BaseException:
+        repo.actualizar_estado(run_id, antes, terminado=True)
+        raise
+    final = "fallida" if _publicacion_fallida(pub) else "completada"
+    repo.actualizar_estado(run_id, final, terminado=True)
+    return _resumen_publicacion(pub)

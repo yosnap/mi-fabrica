@@ -108,7 +108,7 @@ def test_aprobacion_completa_el_run(dbos_activo, run_id):
     h = lanzar(run_id)
     DBOS.send(run_id, mensaje_aprobacion("aprobado", "Paulo", "telegram"), TEMA_APROBACION)
     assert h.get_result() == "aprobado"
-    assert estado_y_decisiones(run_id) == ("completada", [("aprobado", "telegram", "Paulo")])
+    assert estado_y_decisiones(run_id) == ("aprobada", [("aprobado", "telegram", "Paulo")])
 
 
 def test_rechazo_archiva_el_run(dbos_activo, run_id):

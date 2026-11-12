@@ -239,3 +239,34 @@ def test_los_shorts_siempre_se_envian_como_borrador_aunque_el_modo_sea_programar
     monkeypatch.setattr(flujo, "enviar_reel", lambda *a, **k: vistos.update(k) or {"ok": []})
     flujo.publicar_short.__wrapped__("short-x-1")
     assert vistos["borrador"] is True
+
+
+def test_aprobar_un_short_no_envia_nada_a_socialbu(monkeypatch):
+    from types import SimpleNamespace
+
+    estados, mensajes = [], []
+    for nombre in (
+        "registrar_short",
+        "guardar_textos_short",
+        "guardar_aprobacion",
+        "descartar_publicaciones",
+    ):
+        monkeypatch.setattr(flujo, nombre, lambda *a, **k: None)
+    monkeypatch.setattr(
+        flujo, "marcar_estado", lambda r, e, terminado=False: estados.append((e, terminado))
+    )
+    monkeypatch.setattr(flujo, "_aviso", lambda paso, *a: mensajes.append(a) or True)
+    monkeypatch.setattr(flujo, "cargar", lambda: SimpleNamespace(dias_caducidad_aprobacion=1))
+    monkeypatch.setattr(
+        flujo.DBOS,
+        "recv",
+        lambda *a, **k: {"decision": "aprobado", "canal": "telegram", "por": "Paulo"},
+    )
+
+    def prohibido(*a):
+        raise AssertionError("aprobar no debe enviar nada a SocialBu")
+
+    monkeypatch.setattr(flujo, "publicar_short", prohibido)
+    flujo._aprobar("short-ab-1", "Título", "/tmp/v.mp4", 30.0)
+    assert estados[-1] == ("aprobada", True)
+    assert "fabrica enviar short-ab-1" in mensajes[-1][-1]

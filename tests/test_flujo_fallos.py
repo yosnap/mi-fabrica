@@ -155,16 +155,50 @@ def test_al_rechazar_la_idea_vuelve_a_guardada(monkeypatch):
     assert reg.devueltas == ["fabrica-2026-11-04"]
 
 
+def _sin_envio(monkeypatch):
+    def prohibido(*a):
+        raise AssertionError("aprobar no debe enviar nada a SocialBu")
+
+    monkeypatch.setattr(flujo, "publicar", prohibido)
+
+
 def test_al_aprobar_la_idea_no_se_devuelve(monkeypatch):
     reg = Registro(monkeypatch, decision="aprobado")
     reg.produccion_normal(monkeypatch)
-    monkeypatch.setattr(
-        flujo,
-        "publicar",
-        lambda *a: {"modo": "borrador", "ok": ["x"], "fallidas": {}, "inciertas": []},
-    )
+    _sin_envio(monkeypatch)
     assert _corrida() == "aprobado"
     assert reg.devueltas == []
+
+
+def test_aprobar_no_envia_nada_y_dice_como_enviarlo_tras_revisar(monkeypatch):
+    reg = Registro(monkeypatch, decision="aprobado")
+    reg.produccion_normal(monkeypatch)
+    _sin_envio(monkeypatch)
+    assert _corrida() == "aprobado"
+    assert reg.estados[-1] == ("aprobada", True)
+    assert "No se ha enviado nada" in reg.mensajes[-1]
+    assert "fabrica enviar fabrica-2026-11-04" in reg.mensajes[-1]
+
+
+class EstadosFalsos:
+    """Imita `tomar_para_enviar` y `actualizar_estado` sobre un diccionario."""
+
+    def __init__(self, monkeypatch, estados: dict[str, str]):
+        self.estados, self.cambios = estados, []
+        monkeypatch.setattr(flujo.repo, "tomar_para_enviar", self.tomar)
+        monkeypatch.setattr(flujo.repo, "actualizar_estado", self.actualizar)
+        monkeypatch.setattr(flujo.repo, "titulo_elegido", lambda run_id: "Título")
+
+    def tomar(self, run_id, desde):
+        antes = self.estados.get(run_id)
+        if antes not in desde:
+            return None
+        self.estados[run_id] = "publicando"
+        return antes
+
+    def actualizar(self, run_id, estado, terminado=False):
+        self.estados[run_id] = estado
+        self.cambios.append((run_id, estado, terminado))
 
 
 @pytest.mark.parametrize(
@@ -175,13 +209,63 @@ def test_al_aprobar_la_idea_no_se_devuelve(monkeypatch):
         ({"modo": "borrador", "ok": [], "fallidas": {}, "inciertas": ["ig"]}, "fallida"),
     ],
 )
-def test_el_estado_final_refleja_lo_que_salio(monkeypatch, pub, estado_final):
-    reg = Registro(monkeypatch, decision="aprobado")
-    reg.produccion_normal(monkeypatch)
-    monkeypatch.setattr(flujo, "publicar", lambda *a: pub)
-    assert _corrida() == "aprobado"
-    assert reg.estados[-1] == (estado_final, True)
-    assert "Borradores creados" in reg.mensajes[-1]
+def test_enviar_solo_va_con_una_corrida_aprobada_y_deja_el_estado_de_lo_que_salio(
+    monkeypatch, pub, estado_final
+):
+    e = EstadosFalsos(
+        monkeypatch, {"r": "aprobada", "otra": "esperando_aprobacion", "ya": "publicando"}
+    )
+    enviados = []
+    monkeypatch.setattr(flujo, "publicar", lambda *a: enviados.append(a) or pub)
+    for run_id in ("otra", "ya", "no-existe"):
+        with pytest.raises(ValueError, match="no está aprobada"):
+            flujo.enviar_corrida(run_id)
+    assert enviados == []
+    assert "Borradores creados" in flujo.enviar_corrida("r")
+    assert enviados == [("r", "Título")]
+    assert e.estados["r"] == estado_final
+
+
+def test_si_el_envio_se_corta_la_corrida_vuelve_a_su_estado_y_se_puede_relanzar(monkeypatch):
+    e = EstadosFalsos(monkeypatch, {"r": "aprobada"})
+
+    def corta(*a):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(flujo, "publicar", corta)
+    with pytest.raises(KeyboardInterrupt):
+        flujo.enviar_corrida("r")
+    assert e.estados["r"] == "aprobada"
+    ok = {"modo": "borrador", "ok": ["x"], "fallidas": {}, "inciertas": []}
+    monkeypatch.setattr(flujo, "publicar", lambda *a: ok)
+    flujo.enviar_corrida("r")
+    assert e.estados["r"] == "completada"
+
+
+def test_un_short_aprobado_se_envia_con_su_propio_envio(monkeypatch):
+    from fabrica.orquestacion import shorts
+
+    e = EstadosFalsos(monkeypatch, {"short-ab-1": "aprobada"})
+    monkeypatch.setattr(flujo, "publicar", lambda *a: 1 / 0)
+    monkeypatch.setattr(
+        shorts,
+        "publicar_short",
+        lambda r: {"modo": "borrador", "ok": ["youtube"], "fallidas": {}, "inciertas": []},
+    )
+    assert "youtube" in flujo.enviar_corrida("short-ab-1")
+    assert e.estados["short-ab-1"] == "completada"
+
+
+def test_los_estados_que_escribe_el_codigo_los_admite_la_base():
+    import re
+    from pathlib import Path
+
+    ultima = sorted(Path("migraciones").glob("*.sql"))
+    texto = "".join(p.read_text(encoding="utf-8") for p in ultima)
+    checks = re.findall(r"runs_estado_check\s+check \(estado in \(([^)]*)\)", texto)
+    admitidos = set(re.findall(r"'(\w+)'", checks[-1]))
+    for estado in ("aprobada", "publicando", "completada", "fallida", "esperando_aprobacion"):
+        assert estado in admitidos
 
 
 def test_el_resumen_pide_revisar_las_redes_inciertas():
@@ -202,11 +286,7 @@ def test_aprobar_sin_video_descarta_solo_el_reel(monkeypatch):
     reg.produccion_normal(monkeypatch)
     descartes: list[tuple] = []
     monkeypatch.setattr(flujo, "descartar_publicaciones", lambda *a: descartes.append(a))
-    monkeypatch.setattr(
-        flujo,
-        "publicar",
-        lambda *a: {"modo": "borrador", "ok": ["x"], "fallidas": {}, "inciertas": []},
-    )
+    _sin_envio(monkeypatch)
     assert _corrida() == "aprobado_sin_video"
     assert descartes == [("fabrica-2026-11-04", "reel")]
 

@@ -103,7 +103,7 @@ def publicar_short(run_id: str) -> dict | None:
 
 @DBOS.workflow()
 def aprobar_short(run_id: str, titulo: str, ruta: str, duracion: float) -> str:
-    """Espera tu decisión sobre un short ya producido y, si lo apruebas, lo deja como borrador en SocialBu."""
+    """Espera tu decisión sobre un short ya producido; aprobarlo no envía nada a SocialBu."""
     try:
         return _aprobar(run_id, titulo, ruta, duracion)
     except CANCELACIONES:
@@ -123,7 +123,7 @@ def _aprobar(run_id: str, titulo: str, ruta: str, duracion: float) -> str:
         enviar_video,
         run_id,
         ruta,
-        f"Short: {titulo} ({int(duracion)} s). Se envía a SocialBu solo si lo apruebas.",
+        f"Short: {titulo} ({int(duracion)} s). No se envía a SocialBu hasta que lo revises y lo envíes tú.",
     )
     marcar_estado(run_id, "esperando_aprobacion")
     _aviso(
@@ -143,20 +143,13 @@ def _aprobar(run_id: str, titulo: str, ruta: str, duracion: float) -> str:
         descartar_publicaciones(run_id)
         marcar_estado(run_id, "archivada", terminado=True)
         return decision
-    marcar_estado(run_id, "publicando")
-    pub = publicar_short(run_id) or {"ok": [], "fallidas": {}, "inciertas": []}
-    texto = f"Short en SocialBu: {', '.join(pub['ok']) or 'ninguna red'}."
-    if pub["fallidas"]:
-        texto += " Fallaron: " + "; ".join(f"{r} ({e})" for r, e in pub["fallidas"].items())
-    if pub["inciertas"]:
-        texto += " Resultado incierto, revisadlo en SocialBu antes de reenviar: " + ", ".join(
-            pub["inciertas"]
-        )
-    _aviso(enviar_mensaje, run_id, texto)
-    marcar_estado(
+    # Aprobar no envía nada: Paulo revisa el short y lo manda él con `fabrica enviar`.
+    marcar_estado(run_id, "aprobada", terminado=True)
+    _aviso(
+        enviar_mensaje,
         run_id,
-        "fallida" if not pub["ok"] and (pub["fallidas"] or pub["inciertas"]) else "completada",
-        terminado=True,
+        f"Short aprobado. No se ha enviado nada a SocialBu. Cuando lo hayas revisado: "
+        f"fabrica enviar {run_id}",
     )
     return decision
 
