@@ -36,6 +36,8 @@ def _bajar(url: str, idiomas: str, carpeta: Path) -> None:
             sys.executable,
             "-m",
             "yt_dlp",
+            "--ignore-config",
+            "--no-playlist",
             "--skip-download",
             "--write-subs",
             "--write-auto-subs",
