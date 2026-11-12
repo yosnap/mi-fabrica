@@ -258,12 +258,24 @@ def run_id():
 
 
 def test_corrida_completa_con_todas_las_estaciones(dbos_activo, run_id):
-    from fabrica.orquestacion.flujo import corre_la_fabrica
+    from fabrica.orquestacion.flujo import corre_la_fabrica, enviar_corrida
 
     with SetWorkflowID(run_id):
         h = DBOS.start_workflow(corre_la_fabrica, run_id, date.today().isoformat())
     DBOS.send(run_id, mensaje_aprobacion("aprobado", "Paulo", "telegram"), TEMA_APROBACION)
     assert h.get_result() == "aprobado"
+
+    # Aprobar no envía nada: la corrida queda aprobada y el envío lo lanza Paulo tras revisar.
+    with conexion() as con:
+        aprobada = con.execute(
+            "select estado from fabrica.runs where run_id = %s", (run_id,)
+        ).fetchone()
+    assert aprobada[0] == "aprobada" and POSTS == []
+    assert any(e[0] == "texto" and f"fabrica enviar {run_id}" in e[1] for e in ENVIADO)
+    resumen = enviar_corrida(run_id)
+    ENVIADO.append(("texto", resumen))
+    with pytest.raises(ValueError, match="no está aprobada"):
+        enviar_corrida(run_id)  # una corrida ya enviada no se reenvía
 
     with conexion() as con:
         estado = con.execute(
@@ -339,7 +351,7 @@ def test_corrida_completa_con_todas_las_estaciones(dbos_activo, run_id):
     assert all(f[3] for f in filas)  # se guardó el id del post en SocialBu
 
 
-def test_si_el_reel_falla_la_corrida_termina_completada_sin_reel(dbos_activo, run_id):
+def test_si_el_reel_falla_la_corrida_queda_aprobada_sin_reel(dbos_activo, run_id):
     from fabrica.orquestacion.flujo import corre_la_fabrica
 
     REEL_ROTO.append(True)
@@ -361,7 +373,7 @@ def test_si_el_reel_falla_la_corrida_termina_completada_sin_reel(dbos_activo, ru
         publicaciones = con.execute(
             "select count(*) from fabrica.publicaciones where run_id = %s", (run_id,)
         ).fetchone()
-    assert estado[0] == "completada"
+    assert estado[0] == "aprobada"
     assert "reel" not in artefactos and artefactos["carrusel"] == 6
     assert publicaciones[0] == 4  # el reel no crea publicaciones
     assert "video" not in [e[0] for e in ENVIADO]
