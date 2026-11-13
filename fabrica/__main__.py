@@ -17,7 +17,7 @@ from fabrica.orquestacion.eventos import (
     mensaje_aprobacion,
     run_id_para,
 )
-from fabrica.settings import FICHERO_USUARIO, cargar, proveedor_activo
+from fabrica.settings import FICHERO_USUARIO, cargar, proveedor_listo
 
 app = typer.Typer(help="Fábrica de contenido automática.")
 telegram_app = typer.Typer(help="Bot de Telegram para aprobar paquetes.")
@@ -56,7 +56,7 @@ def estado() -> None:
     typer.echo(f"mi-fabrica {version('mi-fabrica')}")
     for nombre, ok in (
         ("DATABASE_URL", bool(a.database_url)),
-        (f"clave del proveedor activo ({a.llm_proveedor})", bool(proveedor_activo(a)[1])),
+        (f"clave del proveedor activo ({a.llm_proveedor})", proveedor_listo(a)),
         ("TELEGRAM_BOT_TOKEN", bool(a.telegram_bot_token)),
         ("TELEGRAM_CHAT_ID", a.telegram_chat_id is not None),
     ):
@@ -262,10 +262,13 @@ def reel(
         False, "--nueva-voz", help="Vuelve a escribir el texto y a generar la voz (gasta créditos)"
     ),
 ) -> None:
-    """Genera el reel con voz de una corrida existente; reutiliza la voz ya generada si la hay."""
+    """Genera el reel con voz de una corrida existente; reutiliza la voz ya generada si la hay.
+
+    Si escribe el texto de nuevo, lo construye sobre el consejo guardado de la corrida."""
+    from fabrica.estado import repositorio as repo
     from fabrica.produccion.reel import producir_reel
 
-    resultado = producir_reel(run_id, nueva_voz)
+    resultado = producir_reel(run_id, nueva_voz, consejo=repo.consejo_elegido(run_id))
     typer.echo(f"Reel: {resultado.ruta.resolve()} ({resultado.duracion:.1f} s)")
     typer.echo(f"Caracteres de voz gastados: {resultado.caracteres_voz}")
     for aviso in resultado.avisos:

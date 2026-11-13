@@ -75,7 +75,9 @@ class LLMFalso:
                 cierre="Pasaros por codeia.dev y nada más, gracias.",
             )
         if nombre == "Veredicto":
-            return Veredicto(gancho=9, claridad=9, voz=9, sin_humo=9, accionable=9, mejoras=[])
+            return Veredicto(
+                gancho=9, claridad=9, voz=9, sin_humo=9, accionable=9, aporta=9, mejoras=[]
+            )
         if nombre == "Carrusel":
             ds = [Diapositiva(titulo=f"Idea {i}", texto="Apoyo breve.") for i in range(5)]
             ds.append(Diapositiva(titulo="Súmate en codeia.dev", texto=""))

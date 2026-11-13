@@ -25,7 +25,9 @@ Tomado de tu página profesional (sn4p.dev, revisada el 2026-11-08). **Corrígel
 - Construyo sobre todo agentes y backends en Python (LangChain, LangGraph, RAG, FastAPI, Django).
 - Hago agentes y sistemas multiagente, servidores MCP y skills propios.
 - Trabajo con Orca para gestionar worktrees y agentes, y con AgentKit.
-- Tengo mis propias skills, como branching-avanzado, no-use-effect, init-project, fabrica-video y costguard.
+- Tengo mis propias skills, como branching-avanzado, no-use-effect, init-project y fabrica-video.
+- He creado CostGuard, una herramienta abierta que mide el gasto de tokens de mis agentes (github.com/Humanitek/codeia-cost-guard).
+- Me he montado Central, mi CRM personal para proyectos, clientes, servidores y presupuestos.
 - Trabajo a diario con agentes de IA para programar y automatizar, sobre todo con Claude Code y Codex.
 - Uso Astro, React, TypeScript, Tailwind CSS y Docker en mis proyectos.
 - Tengo proyectos propios de agentes e inferencia: Claude Mods, un bot con Grok y un escuadrón de agentes coordinados.

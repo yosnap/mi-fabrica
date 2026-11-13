@@ -13,7 +13,8 @@ log = logging.getLogger("fabrica.consumo")
 
 # USD por millón de tokens (entrada, salida). Los tokens de razonamiento cuentan como salida.
 # Revisar con la factura de OpenRouter: son valores razonables, no confirmados.
-# Un modelo que no aparezca aquí se registra con coste null.
+# Un modelo que no aparezca aquí se registra con coste null. El proveedor claude_sdk anota como
+# `suscripcion/{modelo}`, sin precio: la suscripción no es dinero por llamada.
 _OPUS = (Decimal(5), Decimal(25))
 _SONNET = (Decimal(3), Decimal(15))
 _HAIKU = (Decimal(1), Decimal(5))
@@ -33,9 +34,12 @@ PRECIOS_USD_POR_MILLON: dict[str, tuple[Decimal, Decimal]] = {
 
 _UN_MILLON = Decimal(1_000_000)
 
+# Estación de las llamadas hechas fuera de una corrida (p. ej. desde el panel o a mano).
+FUERA_DE_CORRIDA = "fuera_de_corrida"
+
 # (run_id, estacion) de la llamada en curso. Lo fija el paso del flujo; las estaciones y los
-# clientes no necesitan saber nada de la corrida.
-_contexto: ContextVar[tuple[str, str] | None] = ContextVar("consumo_contexto", default=None)
+# clientes no necesitan saber nada de la corrida. Fuera de una corrida run_id es None.
+_contexto: ContextVar[tuple[str | None, str] | None] = ContextVar("consumo_contexto", default=None)
 
 
 def calcular_coste(
@@ -53,7 +57,7 @@ def formatear_usd(importe: Decimal | float) -> str:
 
 
 @contextmanager
-def atribuir(run_id: str, estacion: str) -> Iterator[None]:
+def atribuir(run_id: str | None, estacion: str) -> Iterator[None]:
     """Las llamadas dentro del bloque se anotan en esa corrida y estación."""
     token = _contexto.set((run_id, estacion))
     try:
@@ -64,20 +68,18 @@ def atribuir(run_id: str, estacion: str) -> Iterator[None]:
 
 @contextmanager
 def subestacion(estacion: str) -> Iterator[None]:
-    """Cambia solo el nombre de la estación (p. ej. el juez del guion) dentro de la corrida actual."""
+    """Cambia solo el nombre de la estación (p. ej. el juez del guion); fuera de una corrida, run_id
+    queda None."""
     actual = _contexto.get()
-    if actual is None:
-        yield
-        return
-    with atribuir(actual[0], estacion):
+    with atribuir(actual[0] if actual else None, estacion):
         yield
 
 
 def registrar_uso(modelo: str, tokens_entrada: int | None, tokens_salida: int | None) -> None:
-    """Anota una llamada. Nunca lanza: un fallo al medir no debe tumbar la corrida."""
-    actual = _contexto.get()
-    if actual is None:
-        return
+    """Anota una llamada, también las de fuera de una corrida (run_id None).
+
+    Nunca lanza: un fallo al medir no debe tumbar la corrida."""
+    actual = _contexto.get() or (None, FUERA_DE_CORRIDA)
     try:
         from fabrica.estado import repositorio as repo
 
@@ -90,4 +92,12 @@ def registrar_uso(modelo: str, tokens_entrada: int | None, tokens_salida: int | 
             calcular_coste(modelo, tokens_entrada, tokens_salida),
         )
     except Exception as e:  # noqa: BLE001 - medir el consumo nunca tumba la corrida
-        log.warning("No se pudo registrar el consumo (%s): %s: %s", modelo, type(e).__name__, e)
+        # El mensaje de un fallo de conexión lleva el host y el usuario de la base: no se escribe.
+        detalle = "" if _es_de_conexion(e) else f": {e}"
+        log.warning("No se pudo registrar el consumo (%s): %s%s", modelo, type(e).__name__, detalle)
+
+
+def _es_de_conexion(e: Exception) -> bool:
+    import psycopg
+
+    return isinstance(e, psycopg.OperationalError)

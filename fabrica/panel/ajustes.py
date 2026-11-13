@@ -15,7 +15,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 
 from fabrica import settings
-from fabrica.settings import INTERRUPTORES, Settings, cargar, proveedor_activo
+from fabrica.settings import INTERRUPTORES, Settings, cargar, proveedor_activo, proveedor_listo
 
 log = logging.getLogger("fabrica.panel")
 _CERROJO = threading.Lock()
@@ -112,9 +112,9 @@ def vista(a: Settings) -> dict:
         for k in INTERRUPTORES
     ]
     try:
-        proveedor, clave_llm, _ = proveedor_activo(a)
+        proveedor, listo = proveedor_activo(a)[0], proveedor_listo(a)
     except ValueError:
-        proveedor, clave_llm = a.llm_proveedor or "sin elegir", ""
+        proveedor, listo = a.llm_proveedor or "sin elegir", False
     return {
         "interruptores": interruptores,
         "datos": [
@@ -130,7 +130,7 @@ def vista(a: Settings) -> dict:
         ],
         "claves": [
             ("Base de datos", bool(a.database_url)),
-            (f"Modelos ({proveedor})", bool(clave_llm)),
+            (f"Modelos ({proveedor})", listo),
             ("Bot de Telegram", bool(a.telegram_bot_token and a.telegram_chat_id is not None)),
             ("YouTube", bool(a.youtube_api_key)),
             ("Búsqueda web (Brave)", bool(a.brave_api_key)),

@@ -2,7 +2,8 @@
 
 Reglas que se comprueban en código, no solo en el prompt:
 - cada idea cita como mínimo MIN_PIEZAS piezas vigiladas distintas y reales (ids que se le dieron);
-- la oferta a la comunidad es un elemento literal del catálogo de Paulo;
+- la oferta a la comunidad es un elemento literal del catálogo de Paulo que se pueda conseguir;
+- cada idea lleva un consejo concreto de al menos CONSEJO_MIN_PALABRAS palabras;
 - nada que no cumpla eso llega a guardarse.
 """
 
@@ -11,6 +12,7 @@ import re
 
 from pydantic import BaseModel, Field
 
+from fabrica.ideas.catalogo import NO_DESCARGABLE, ofertable
 from fabrica.ideas.repositorio import PiezaRef
 from fabrica.llm.clientes import ClienteLLM
 from fabrica.perfil import NICHO, PERFIL
@@ -21,10 +23,16 @@ log = logging.getLogger("fabrica.ideas")
 MIN_PIEZAS = 2
 MAX_IDEAS = 6
 TITULO_MAX = 140
+CONSEJO_MIN_PALABRAS = 8
 
 
 class IdeaPropuesta(BaseModel):
     titulo: str
+    consejo: str = Field(
+        description="El truco concreto en una o dos frases: qué hacer, qué se gana y por qué la "
+        "mayoría no lo hace; un dato o una cifra solo si sale de las piezas, las señales o el "
+        "catálogo"
+    )
     gancho: str = Field(
         description="Enfoque para abrir el contenido, descrito; no una frase de guion"
     )
@@ -56,7 +64,7 @@ PRIMERA_PERSONA = re.compile(
 
 
 def _en_primera_persona(idea: "IdeaPropuesta") -> bool:
-    texto = f"{idea.titulo} {idea.gancho} {idea.por_que_funciona} {idea.encaje}"
+    texto = f"{idea.titulo} {idea.consejo} {idea.gancho} {idea.por_que_funciona} {idea.encaje}"
     return PRIMERA_PERSONA.search(texto) is not None
 
 
@@ -117,6 +125,21 @@ def _prompt(
             "programa con agentes. "
         )
     oferta = "\n".join(f"- {c}" for c in catalogo)
+    consejo = (
+        "Cada idea es un consejo, no un tema: en `consejo` escribe el truco concreto en una o dos "
+        "frases (qué hacer, qué se gana y por qué la mayoría no lo hace). Un dato o resultado "
+        "solo entra si sale de las piezas, las señales o el catálogo; nunca lo inventes. Si no hay "
+        "un dato con fuente, el consejo va sin cifras. "
+        "Descarta los consejos que ya sabe cualquiera que programa con agentes («apunta cada "
+        "intento», «revisa lo que genera», «escribe buenos prompts») y los que solo repiten lo que "
+        "dicen las piezas: el consejo tiene que aportar algo que ellas no cuentan. Si las piezas "
+        "hablan de un problema que resuelve una de las herramientas propias de Paulo que constan "
+        "en el catálogo, la idea responde con esa herramienta: el consejo dice cómo resuelve ese "
+        "problema según su descripción, sin atribuirle nada que no conste, y la herramienta es la "
+        "`oferta` si se puede descargar. Un elemento del catálogo cuya línea dice "
+        f"«{NO_DESCARGABLE}» nunca es la `oferta`: puede ser el consejo o el ejemplo de la pieza, "
+        "y la oferta es entonces otro elemento del catálogo. "
+    )
     evitar = "\n".join(f"- {_limpio(t)}" for t in recientes) or "(ninguna todavía)"
     return (
         f"{PERFIL}\n\nNicho: {NICHO}.\n\n"
@@ -129,6 +152,7 @@ def _prompt(
         f"menos {MIN_PIEZAS} piezas de la lista (campo `piezas`, con sus ids) que muestren un patrón: "
         "mismo tema, mismo formato o mismo gancho que funciona. "
         + exigencia
+        + consejo
         + "Adáptala a su forma de trabajar, no "
         "copies el vídeo de nadie. `oferta` es un único elemento del catálogo copiado tal cual y sirve "
         "para atraer gente a la comunidad. No atribuyas a Paulo experiencias ni opiniones: describe "
@@ -150,6 +174,8 @@ def generar(
     """Ideas válidas, de mayor a menor puntuación. Lanza ValueError si falta material de partida."""
     if not catalogo:
         raise ValueError("El catálogo está vacío: rellena docs/catalogo-codeia.md")
+    if not any(ofertable(c) for c in catalogo):
+        raise ValueError("El catálogo no tiene nada que se pueda ofrecer: añade algo descargable")
     if len(piezas) < MIN_PIEZAS:
         raise ValueError("No hay piezas vigiladas suficientes: aprueba competidores y vigila antes")
     ids = {p.id for p in piezas}
@@ -172,8 +198,14 @@ def generar(
         if temas and not en_linea:
             log.warning("Idea descartada por no ir en la línea de CodeIA: %s", idea.titulo)
             continue
+        if len(idea.consejo.split()) < CONSEJO_MIN_PALABRAS:
+            log.warning("Idea descartada por no traer un consejo concreto: %s", idea.titulo)
+            continue
         if idea.oferta.strip() not in catalogo:
             log.warning("Idea descartada: la oferta no está en el catálogo: %s", idea.titulo)
+            continue
+        if not ofertable(idea.oferta):
+            log.warning("Idea descartada: su oferta no se puede descargar: %s", idea.titulo)
             continue
         nota = max(1, min(10, idea.puntuacion))
         validas.append(
@@ -181,6 +213,7 @@ def generar(
                 update={
                     "piezas": citadas,
                     "oferta": idea.oferta.strip(),
+                    "consejo": " ".join(idea.consejo.split()),
                     "puntuacion": nota,
                     "senales": sorted({i for i in idea.senales if i in ids_senales}),
                     "temas": en_linea,

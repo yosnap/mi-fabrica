@@ -1,6 +1,6 @@
 [project]
 name = "mi-fabrica"
-version = "0.14.0"
+version = "0.15.0"
 description = "Fábrica de contenido automática: investiga, produce, espera aprobación, publica y mide."
 requires-python = ">=3.13,<3.15"
 dependencies = [
@@ -19,6 +19,7 @@ dependencies = [
     "fastapi>=0.162.2",
     "uvicorn>=0.30",
     "jinja2>=3.1.6",
+    "claude-agent-sdk>=0.2.181",
 ]
 
 [dependency-groups]

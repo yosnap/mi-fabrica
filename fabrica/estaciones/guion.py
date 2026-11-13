@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pydantic import BaseModel, Field
 
 from fabrica.calidad import hechos as calidad_hechos
+from fabrica.calidad import herramientas as calidad_herramientas
 from fabrica.calidad import reglas_guion as reglas
 from fabrica.estaciones import competencia
 from fabrica.estaciones.cierres import instruccion as instruccion_cierre
@@ -64,6 +65,12 @@ class Veredicto(BaseModel):
     voz: int = Field(ge=1, le=10, description="Suena a Paulo explicando, no a texto leído")
     sin_humo: int = Field(ge=1, le=10, description="Honesto, sin promesas ni datos inventados")
     accionable: int = Field(ge=1, le=10, description="El espectador sabe qué hacer después")
+    aporta: int = Field(
+        ge=1,
+        le=10,
+        description="Lo que enseña es concreto y no lo sabe ya quien programa con agentes; dice algo "
+        "que la competencia no",
+    )
     mejoras: list[str] = Field(description="Cambios concretos si algo flojea")
 
     def notas(self) -> dict[str, int]:
@@ -112,10 +119,28 @@ class ResultadoGuion:
 
 
 def _ficha(angulo: dict) -> str:
+    consejo = (
+        f"Consejo (la dirección del guion, no es evidencia): {angulo['consejo']}\n"
+        if angulo.get("consejo")
+        else ""
+    )
     return (
-        f"Título: {angulo['titulo']}\nPor qué ahora: {angulo['por_que_ahora']}\n"
+        f"Título: {angulo['titulo']}\n{consejo}Por qué ahora: {angulo['por_que_ahora']}\n"
         f"Público: {angulo['publico']}\nEvidencia: {json.dumps(angulo['evidencia'], ensure_ascii=False)}\n"
         f"Fuentes: {', '.join(angulo['fuentes'])}"
+    )
+
+
+def _instruccion_consejo(angulo: dict) -> str:
+    """El consejo de la idea es la columna vertebral del guion, si lo trae."""
+    if not angulo.get("consejo"):
+        return ""
+    return (
+        "El guion gira alrededor del consejo del ángulo: es su columna vertebral, no una fuente. "
+        "El gancho adelanta lo que se gana con el consejo, los bloques lo enseñan y lo demuestran "
+        "paso a paso y, antes del cierre, se dice cómo aplicarlo. Cifras y resultados solo si "
+        "constan en la evidencia; si no, el guion va sin cifras. Todo lo que no ayude a entender "
+        "o aplicar ese consejo sobra: nada de ejemplos genéricos de relleno. "
     )
 
 
@@ -164,9 +189,12 @@ def escribir(
             + "\n".join(f"- {r}" for r in rechazo)
         )
     prompt = (
-        f"{PERFIL}\n{bloque_estilo()}{_bloque_reglas(motivos)}{calidad_hechos.bloque_prompt(hechos)}{competencia.bloque_prompt(angulo)}\nÁngulo:\n{_ficha(angulo)}\n\n"
+        f"{PERFIL}\n{bloque_estilo()}{_bloque_reglas(motivos)}{calidad_hechos.bloque_prompt(hechos)}"
+        f"{calidad_herramientas.bloque_prompt()}{competencia.bloque_prompt(angulo)}\nÁngulo:\n{_ficha(angulo)}\n\n"
         f"Enfoque: {enfoque.titulo}. {enfoque.resumen}\n\n"
-        "Escribe el guion de un vídeo largo para que Paulo lo grabe. No puede ser un vídeo que "
+        "Escribe el guion de un vídeo largo para que Paulo lo grabe. "
+        + _instruccion_consejo(angulo)
+        + "No puede ser un vídeo que "
         "grabaría cualquiera: el ejemplo, las herramientas y la forma de trabajar son los de "
         "Paulo (su stack y su método constan en sus hechos), y el nivel es el de su comunidad, "
         "gente que ya programa con agentes, no una introducción desde cero. El gancho va primero y es la "
@@ -275,6 +303,21 @@ def menciona_competencia(texto: str, angulo: dict) -> list[str]:
     return problemas
 
 
+def _criterio_aporta(angulo: dict) -> str:
+    """Qué mide aporta: el consejo de la idea o, si la idea no trae consejo, el guion en sí."""
+    if angulo.get("consejo"):
+        return (
+            " (¿el consejo es concreto y nuevo para quien ya programa con agentes? ¿dice algo que "
+            "la competencia no?). Sé exigente con aporta: un consejo obvio o que ya cuentan las "
+            "piezas de la competencia lleva 5 o menos."
+        )
+    return (
+        " (¿lo que enseña el guion es concreto y nuevo para quien ya programa con agentes? ¿dice "
+        "algo que la competencia no?). Sé exigente con aporta: un guion que solo cuenta lo obvio "
+        "o lo que ya cuentan las piezas de la competencia lleva 5 o menos."
+    )
+
+
 def juzgar(llm: ClienteLLM, modelo: str, angulo: dict, guion: Guion) -> Veredicto:
     pendientes = "\n".join(
         f"- {' '.join(p.replace('<', ' ').replace('>', ' ').split())}" for p in guion.por_verificar
@@ -286,8 +329,12 @@ def juzgar(llm: ClienteLLM, modelo: str, angulo: dict, guion: Guion) -> Veredict
         "El guion no debe mencionar los vídeos de otros creadores (autores, títulos, visitas, rendimiento frente a su media): "
         "si aparecen, pide quitarlos, nunca atribuirlos mejor. "
         "Puntúa de 1 a 10 con criterio exigente: gancho, claridad, voz (¿suena a Paulo?), sin_humo "
-        "(¿afirma algo que no está en la evidencia?) y accionable. Pon sin_humo 3 o menos si "
-        "aparece alguna cifra o resultado que no conste en la evidencia, esté o no en la lista "
+        "(¿afirma algo que no está en la evidencia?), accionable y aporta"
+        + _criterio_aporta(angulo)
+        + " Pon sin_humo 3 o menos si "
+        "aparece alguna cifra o resultado que no conste en la evidencia"
+        + (" (las del consejo no son evidencia)" if angulo.get("consejo") else "")
+        + ", esté o no en la lista "
         "de pendientes de verificar, o alguna URL que no conste ni en la evidencia ni en esa "
         "lista. Los comandos, direcciones y requisitos técnicos de la lista los comprobará Paulo "
         "antes de grabar: no bajes la nota por ellos ni pidas quitarlos. Lo que hay en la lista "
@@ -321,6 +368,7 @@ def producir_guion(
             guion.hook, [b.texto for b in guion.bloques], guion.cierre, angulo.get("oferta")
         )
         problemas += menciona_competencia(guion.teleprompter(), angulo)
+        problemas += calidad_herramientas.revisar(llm, modelo_razonamiento, guion.teleprompter())
         if hechos is not None:
             problemas += calidad_hechos.revisar(
                 llm, modelo_razonamiento, guion.teleprompter(), hechos

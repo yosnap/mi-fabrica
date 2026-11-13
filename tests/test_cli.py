@@ -73,3 +73,53 @@ def test_ideas_generar_avisa_si_falta_catalogo_o_piezas(monkeypatch):
     monkeypatch.setattr(cli, "cargar", lambda: object())
     res = CliRunner().invoke(cli.app, ["ideas", "generar"])
     assert res.exit_code == 1 and "catálogo" in res.output
+
+
+def test_rehacer_el_reel_usa_el_consejo_guardado_de_la_corrida(monkeypatch, tmp_path):
+    from fabrica.estado import repositorio as repo
+    from fabrica.produccion import reel as produccion_reel
+
+    recibido = {}
+
+    def producir(run_id, nueva_voz=False, consejo=None):
+        recibido.update(run_id=run_id, nueva_voz=nueva_voz, consejo=consejo)
+        return produccion_reel.ResultadoReel(tmp_path / "reel.mp4", 40.0, 0, [])
+
+    monkeypatch.setattr(repo, "consejo_elegido", lambda r: "El consejo guardado")
+    monkeypatch.setattr(produccion_reel, "producir_reel", producir)
+    res = CliRunner().invoke(cli.app, ["reel", "r1", "--nueva-voz"])
+    assert res.exit_code == 0, res.output
+    assert recibido == {"run_id": "r1", "nueva_voz": True, "consejo": "El consejo guardado"}
+
+
+def test_el_angulo_guardado_conserva_el_consejo_para_rehacer_el_reel(monkeypatch):
+    import json
+    from contextlib import contextmanager
+
+    from fabrica.estado import repositorio as repo
+
+    llamadas = []
+
+    class Con:
+        def execute(self, sql, par=()):
+            llamadas.append((sql, par))
+            return type("C", (), {"fetchone": lambda self: ("El consejo",)})()
+
+    @contextmanager
+    def falsa():
+        yield Con()
+
+    monkeypatch.setattr(repo, "conexion", falsa)
+    angulo = {
+        "titulo": "T",
+        "por_que_ahora": "p",
+        "publico": "x",
+        "evidencia": [],
+        "fuentes": [],
+        "puntuacion": 8,
+        "consejo": "El consejo",
+    }
+    repo.guardar_angulos("r1", [angulo])
+    assert json.loads(llamadas[1][1][2])["consejo"] == "El consejo"
+    assert repo.consejo_elegido("r1") == "El consejo"
+    assert "evidencia->>'consejo'" in llamadas[-1][0]
