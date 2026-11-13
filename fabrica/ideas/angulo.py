@@ -4,15 +4,15 @@ from fabrica.ideas.repositorio import IdeaGuardada, PiezaRef
 
 
 def desde_idea(idea: IdeaGuardada, piezas: list[PiezaRef]) -> dict:
-    """Las fuentes son las URLs de las piezas de la competencia; la evidencia, lo que de ellas consta."""
+    """Las fuentes son las URLs de las piezas de la competencia; la evidencia, lo que de ellas consta.
+
+    El consejo va en su propio campo: marca la dirección del guion, pero no es evidencia."""
     evidencia = [
         f"{p.autor} publicó «{p.titulo}»"
         + (f" ({p.vistas:,} visitas)".replace(",", ".") if p.vistas else "")
         for p in piezas
     ]
     evidencia += [f"Qué funciona: {idea.por_que_funciona}", f"Gancho de partida: {idea.gancho}"]
-    if idea.consejo:
-        evidencia.append(f"Consejo: {idea.consejo}")
     return {
         "titulo": idea.titulo,
         "por_que_ahora": idea.por_que_funciona,

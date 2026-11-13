@@ -126,7 +126,9 @@ def por_estado(estado: str) -> list[IdeaGuardada]:
 
 
 def tomar_para_produccion(run_id: str) -> IdeaGuardada | None:
-    """Reserva la idea guardada mejor puntuada para esta corrida. None si no hay ninguna."""
+    """Reserva la idea guardada mejor puntuada para esta corrida. None si no hay ninguna.
+
+    Las ideas con consejo van antes que las antiguas sin él, aunque puntúen menos."""
     with conexion() as con:
         previa = con.execute(
             "select id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, estado, consejo"
@@ -140,7 +142,7 @@ def tomar_para_produccion(run_id: str) -> IdeaGuardada | None:
             update fabrica.ideas set estado = 'producida', run_id = %s, producida_en = now()
             where id = (
               select id from fabrica.ideas where estado = 'guardada'
-              order by puntuacion desc, id limit 1 for update skip locked
+              order by (consejo is null), puntuacion desc, id limit 1 for update skip locked
             )
             returning id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, estado,
               consejo

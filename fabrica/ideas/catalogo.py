@@ -17,6 +17,14 @@ def elementos(ruta: Path = RUTA) -> list[str]:
     ]
 
 
+NO_DESCARGABLE = "no se ofrece para descargar"
+
+
+def ofertable(elemento: str) -> bool:
+    """Si el elemento puede ser la oferta del cierre: lo que no se descarga solo se enseña."""
+    return NO_DESCARGABLE not in elemento.lower()
+
+
 SECCION_HERRAMIENTAS = "## Herramientas propias"
 
 

@@ -7,7 +7,7 @@ from fabrica.ideas.repositorio import PiezaRef
 from fabrica.ideas.servicio import texto_idea
 
 CATALOGO = ["Comunidad CodeIA", "Workshops y directos de CodeIA"]
-CONSEJO = "Pide al agente que escriba primero el test que falla y la mitad de los cambios sobran"
+CONSEJO = "Pide al agente que escriba primero el test que falla y no toque código hasta verlo"
 
 
 def pieza(i: int, titulo: str = "Curso de Claude") -> PiezaRef:
@@ -227,17 +227,64 @@ def test_sin_fichero_de_temas_las_ideas_se_generan_como_antes():
 
 
 def test_una_idea_sin_consejo_concreto_se_descarta_y_el_prompt_lo_pide():
+    obvio = "Apunta cada intento que hagas con el agente en un fichero de notas"
     llm = LLMFalso(
         [
             idea([1, 2], titulo="Con consejo"),
             idea([1, 2], titulo="Vacío", consejo="  "),
-            idea([1, 2], titulo="Obvio", consejo="Apunta cada intento que hagas"),
+            idea([1, 2], titulo="Corto", consejo="Apunta cada intento que hagas"),
+            idea([1, 2], titulo="Obvio", consejo=obvio),
         ]
     )
     res = generar(llm, "m", [pieza(1), pieza(2)], CATALOGO, [])
-    assert [i.titulo for i in res] == ["Con consejo"] and res[0].consejo == CONSEJO
+    # Lo obvio no lo filtra el código: lo descarta el juez del guion con aporta.
+    assert [i.titulo for i in res] == ["Con consejo", "Obvio"] and res[0].consejo == CONSEJO
     assert "Cada idea es un consejo, no un tema" in llm.prompt
     assert "herramientas propias de Paulo" in llm.prompt
+
+
+def test_el_dato_del_consejo_tiene_que_tener_fuente():
+    llm = LLMFalso([idea([1, 2])])
+    generar(llm, "m", [pieza(1), pieza(2)], CATALOGO, [])
+    assert "nunca lo inventes" in llm.prompt and "el consejo va sin cifras" in llm.prompt
+
+
+def test_lo_que_no_se_descarga_no_puede_ser_la_oferta():
+    central = "Central: el CRM personal; se enseña cómo está hecho, no se ofrece para descargar"
+    costguard = "CostGuard: mide el gasto de tokens; se descarga en github.com/x/y"
+    catalogo = [*CATALOGO, central, costguard]
+    llm = LLMFalso(
+        [
+            idea([1, 2], titulo="Con Central", oferta=central),
+            idea([1, 2], titulo="Con CostGuard", oferta=costguard),
+        ]
+    )
+    res = generar(llm, "m", [pieza(1), pieza(2)], catalogo, [])
+    assert [i.titulo for i in res] == ["Con CostGuard"]
+    assert "«no se ofrece para descargar» nunca es la `oferta`" in llm.prompt
+    with pytest.raises(ValueError, match="nada que se pueda ofrecer"):
+        generar(LLMFalso([]), "m", [pieza(1), pieza(2)], [central], [])
+
+
+def test_las_ideas_con_consejo_se_producen_antes_que_las_antiguas(monkeypatch):
+    from contextlib import contextmanager
+
+    from fabrica.ideas import repositorio
+
+    sqls: list[str] = []
+
+    class Con:
+        def execute(self, sql, par=()):
+            sqls.append(sql)
+            return type("C", (), {"fetchone": lambda self: None})()
+
+    @contextmanager
+    def falsa():
+        yield Con()
+
+    monkeypatch.setattr(repositorio, "conexion", falsa)
+    assert repositorio.tomar_para_produccion("r") is None
+    assert "order by (consejo is null), puntuacion desc, id" in sqls[-1]
 
 
 def test_el_consejo_se_guarda_con_la_idea_y_se_ve_en_telegram(monkeypatch):
@@ -255,7 +302,8 @@ def test_el_consejo_pasa_al_angulo_y_una_idea_vieja_sigue_sirviendo():
     piezas = [pieza(1), pieza(2)]
     nueva = IdeaGuardada(7, "T", "G", "P", "E", "Comunidad CodeIA", 8, [1, 2], "guardada", CONSEJO)
     a = desde_idea(nueva, piezas)
-    assert a["consejo"] == CONSEJO and f"Consejo: {CONSEJO}" in a["evidencia"]
+    # El consejo marca la dirección, pero no es evidencia: no entra en ella.
+    assert a["consejo"] == CONSEJO and not any(CONSEJO in e for e in a["evidencia"])
     vieja = IdeaGuardada(8, "T", "G", "P", "E", "Comunidad CodeIA", 8, [1, 2], "guardada")
     b = desde_idea(vieja, piezas)
     assert b["consejo"] is None and not any(e.startswith("Consejo:") for e in b["evidencia"])
