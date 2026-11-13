@@ -91,6 +91,7 @@ def guardar_angulos(run_id: str, angulos: list[dict]) -> None:
                             "por_que_ahora": a["por_que_ahora"],
                             "publico": a["publico"],
                             "evidencia": a["evidencia"],
+                            "consejo": a.get("consejo"),
                         },
                         ensure_ascii=False,
                     ),
@@ -307,6 +308,16 @@ def titulo_elegido(run_id: str) -> str | None:
             "select titulo from fabrica.angulos where run_id = %s and elegido", (run_id,)
         ).fetchone()
     return fila[0] if fila else None
+
+
+def consejo_elegido(run_id: str) -> str | None:
+    """El consejo del ángulo elegido de la corrida; None si no lo trae (corridas anteriores)."""
+    with conexion() as con:
+        fila = con.execute(
+            "select evidencia->>'consejo' from fabrica.angulos where run_id = %s and elegido",
+            (run_id,),
+        ).fetchone()
+    return fila[0] if fila and fila[0] else None
 
 
 def ultimos_runs(limite: int = 5) -> list[tuple]:

@@ -83,3 +83,20 @@ def test_cancelar_el_flujo_no_se_confunde_con_un_fallo_del_reel(monkeypatch):
     monkeypatch.setattr(flujo, "producir_reel", cancelado)
     with pytest.raises(flujo.CANCELACIONES):
         _corrida()
+
+
+def test_la_corrida_pasa_el_consejo_de_la_idea_al_reel(monkeypatch):
+    _con_produccion(monkeypatch)
+    consejo = "Pide al agente el test que falla antes del código y no toques nada hasta verlo"
+    monkeypatch.setattr(
+        flujo, "elegir_idea", lambda r: {"titulo": "T", "fuentes": [], "consejo": consejo}
+    )
+    recibidos = []
+
+    def reel(run_id, consejo=None):
+        recibidos.append(consejo)
+        raise RuntimeError("sin reel en este test")
+
+    monkeypatch.setattr(flujo, "producir_reel", reel)
+    assert _corrida() == "rechazado"
+    assert recibidos == [consejo]

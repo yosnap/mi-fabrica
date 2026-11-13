@@ -262,10 +262,13 @@ def reel(
         False, "--nueva-voz", help="Vuelve a escribir el texto y a generar la voz (gasta créditos)"
     ),
 ) -> None:
-    """Genera el reel con voz de una corrida existente; reutiliza la voz ya generada si la hay."""
+    """Genera el reel con voz de una corrida existente; reutiliza la voz ya generada si la hay.
+
+    Si escribe el texto de nuevo, lo construye sobre el consejo guardado de la corrida."""
+    from fabrica.estado import repositorio as repo
     from fabrica.produccion.reel import producir_reel
 
-    resultado = producir_reel(run_id, nueva_voz)
+    resultado = producir_reel(run_id, nueva_voz, consejo=repo.consejo_elegido(run_id))
     typer.echo(f"Reel: {resultado.ruta.resolve()} ({resultado.duracion:.1f} s)")
     typer.echo(f"Caracteres de voz gastados: {resultado.caracteres_voz}")
     for aviso in resultado.avisos:

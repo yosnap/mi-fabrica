@@ -15,6 +15,7 @@ from fabrica.calidad import hechos as calidad_hechos
 from fabrica.calidad import herramientas as calidad_herramientas
 from fabrica.calidad.exigencia import exigir
 from fabrica.estilo import bloque_estilo
+from fabrica.ideas.catalogo import NO_DESCARGABLE, herramientas_propias
 from fabrica.llm.clientes import ClienteLLM
 from fabrica.marca import WEB
 from fabrica.perfil import PERFIL
@@ -250,6 +251,22 @@ def _problemas(
     return problemas
 
 
+def _paso(consejo: str) -> str:
+    """El paso final: probar hoy, salvo que el consejo gire sobre algo que no se descarga."""
+    sin_descarga = [
+        h.nombre
+        for h in calidad_herramientas.nombradas(consejo, herramientas_propias())
+        if NO_DESCARGABLE in h.descripcion.lower()
+    ]
+    if not sin_descarga:
+        return "UN paso concreto para probarlo hoy"
+    nombres = " ni ".join(sin_descarga)
+    return (
+        "UN paso concreto para aplicar la idea en su propio trabajo, sin pedirle que instale ni "
+        f"descargue {nombres}, que no se ofrece para descargar"
+    )
+
+
 def _bloque_consejo(consejo: str | None) -> str:
     """Con consejo, el reel lo enseña a él; sin consejo, elige una idea del carrusel."""
     if not consejo:
@@ -262,9 +279,9 @@ def _bloque_consejo(consejo: str | None) -> str:
     return (
         f"Consejo del día, el que enseña este reel:\n<consejo>\n{limpio}\n</consejo>\n\n"
         "Escribe el guion hablado de un reel vertical de alrededor de un minuto que parte de ese "
-        "consejo y enseña solo eso. Estructura: en los primeros segundos, el resultado o el dato "
-        "del consejo; después, el consejo enseñado con claridad; luego, UN paso concreto para "
-        "probarlo hoy. Sin saludos a mitad del vídeo y sin ejemplos genéricos de relleno: todo "
+        "consejo y enseña solo eso. Estructura: en los primeros segundos, lo que se gana con el "
+        "consejo (una cifra solo si la dice el guion); después, el consejo enseñado con claridad; "
+        f"luego, {_paso(consejo)}. Sin saludos a mitad del vídeo y sin ejemplos genéricos de relleno: todo "
         "sirve para entender o aplicar el consejo. El guion y el carrusel solo dan contexto. "
     )
 
@@ -272,9 +289,10 @@ def _bloque_consejo(consejo: str | None) -> str:
 def _orden(consejo: str | None) -> str:
     if consejo:
         return (
-            "Cómo explicarlo, en este orden: el gancho, con el resultado o el dato del consejo; "
-            "el consejo, dicho con palabras llanas, y por qué la mayoría no lo hace; UN caso "
-            "práctico contado paso a paso que enseña a aplicarlo; el paso para probarlo hoy; "
+            "Cómo explicarlo, en este orden: el gancho, con lo que se gana con el consejo; el "
+            "consejo, dicho con palabras llanas, y por qué la mayoría no lo hace; UN caso "
+            "práctico contado paso a paso que enseña a aplicarlo; "
+            f"{_paso(consejo)}; "
         )
     return (
         "Cómo explicarlo, en este orden: el gancho; qué es, con tres o cuatro ejemplos concretos "
