@@ -318,7 +318,7 @@ def ultimos_runs(limite: int = 5) -> list[tuple]:
 
 
 def guardar_consumo(
-    run_id: str,
+    run_id: str | None,
     estacion: str,
     modelo: str,
     tokens_entrada: int | None,

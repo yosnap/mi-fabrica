@@ -17,7 +17,7 @@ from fabrica.orquestacion.eventos import (
     mensaje_aprobacion,
     run_id_para,
 )
-from fabrica.settings import FICHERO_USUARIO, cargar, proveedor_activo
+from fabrica.settings import FICHERO_USUARIO, cargar, proveedor_listo
 
 app = typer.Typer(help="Fábrica de contenido automática.")
 telegram_app = typer.Typer(help="Bot de Telegram para aprobar paquetes.")
@@ -56,7 +56,7 @@ def estado() -> None:
     typer.echo(f"mi-fabrica {version('mi-fabrica')}")
     for nombre, ok in (
         ("DATABASE_URL", bool(a.database_url)),
-        (f"clave del proveedor activo ({a.llm_proveedor})", bool(proveedor_activo(a)[1])),
+        (f"clave del proveedor activo ({a.llm_proveedor})", proveedor_listo(a)),
         ("TELEGRAM_BOT_TOKEN", bool(a.telegram_bot_token)),
         ("TELEGRAM_CHAT_ID", a.telegram_chat_id is not None),
     ):

@@ -13,7 +13,8 @@ log = logging.getLogger("fabrica.consumo")
 
 # USD por millón de tokens (entrada, salida). Los tokens de razonamiento cuentan como salida.
 # Revisar con la factura de OpenRouter: son valores razonables, no confirmados.
-# Un modelo que no aparezca aquí se registra con coste null.
+# Un modelo que no aparezca aquí se registra con coste null. Con el proveedor claude_sdk la llamada
+# entra en la suscripción: el coste de los Claude es solo orientativo (lo que costaría por API).
 _OPUS = (Decimal(5), Decimal(25))
 _SONNET = (Decimal(3), Decimal(15))
 _HAIKU = (Decimal(1), Decimal(5))
@@ -33,9 +34,12 @@ PRECIOS_USD_POR_MILLON: dict[str, tuple[Decimal, Decimal]] = {
 
 _UN_MILLON = Decimal(1_000_000)
 
+# Estación de las llamadas hechas fuera de una corrida (p. ej. desde el panel o a mano).
+FUERA_DE_CORRIDA = "fuera_de_corrida"
+
 # (run_id, estacion) de la llamada en curso. Lo fija el paso del flujo; las estaciones y los
-# clientes no necesitan saber nada de la corrida.
-_contexto: ContextVar[tuple[str, str] | None] = ContextVar("consumo_contexto", default=None)
+# clientes no necesitan saber nada de la corrida. Fuera de una corrida run_id es None.
+_contexto: ContextVar[tuple[str | None, str] | None] = ContextVar("consumo_contexto", default=None)
 
 
 def calcular_coste(
@@ -53,7 +57,7 @@ def formatear_usd(importe: Decimal | float) -> str:
 
 
 @contextmanager
-def atribuir(run_id: str, estacion: str) -> Iterator[None]:
+def atribuir(run_id: str | None, estacion: str) -> Iterator[None]:
     """Las llamadas dentro del bloque se anotan en esa corrida y estación."""
     token = _contexto.set((run_id, estacion))
     try:
@@ -64,20 +68,18 @@ def atribuir(run_id: str, estacion: str) -> Iterator[None]:
 
 @contextmanager
 def subestacion(estacion: str) -> Iterator[None]:
-    """Cambia solo el nombre de la estación (p. ej. el juez del guion) dentro de la corrida actual."""
+    """Cambia solo el nombre de la estación (p. ej. el juez del guion); fuera de una corrida, run_id
+    queda None."""
     actual = _contexto.get()
-    if actual is None:
-        yield
-        return
-    with atribuir(actual[0], estacion):
+    with atribuir(actual[0] if actual else None, estacion):
         yield
 
 
 def registrar_uso(modelo: str, tokens_entrada: int | None, tokens_salida: int | None) -> None:
-    """Anota una llamada. Nunca lanza: un fallo al medir no debe tumbar la corrida."""
-    actual = _contexto.get()
-    if actual is None:
-        return
+    """Anota una llamada, también las de fuera de una corrida (run_id None).
+
+    Nunca lanza: un fallo al medir no debe tumbar la corrida."""
+    actual = _contexto.get() or (None, FUERA_DE_CORRIDA)
     try:
         from fabrica.estado import repositorio as repo
 

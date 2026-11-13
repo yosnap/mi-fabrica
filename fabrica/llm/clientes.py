@@ -1,6 +1,7 @@
 """Acceso a modelos de lenguaje con el proveedor activo (`LLM_PROVEEDOR`).
 
-Dos protocolos: estilo Anthropic (Anthropic directo y OpenRouter) y estilo OpenAI
+Proveedor por defecto: el SDK de Claude con la suscripción (`claude_sdk.py`). Además, dos protocolos
+por HTTP: estilo Anthropic (Anthropic directo y OpenRouter) y estilo OpenAI
 (`/chat/completions`, para proveedores compatibles). El resto de la fábrica solo ve
 `texto` y `estructurado`.
 """
@@ -245,6 +246,10 @@ def crear_cliente(a: Settings | None = None) -> tuple[str, ClienteLLM]:
     """Devuelve (nombre del proveedor, cliente) según `LLM_PROVEEDOR`."""
     a = a or cargar()
     nombre, clave, url = proveedor_activo(a)
+    if nombre == "claude_sdk":
+        from fabrica.llm.claude_sdk import ClienteClaudeSDK
+
+        return nombre, ClienteClaudeSDK()
     if not clave:
         raise ValueError(f"Falta la clave del proveedor '{nombre}' en ~/.config/mi-fabrica/env")
     if nombre == "openai_compat":

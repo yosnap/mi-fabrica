@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     # Pooler de Supabase en modo sesión (puerto 5432, IPv4). La conexión directa es solo IPv6 y el
     # modo transacción rompe DBOS.
     database_url: str = ""
-    # Un perfil por proveedor de modelos; `llm_proveedor` elige el activo.
+    # Un perfil por proveedor de modelos; `llm_proveedor` elige el activo (vacío: claude_sdk).
     llm_proveedor: str = ""
     anthropic_api_key: str = ""
     anthropic_base_url: str = ""
@@ -75,7 +75,18 @@ class Settings(BaseSettings):
     musica_dir: Path = FICHERO_USUARIO.parent / "musica"
 
 
-PROVEEDORES = ("anthropic", "openrouter", "kie", "kie_gemini", "kie_gpt", "openai_compat")
+PROVEEDORES = (
+    "claude_sdk",
+    "anthropic",
+    "openrouter",
+    "kie",
+    "kie_gemini",
+    "kie_gpt",
+    "openai_compat",
+)
+# Proveedores que no usan clave ni URL: el SDK de Claude tira de la sesión del CLI de Claude Code.
+SIN_CLAVE = ("claude_sdk",)
+PROVEEDOR_POR_DEFECTO = "claude_sdk"
 URL_POR_DEFECTO = {
     "anthropic": "https://api.anthropic.com",
     "openrouter": "https://openrouter.ai/api",
@@ -90,17 +101,31 @@ def proveedor_activo(a: Settings) -> tuple[str, str, str]:
     """Devuelve (nombre, clave, url_base) del proveedor elegido en `llm_proveedor`.
 
     Una variable presente pero vacía se trata como no definida: se usa el valor por defecto.
+    Los proveedores sin clave devuelven clave y URL vacías.
     """
-    nombre = (a.llm_proveedor or "anthropic").strip().lower()
+    nombre = (a.llm_proveedor or PROVEEDOR_POR_DEFECTO).strip().lower()
     if nombre not in PROVEEDORES:
         raise ValueError(f"LLM_PROVEEDOR debe ser uno de: {', '.join(PROVEEDORES)}")
+    if nombre in SIN_CLAVE:
+        return nombre, "", ""
     # Gemini y GPT en KIE usan la misma cuenta (clave) que los Claude de KIE, solo cambia la ruta.
     base = "kie" if nombre.startswith("kie_") else nombre
     url = getattr(a, f"{base}_base_url") or URL_POR_DEFECTO[nombre]
     return nombre, getattr(a, f"{base}_api_key"), url
 
 
+def proveedor_listo(a: Settings) -> bool:
+    """El proveedor activo tiene lo que necesita: su clave, o nada si no la usa."""
+    nombre, clave, _ = proveedor_activo(a)
+    return nombre in SIN_CLAVE or bool(clave)
+
+
 MODELOS = {
+    "claude_sdk": {
+        "razonamiento": "claude-sonnet-5-5",
+        "texto": "claude-sonnet-5-5",
+        "simple": "claude-haiku-5-5",
+    },
     "anthropic": {
         "razonamiento": "claude-opus-5-5",
         "texto": "claude-sonnet-5-5",
