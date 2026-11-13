@@ -101,7 +101,9 @@ class LLMGuion:
             return Clasificaciones(
                 frases=[Clasificacion(frase=i, tipo="vivencia") for i in range(12)]
             )
-        return g.Veredicto(gancho=9, claridad=9, voz=9, sin_humo=9, accionable=9, mejoras=[])
+        return g.Veredicto(
+            gancho=9, claridad=9, voz=9, sin_humo=9, accionable=9, aporta=9, mejoras=[]
+        )
 
 
 def test_el_guion_se_rechaza_si_hay_vivencia_sin_hecho():

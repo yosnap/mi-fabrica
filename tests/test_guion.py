@@ -31,7 +31,13 @@ def _guion(palabras_bloque: int = 250, cierre: str = "Pasaros por codeia.dev y g
 
 def _veredicto(nota: int, mejoras=()) -> Veredicto:
     return Veredicto(
-        gancho=nota, claridad=nota, voz=nota, sin_humo=nota, accionable=nota, mejoras=list(mejoras)
+        gancho=nota,
+        claridad=nota,
+        voz=nota,
+        sin_humo=nota,
+        accionable=nota,
+        aporta=nota,
+        mejoras=list(mejoras),
     )
 
 
@@ -361,3 +367,35 @@ def test_el_prompt_del_escritor_y_del_juez_dejan_fuera_a_la_competencia():
         except StopIteration:
             pass
         assert "vídeos de otros creadores" in llm.prompt
+
+
+def test_un_consejo_obvio_no_pasa_aunque_el_resto_sea_bueno():
+    obvio = _veredicto(9).model_copy(update={"aporta": 5})
+    assert not obvio.pasa() and "aporta" in obvio.notas()
+    assert _veredicto(9).pasa()
+
+
+def test_el_guion_gira_alrededor_del_consejo_y_el_juez_puntua_lo_que_aporta():
+    consejo = "Pide al agente el test que falla antes del código y recorta la mitad de cambios"
+    llm = LLMGuion([_guion()], [_veredicto(9)])
+    producir_guion(llm, "razona", "texto", {**ANGULO, "consejo": consejo})
+    escritura = next(p for p in llm.prompts if "Escribe el guion" in p)
+    juez = next(p for p in llm.prompts if "Guion a evaluar" in p)
+    assert f"Consejo: {consejo}" in escritura and "columna vertebral" in escritura
+    assert "herramientas_de_paulo" in escritura and "Claude Mods" in escritura
+    assert f"Consejo: {consejo}" in juez and "aporta" in juez and "5 o menos" in juez
+
+
+def test_sin_consejo_el_prompt_del_guion_no_lo_menciona():
+    llm = LLMGuion([_guion()], [_veredicto(9)])
+    producir_guion(llm, "razona", "texto", ANGULO)
+    escritura = next(p for p in llm.prompts if "Escribe el guion" in p)
+    assert "columna vertebral" not in escritura and "Consejo:" not in escritura
+
+
+def test_nombrar_los_mods_impide_aprobar_el_guion():
+    con_mods = _guion(cierre="Pasaros por codeia.dev; los mods de auditoría ayudan.")
+    llm = LLMGuion([con_mods] * 3, [_veredicto(9)] * 3)
+    r = producir_guion(llm, "razona", "texto", ANGULO)
+    assert not r.final.aprobado
+    assert any("Claude Mods" in p for p in r.final.problemas)
