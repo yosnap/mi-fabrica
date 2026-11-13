@@ -12,20 +12,25 @@ import psycopg
 from fabrica.settings import cargar
 
 INTENTOS_CONEXION = 3
+ESPERA_CONEXION = 15  # segundos
+# Anotar el consumo de una llamada hecha fuera de una corrida no debe frenar al modelo.
+ESPERA_CONEXION_CONSUMO = 3
 
 
 @contextmanager
-def conexion() -> Iterator[psycopg.Connection]:
+def conexion(
+    intentos: int = INTENTOS_CONEXION, espera: int = ESPERA_CONEXION
+) -> Iterator[psycopg.Connection]:
     url = cargar().database_url
     if not url:
         raise RuntimeError("Falta DATABASE_URL en el entorno o en ~/.config/mi-fabrica/env")
     # El pooler de Supabase corta alguna conexión de vez en cuando: se reintenta antes de rendirse.
-    for intento in range(INTENTOS_CONEXION):
+    for intento in range(intentos):
         try:
-            con = psycopg.connect(url, autocommit=True, connect_timeout=15)
+            con = psycopg.connect(url, autocommit=True, connect_timeout=espera)
             break
         except psycopg.OperationalError:
-            if intento == INTENTOS_CONEXION - 1:
+            if intento == intentos - 1:
                 raise
             time.sleep(2 * (intento + 1))
     with con:
@@ -336,7 +341,10 @@ def guardar_consumo(
     tokens_salida: int | None,
     coste_usd: Decimal | None,
 ) -> None:
-    with conexion() as con:
+    """Dentro de una corrida se reintenta como cualquier otra escritura; fuera de ella, un solo
+    intento corto para no frenar la llamada al modelo."""
+    rapida = {"intentos": 1, "espera": ESPERA_CONEXION_CONSUMO} if run_id is None else {}
+    with conexion(**rapida) as con:
         con.execute(
             "insert into fabrica.consumo_llm"
             " (run_id, estacion, modelo, tokens_entrada, tokens_salida, coste_usd)"

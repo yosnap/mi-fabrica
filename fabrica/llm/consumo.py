@@ -13,8 +13,8 @@ log = logging.getLogger("fabrica.consumo")
 
 # USD por millón de tokens (entrada, salida). Los tokens de razonamiento cuentan como salida.
 # Revisar con la factura de OpenRouter: son valores razonables, no confirmados.
-# Un modelo que no aparezca aquí se registra con coste null. Con el proveedor claude_sdk la llamada
-# entra en la suscripción: el coste de los Claude es solo orientativo (lo que costaría por API).
+# Un modelo que no aparezca aquí se registra con coste null. El proveedor claude_sdk anota como
+# `suscripcion/{modelo}`, sin precio: la suscripción no es dinero por llamada.
 _OPUS = (Decimal(5), Decimal(25))
 _SONNET = (Decimal(3), Decimal(15))
 _HAIKU = (Decimal(1), Decimal(5))
@@ -92,4 +92,12 @@ def registrar_uso(modelo: str, tokens_entrada: int | None, tokens_salida: int | 
             calcular_coste(modelo, tokens_entrada, tokens_salida),
         )
     except Exception as e:  # noqa: BLE001 - medir el consumo nunca tumba la corrida
-        log.warning("No se pudo registrar el consumo (%s): %s: %s", modelo, type(e).__name__, e)
+        # El mensaje de un fallo de conexión lleva el host y el usuario de la base: no se escribe.
+        detalle = "" if _es_de_conexion(e) else f": {e}"
+        log.warning("No se pudo registrar el consumo (%s): %s%s", modelo, type(e).__name__, detalle)
+
+
+def _es_de_conexion(e: Exception) -> bool:
+    import psycopg
+
+    return isinstance(e, psycopg.OperationalError)
