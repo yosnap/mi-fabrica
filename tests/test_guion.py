@@ -376,21 +376,48 @@ def test_un_consejo_obvio_no_pasa_aunque_el_resto_sea_bueno():
 
 
 def test_el_guion_gira_alrededor_del_consejo_y_el_juez_puntua_lo_que_aporta():
-    consejo = "Pide al agente el test que falla antes del código y recorta la mitad de cambios"
+    consejo = "Pide al agente el test que falla antes del código y no toques nada hasta verlo"
     llm = LLMGuion([_guion()], [_veredicto(9)])
     producir_guion(llm, "razona", "texto", {**ANGULO, "consejo": consejo})
     escritura = next(p for p in llm.prompts if "Escribe el guion" in p)
     juez = next(p for p in llm.prompts if "Guion a evaluar" in p)
-    assert f"Consejo: {consejo}" in escritura and "columna vertebral" in escritura
+    linea = f"Consejo (la dirección del guion, no es evidencia): {consejo}"
+    assert linea in escritura and "columna vertebral" in escritura
     assert "herramientas_de_paulo" in escritura and "Claude Mods" in escritura
-    assert f"Consejo: {consejo}" in juez and "aporta" in juez and "5 o menos" in juez
+    assert linea in juez and "aporta" in juez and "5 o menos" in juez
+    assert "las del consejo no son evidencia" in juez
+    assert escritura.count(consejo) == 1 and juez.count(consejo) == 1
 
 
-def test_sin_consejo_el_prompt_del_guion_no_lo_menciona():
+def test_un_consejo_obvio_lo_descarta_el_juez_por_aporta():
+    obvio = "Apunta cada intento que hagas con el agente en un fichero de notas"
+    llm = LLMGuion([_guion()] * 3, [_veredicto(9).model_copy(update={"aporta": 4})] * 3)
+    r = producir_guion(llm, "razona", "texto", {**ANGULO, "consejo": obvio})
+    assert not r.final.aprobado
+    juez = next(p for p in llm.prompts if "Guion a evaluar" in p)
+    assert "un consejo obvio" in juez and "5 o menos" in juez
+
+
+def test_sin_consejo_el_juez_puntua_lo_que_aporta_el_guion_y_puede_aprobarlo():
     llm = LLMGuion([_guion()], [_veredicto(9)])
-    producir_guion(llm, "razona", "texto", ANGULO)
+    r = producir_guion(llm, "razona", "texto", ANGULO)
+    assert r.final.aprobado
     escritura = next(p for p in llm.prompts if "Escribe el guion" in p)
-    assert "columna vertebral" not in escritura and "Consejo:" not in escritura
+    juez = next(p for p in llm.prompts if "Guion a evaluar" in p)
+    assert "columna vertebral" not in escritura and "Consejo (" not in escritura
+    assert "lo que enseña el guion" in juez and "5 o menos" in juez
+    assert "el consejo" not in juez.lower()
+
+
+def test_el_cierre_basta_con_el_nombre_si_la_oferta_es_una_herramienta_propia():
+    from fabrica.ideas.catalogo import Herramienta
+
+    herramientas = [Herramienta("CostGuard", "mide el gasto de tokens de Claude Code y más")]
+    oferta = "CostGuard: mide el gasto de tokens de Claude Code y más"
+    assert reglas.oferta_sin_decir("Prueba CostGuard en codeia.dev.", oferta, herramientas) == []
+    assert reglas.oferta_sin_decir("Pasaros por codeia.dev.", oferta, herramientas) == ["costguard"]
+    # Una oferta que no es herramienta propia sigue pidiendo la mitad de sus palabras.
+    assert reglas.oferta_sin_decir("Ven a codeia.dev.", "Formación en ingeniería de contexto", [])
 
 
 def test_nombrar_los_mods_impide_aprobar_el_guion():
