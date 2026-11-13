@@ -15,7 +15,10 @@ def _ficheros_del_panel_aislados(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _consumo_sin_base_de_datos(monkeypatch):
+def _consumo_sin_base_de_datos(request, monkeypatch):
     """Las llamadas a modelos fuera de una corrida también se anotan: en los tests nunca llegan a la
-    base de datos real. Un test que quiera ver lo registrado sustituye esta función por la suya."""
+    base de datos real. Un test que quiera ver lo registrado sustituye esta función por la suya.
+    Los de integración trabajan contra la base a propósito y guardan el consumo de verdad."""
+    if "integracion" in request.node.path.parts:
+        return
     monkeypatch.setattr("fabrica.estado.repositorio.guardar_consumo", lambda *a, **k: None)
