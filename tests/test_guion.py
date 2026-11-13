@@ -415,6 +415,8 @@ def test_el_cierre_basta_con_el_nombre_si_la_oferta_es_una_herramienta_propia():
     herramientas = [Herramienta("CostGuard", "mide el gasto de tokens de Claude Code y más")]
     oferta = "CostGuard: mide el gasto de tokens de Claude Code y más"
     assert reglas.oferta_sin_decir("Prueba CostGuard en codeia.dev.", oferta, herramientas) == []
+    for variante in ("Cost Guard", "cost-guard", "costguard"):
+        assert reglas.oferta_sin_decir(f"Prueba {variante} hoy.", oferta, herramientas) == []
     assert reglas.oferta_sin_decir("Pasaros por codeia.dev.", oferta, herramientas) == ["costguard"]
     # Una oferta que no es herramienta propia sigue pidiendo la mitad de sus palabras.
     assert reglas.oferta_sin_decir("Ven a codeia.dev.", "Formación en ingeniería de contexto", [])

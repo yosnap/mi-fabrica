@@ -49,7 +49,7 @@ def _patron_palabra(palabra: str, primera: bool) -> str:
     return re.escape(palabra)
 
 
-def _patron(nombre: str) -> re.Pattern[str]:
+def patron_de_nombre(nombre: str) -> re.Pattern[str]:
     palabras = nombre.split()
     varias = len(palabras) > 1
     cuerpo = r"\s+".join(_patron_palabra(p, varias and i == 0) for i, p in enumerate(palabras))
@@ -64,7 +64,7 @@ def nombradas(texto: str, herramientas: list[Herramienta]) -> list[Herramienta]:
     restante = texto
     vistas: list[Herramienta] = []
     for h in sorted(herramientas, key=lambda h: len(h.nombre), reverse=True):
-        patron = _patron(h.nombre)
+        patron = patron_de_nombre(h.nombre)
         if patron.search(restante):
             vistas.append(h)
             restante = patron.sub(" ", restante)

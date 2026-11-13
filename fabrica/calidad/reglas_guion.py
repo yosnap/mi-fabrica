@@ -3,6 +3,7 @@
 import re
 import unicodedata
 
+from fabrica.calidad.herramientas import patron_de_nombre
 from fabrica.ideas.catalogo import Herramienta, herramientas_propias
 
 PALABRAS_MIN = 700
@@ -78,7 +79,10 @@ def oferta_sin_decir(
     """
     nombre = nombre_de_herramienta(oferta, herramientas)
     if nombre:
-        return oferta_sin_decir(cierre, nombre, [])
+        # Vale cualquier variante que acepta el detector («Cost Guard», «cost-guard»…).
+        return (
+            [] if patron_de_nombre(nombre).search(cierre) else oferta_sin_decir(cierre, nombre, [])
+        )
     claves, dicho = palabras_de_oferta(oferta), _llano(cierre)
     if not claves:
         literal = rf"\b{re.escape(_llano(oferta).strip())}\b"
