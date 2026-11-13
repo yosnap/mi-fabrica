@@ -4,7 +4,7 @@ import asyncio
 
 import claude_agent_sdk
 import pytest
-from claude_agent_sdk import ResultMessage
+from claude_agent_sdk import ResultError, ResultMessage
 from pydantic import BaseModel
 
 from fabrica.llm import claude_sdk
@@ -35,21 +35,47 @@ def _resultado(**kw) -> ResultMessage:
     return ResultMessage(**{**base, **kw})
 
 
+COLGADA = object()  # una consulta que no termina nunca
+SIN_EXCEPCION = "sin_excepcion"  # un resultado con error tras el que el CLI sale con código 0
+
+
 @pytest.fixture
 def sdk(monkeypatch):
-    """Sustituye `query` por respuestas preparadas y apunta las opciones de cada llamada."""
-    estado = {"respuestas": [], "opciones": [], "prompts": []}
+    """Sustituye `query` por respuestas preparadas y apunta las opciones de cada llamada.
+
+    Como el SDK real, un resultado con error se entrega y después se lanza `ResultError`."""
+    estado = {"respuestas": [], "opciones": [], "prompts": [], "pausas": [], "cerrada": False}
 
     async def query_falso(*, prompt, options=None, transport=None):
         estado["prompts"].append(prompt)
         estado["opciones"].append(options)
         respuesta = estado["respuestas"].pop(0)
+        if respuesta is COLGADA:
+            try:
+                await asyncio.sleep(3600)
+            finally:
+                estado["cerrada"] = True
         if isinstance(respuesta, Exception):
             raise respuesta
+        if isinstance(respuesta, tuple):
+            yield respuesta[1]
+            return
         yield respuesta
+        if respuesta.is_error:
+            raise ResultError(
+                "Claude Code returned an error result",
+                data={
+                    "subtype": respuesta.subtype,
+                    "is_error": True,
+                    "api_error_status": respuesta.api_error_status,
+                    "result": respuesta.result,
+                    "errors": respuesta.errors,
+                },
+                exit_code=1,
+            )
 
     monkeypatch.setattr(claude_agent_sdk, "query", query_falso)
-    monkeypatch.setattr(claude_sdk.time, "sleep", lambda s: None)
+    monkeypatch.setattr(claude_sdk.time, "sleep", estado["pausas"].append)
     return estado
 
 
@@ -68,7 +94,14 @@ def test_estructurado_valida_structured_output_y_aisla_la_consulta(sdk, usos):
     assert o.tools == [] and o.mcp_servers == {} and o.strict_mcp_config
     assert o.setting_sources == [] and o.permission_mode == "dontAsk"
     assert o.model == "claude-haiku-5-5" and o.cli_path == "/x/claude"
-    assert o.env == {"ANTHROPIC_API_KEY": "", "ANTHROPIC_AUTH_TOKEN": "", "ANTHROPIC_BASE_URL": ""}
+    assert o.env == {
+        "ANTHROPIC_API_KEY": "",
+        "ANTHROPIC_AUTH_TOKEN": "",
+        "ANTHROPIC_BASE_URL": "",
+        "CLAUDE_CODE_USE_BEDROCK": "",
+        "CLAUDE_CODE_USE_VERTEX": "",
+    }
+    assert o.extra_args == {"no-session-persistence": None}  # nada de la sesión queda en disco
     assert o.output_format == {"type": "json_schema", "schema": Saludo.model_json_schema()}
     assert "fabrica-claude-" in str(o.cwd)
 
@@ -87,10 +120,27 @@ def test_estructurado_reintenta_una_vez_con_el_error(sdk, usos):
     assert "no cumplía el esquema" in sdk["prompts"][1]
 
 
-def test_estructurado_sin_estructura_tras_el_reintento_falla(sdk, usos):
-    sdk["respuestas"] = [_resultado(result="nada"), _resultado(result="tampoco")]
-    with pytest.raises(ErrorClaudeSDK, match="sin estructura"):
+def test_estructurado_sin_estructura_tras_el_reintento_falla_sin_la_respuesta(sdk, usos):
+    sdk["respuestas"] = [
+        _resultado(result='{"otro": "TEXTO DEL MODELO"}'),
+        _resultado(result='{"otro": "TEXTO DEL MODELO"}'),
+    ]
+    with pytest.raises(ErrorClaudeSDK, match="sin estructura") as e:
         ClienteClaudeSDK().estructurado("p", Saludo, "m")
+    assert "saludo" in str(e.value) and "TEXTO DEL MODELO" not in str(e.value)
+
+
+@pytest.mark.parametrize("subtipo", ["error_max_turns", "error_max_structured_output_retries"])
+def test_turnos_agotados_cuentan_como_fallo_de_estructura(sdk, usos, subtipo):
+    sdk["respuestas"] = [
+        _resultado(is_error=True, subtype=subtipo, result=""),
+        _resultado(structured_output={"saludo": "ya"}),
+    ]
+    assert ClienteClaudeSDK().estructurado("Saluda", Saludo, "m").saludo == "ya"
+    assert "único objeto JSON" in sdk["prompts"][1]
+    sdk["respuestas"] = [_resultado(is_error=True, subtype=subtipo) for _ in range(2)]
+    with pytest.raises(ErrorClaudeSDK, match=subtipo):
+        ClienteClaudeSDK().estructurado("Saluda", Saludo, "m")
 
 
 def test_texto_devuelve_el_resultado(sdk, usos):
@@ -108,6 +158,32 @@ def test_error_de_api_lanza_sin_el_prompt(sdk, usos):
     assert "error_during_execution" in str(e.value) and "401" in str(e.value)
     assert "PROMPT SECRETO" not in str(e.value)
     assert len(sdk["prompts"]) == 1  # 401 no se reintenta
+    assert usos == [("suscripcion/m", 115, 7)]  # la llamada fallida también consume
+
+
+def test_resultado_con_error_sin_excepcion_tambien_falla(sdk, usos):
+    sdk["respuestas"] = [(SIN_EXCEPCION, _resultado(is_error=True, api_error_status=401))]
+    with pytest.raises(ErrorClaudeSDK, match="401"):
+        ClienteClaudeSDK().texto("p", "m")
+
+
+def test_consulta_colgada_se_corta_y_cierra_el_cli(sdk, usos, monkeypatch):
+    monkeypatch.setattr(claude_sdk, "TIEMPO_MAX_CONSULTA", 0.05)
+    sdk["respuestas"] = [COLGADA]
+    with pytest.raises(ErrorClaudeSDK, match="no respondió en 0.05 s"):
+        ClienteClaudeSDK().texto("p", "m")
+    assert sdk["cerrada"] and len(sdk["prompts"]) == 1
+
+
+def test_cuota_agotada_falla_sin_reintentar(sdk, usos):
+    sdk["respuestas"] = [
+        _resultado(
+            is_error=True, api_error_status=429, result="Claude AI usage limit reached|1700000000"
+        )
+    ]
+    with pytest.raises(ErrorClaudeSDK, match="agotado la cuota") as e:
+        ClienteClaudeSDK().texto("p", "m")
+    assert len(sdk["prompts"]) == 1 and "1700000000" not in str(e.value)
 
 
 def test_excepcion_del_sdk_se_traduce(sdk, usos):
@@ -116,23 +192,28 @@ def test_excepcion_del_sdk_se_traduce(sdk, usos):
         ClienteClaudeSDK().texto("p", "m")
 
 
-def test_reintenta_429_529_y_500_hasta_tres_veces(sdk, usos):
+def test_reintenta_429_529_y_500_como_mucho_tres_veces_con_espera_creciente(sdk, usos):
     sdk["respuestas"] = [
         _resultado(is_error=True, subtype="success", api_error_status=529),
         _resultado(is_error=True, subtype="success", api_error_status=429),
         _resultado(result="por fin"),
     ]
-    assert ClienteClaudeSDK().texto("p", "m") == "por fin"
-    sdk["respuestas"] = [_resultado(is_error=True, api_error_status=500) for _ in range(3)]
+    assert ClienteClaudeSDK(pausa=1).texto("p", "m") == "por fin"
+    sdk["respuestas"] = [_resultado(is_error=True, api_error_status=500) for _ in range(4)]
+    sdk["pausas"].clear()
     with pytest.raises(ErrorClaudeSDK, match="500"):
-        ClienteClaudeSDK().texto("p", "m")
+        ClienteClaudeSDK(pausa=1).texto("p", "m")
+    assert len(sdk["prompts"]) == 3 + 4 and sdk["pausas"] == [1, 2, 4]
 
 
 def test_registra_el_uso_con_la_cache_como_entrada(sdk, usos):
     sdk["respuestas"] = [_resultado(result="x"), _resultado(result="y", usage=None)]
     ClienteClaudeSDK().texto("p", "claude-sonnet-5-5")
     ClienteClaudeSDK().texto("p", "claude-sonnet-5-5")
-    assert usos == [("claude-sonnet-5-5", 115, 7), ("claude-sonnet-5-5", None, None)]
+    assert usos == [
+        ("suscripcion/claude-sonnet-5-5", 115, 7),
+        ("suscripcion/claude-sonnet-5-5", None, None),
+    ]
 
 
 def test_funciona_con_un_bucle_de_eventos_activo(sdk, usos):
