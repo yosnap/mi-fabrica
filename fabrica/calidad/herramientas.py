@@ -14,7 +14,8 @@ from fabrica.llm.clientes import ClienteLLM
 from fabrica.llm.consumo import subestacion
 
 SIN_MODS = "No nombres los Claude Mods: no hay descripción aprobada"
-_MODS = re.compile(r"\b(claude\s+)?mods\b", re.IGNORECASE)
+_MODS = re.compile(r"(?<!\w)(?:claude[\s-]?mods?|mods?\s+de\s+claude|mods)(?!\w)", re.IGNORECASE)
+_PARTES_CAMEL = re.compile(r"[A-Z][a-z0-9]*|[a-z0-9]+")
 
 
 def _limpio(texto: str) -> str:
@@ -36,15 +37,34 @@ def bloque_prompt(herramientas: list[Herramienta] | None = None) -> str:
     )
 
 
+def _patron_palabra(palabra: str, primera: bool) -> str:
+    """Un nombre en CamelCase («CostGuard») se busca sin distinguir mayúsculas y con o sin espacio
+    o guion entre sus partes. Una palabra común («Central») solo cuenta con su mayúscula, salvo la
+    inicial de la primera palabra de un nombre de varias («presupuestos de Central»)."""
+    partes = _PARTES_CAMEL.findall(palabra)
+    if len(partes) > 1 and "".join(partes) == palabra:
+        return r"[\s-]?".join(f"(?i:{re.escape(p)})" for p in partes)
+    if primera:
+        return f"(?i:{re.escape(palabra[0])}){re.escape(palabra[1:])}"
+    return re.escape(palabra)
+
+
+def _patron(nombre: str) -> re.Pattern[str]:
+    palabras = nombre.split()
+    varias = len(palabras) > 1
+    cuerpo = r"\s+".join(_patron_palabra(p, varias and i == 0) for i, p in enumerate(palabras))
+    return re.compile(rf"(?<!\w){cuerpo}(?!\w)")
+
+
 def nombradas(texto: str, herramientas: list[Herramienta]) -> list[Herramienta]:
-    """Las herramientas que nombra el texto, sin distinguir mayúsculas.
+    """Las herramientas que nombra el texto (ver `_patron_palabra` para las mayúsculas).
 
     Un nombre que forma parte de otro más largo («Central» en «Presupuestos de Central») solo
     cuenta si aparece también suelto."""
     restante = texto
     vistas: list[Herramienta] = []
     for h in sorted(herramientas, key=lambda h: len(h.nombre), reverse=True):
-        patron = re.compile(rf"(?<!\w){re.escape(h.nombre)}(?!\w)", re.IGNORECASE)
+        patron = _patron(h.nombre)
         if patron.search(restante):
             vistas.append(h)
             restante = patron.sub(" ", restante)
@@ -78,6 +98,15 @@ def _prompt(texto: str, vistas: list[Herramienta]) -> str:
     )
 
 
+def _uso_de(h: Herramienta, usos: list[Uso]) -> Uso | None:
+    """El uso que el modelo devuelve para la herramienta: el nombre exacto o uno que empiece por él
+    («Central (CRM)» cuenta como Central)."""
+    nombre = h.nombre.lower()
+    candidatos = [u for u in usos if u.herramienta.strip().lower().startswith(nombre)]
+    exactos = [u for u in candidatos if u.herramienta.strip().lower() == nombre]
+    return (exactos or candidatos or [None])[0]
+
+
 def revisar(
     llm: ClienteLLM, modelo: str, texto: str, herramientas: list[Herramienta] | None = None
 ) -> list[str]:
@@ -89,9 +118,8 @@ def revisar(
         return problemas
     with subestacion("herramientas"):
         respuesta = llm.estructurado(_prompt(texto, vistas), RevisionHerramientas, modelo)
-    por_nombre = {u.herramienta.strip().lower(): u for u in respuesta.usos}
     for h in vistas:
-        uso = por_nombre.get(h.nombre.lower())
+        uso = _uso_de(h, respuesta.usos)
         if uso is None or not uso.explicada:
             problemas.append(
                 f"Explica qué es {h.nombre} en la misma pieza, con lo que dice el catálogo: "

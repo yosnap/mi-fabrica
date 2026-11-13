@@ -98,3 +98,29 @@ def test_el_modulo_de_central_no_cuenta_como_central_suelto():
     vistas = mod.nombradas("El módulo Presupuestos de Central hace PDF.", HERRAMIENTAS)
     assert [h.nombre for h in vistas] == ["Presupuestos de Central"]
     assert mod.nombradas("La parte centralizada.", HERRAMIENTAS) == []
+
+
+def test_central_como_adjetivo_no_cuenta_como_la_herramienta():
+    assert mod.nombradas("la idea central es simple", HERRAMIENTAS) == []
+    assert mod.nombradas("El punto Central del flujo es Central.", HERRAMIENTAS)[0].nombre == (
+        "Central"
+    )
+    vistas = mod.nombradas("el módulo presupuestos de Central", HERRAMIENTAS)
+    assert [h.nombre for h in vistas] == ["Presupuestos de Central"]
+
+
+def test_costguard_se_detecta_con_espacio_guion_o_en_minusculas():
+    for texto in ("Usa Cost Guard.", "Usa cost-guard.", "Usa costguard.", "Usa COSTGUARD."):
+        assert [h.nombre for h in mod.nombradas(texto, HERRAMIENTAS)] == ["CostGuard"]
+
+
+def test_las_variantes_de_los_mods_tambien_se_bloquean():
+    llm = LLMRevision([])
+    for texto in ("Prueba ClaudeMods.", "Con Claude Mods va.", "Un mod de Claude.", "Los mods."):
+        assert mod.revisar(llm, "m", texto, HERRAMIENTAS) == [mod.SIN_MODS], texto
+    assert mod.revisar(llm, "m", "Cambia de modo y de modos.", HERRAMIENTAS) == []
+
+
+def test_la_respuesta_del_modelo_se_empareja_por_el_principio_del_nombre():
+    llm = LLMRevision([Uso(herramienta="Central (CRM)", explicada=True)])
+    assert mod.revisar(llm, "m", "Central, el CRM personal de Paulo.", HERRAMIENTAS) == []
