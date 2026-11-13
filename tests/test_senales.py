@@ -197,6 +197,7 @@ class LLMIdeas:
         self.prompt = prompt
         idea = {
             "titulo": "Agentes para quien empieza",
+            "consejo": "Dale al agente una sola tarea pequeña y cerrada antes de pedirle un proyecto",
             "gancho": "Empieza por una tarea",
             "por_que_funciona": "Dos vídeos lo muestran",
             "encaje": "Encaja con su trabajo diario",

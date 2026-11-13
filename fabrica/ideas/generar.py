@@ -3,6 +3,7 @@
 Reglas que se comprueban en código, no solo en el prompt:
 - cada idea cita como mínimo MIN_PIEZAS piezas vigiladas distintas y reales (ids que se le dieron);
 - la oferta a la comunidad es un elemento literal del catálogo de Paulo;
+- cada idea lleva un consejo concreto de al menos CONSEJO_MIN_PALABRAS palabras;
 - nada que no cumpla eso llega a guardarse.
 """
 
@@ -21,10 +22,15 @@ log = logging.getLogger("fabrica.ideas")
 MIN_PIEZAS = 2
 MAX_IDEAS = 6
 TITULO_MAX = 140
+CONSEJO_MIN_PALABRAS = 8
 
 
 class IdeaPropuesta(BaseModel):
     titulo: str
+    consejo: str = Field(
+        description="El truco concreto en una o dos frases: qué hacer, el dato o resultado que "
+        "sorprende y por qué la mayoría no lo hace"
+    )
     gancho: str = Field(
         description="Enfoque para abrir el contenido, descrito; no una frase de guion"
     )
@@ -56,7 +62,7 @@ PRIMERA_PERSONA = re.compile(
 
 
 def _en_primera_persona(idea: "IdeaPropuesta") -> bool:
-    texto = f"{idea.titulo} {idea.gancho} {idea.por_que_funciona} {idea.encaje}"
+    texto = f"{idea.titulo} {idea.consejo} {idea.gancho} {idea.por_que_funciona} {idea.encaje}"
     return PRIMERA_PERSONA.search(texto) is not None
 
 
@@ -117,6 +123,16 @@ def _prompt(
             "programa con agentes. "
         )
     oferta = "\n".join(f"- {c}" for c in catalogo)
+    consejo = (
+        "Cada idea es un consejo, no un tema: en `consejo` escribe el truco concreto en una o dos "
+        "frases (qué hacer, el dato o resultado que sorprende y por qué la mayoría no lo hace). "
+        "Descarta los consejos que ya sabe cualquiera que programa con agentes («apunta cada "
+        "intento», «revisa lo que genera», «escribe buenos prompts») y los que solo repiten lo que "
+        "dicen las piezas: el consejo tiene que aportar algo que ellas no cuentan. Si las piezas "
+        "hablan de un problema que resuelve una de las herramientas propias de Paulo que constan "
+        "en el catálogo, la idea responde con esa herramienta, la usa como `oferta` y el consejo "
+        "dice cómo resuelve ese problema según su descripción, sin atribuirle nada que no conste. "
+    )
     evitar = "\n".join(f"- {_limpio(t)}" for t in recientes) or "(ninguna todavía)"
     return (
         f"{PERFIL}\n\nNicho: {NICHO}.\n\n"
@@ -129,6 +145,7 @@ def _prompt(
         f"menos {MIN_PIEZAS} piezas de la lista (campo `piezas`, con sus ids) que muestren un patrón: "
         "mismo tema, mismo formato o mismo gancho que funciona. "
         + exigencia
+        + consejo
         + "Adáptala a su forma de trabajar, no "
         "copies el vídeo de nadie. `oferta` es un único elemento del catálogo copiado tal cual y sirve "
         "para atraer gente a la comunidad. No atribuyas a Paulo experiencias ni opiniones: describe "
@@ -172,6 +189,9 @@ def generar(
         if temas and not en_linea:
             log.warning("Idea descartada por no ir en la línea de CodeIA: %s", idea.titulo)
             continue
+        if len(idea.consejo.split()) < CONSEJO_MIN_PALABRAS:
+            log.warning("Idea descartada por no traer un consejo concreto: %s", idea.titulo)
+            continue
         if idea.oferta.strip() not in catalogo:
             log.warning("Idea descartada: la oferta no está en el catálogo: %s", idea.titulo)
             continue
@@ -181,6 +201,7 @@ def generar(
                 update={
                     "piezas": citadas,
                     "oferta": idea.oferta.strip(),
+                    "consejo": " ".join(idea.consejo.split()),
                     "puntuacion": nota,
                     "senales": sorted({i for i in idea.senales if i in ids_senales}),
                     "temas": en_linea,

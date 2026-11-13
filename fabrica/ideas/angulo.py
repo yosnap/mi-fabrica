@@ -11,6 +11,8 @@ def desde_idea(idea: IdeaGuardada, piezas: list[PiezaRef]) -> dict:
         for p in piezas
     ]
     evidencia += [f"Qué funciona: {idea.por_que_funciona}", f"Gancho de partida: {idea.gancho}"]
+    if idea.consejo:
+        evidencia.append(f"Consejo: {idea.consejo}")
     return {
         "titulo": idea.titulo,
         "por_que_ahora": idea.por_que_funciona,
@@ -20,5 +22,6 @@ def desde_idea(idea: IdeaGuardada, piezas: list[PiezaRef]) -> dict:
         "piezas": [{"autor": p.autor, "titulo": p.titulo, "url": p.url} for p in piezas],
         "puntuacion": idea.puntuacion,
         "oferta": idea.oferta,
+        "consejo": idea.consejo,
         "idea_id": idea.id,
     }

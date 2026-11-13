@@ -7,6 +7,7 @@ from fabrica.ideas.repositorio import PiezaRef
 from fabrica.ideas.servicio import texto_idea
 
 CATALOGO = ["Comunidad CodeIA", "Workshops y directos de CodeIA"]
+CONSEJO = "Pide al agente que escriba primero el test que falla y la mitad de los cambios sobran"
 
 
 def pieza(i: int, titulo: str = "Curso de Claude") -> PiezaRef:
@@ -14,10 +15,14 @@ def pieza(i: int, titulo: str = "Curso de Claude") -> PiezaRef:
 
 
 def idea(
-    piezas: list[int], oferta: str = "Comunidad CodeIA", titulo: str = "Idea"
+    piezas: list[int],
+    oferta: str = "Comunidad CodeIA",
+    titulo: str = "Idea",
+    consejo: str = CONSEJO,
 ) -> IdeaPropuesta:
     return IdeaPropuesta(
         titulo=titulo,
+        consejo=consejo,
         gancho="g",
         por_que_funciona="p",
         encaje="e",
@@ -219,3 +224,38 @@ def test_sin_fichero_de_temas_las_ideas_se_generan_como_antes():
     llm = LLMFalso([idea([1, 2])])
     assert len(generar(llm, "m", [pieza(1), pieza(2)], CATALOGO, [])) == 1
     assert "temas_codeia" not in llm.prompt
+
+
+def test_una_idea_sin_consejo_concreto_se_descarta_y_el_prompt_lo_pide():
+    llm = LLMFalso(
+        [
+            idea([1, 2], titulo="Con consejo"),
+            idea([1, 2], titulo="Vacío", consejo="  "),
+            idea([1, 2], titulo="Obvio", consejo="Apunta cada intento que hagas"),
+        ]
+    )
+    res = generar(llm, "m", [pieza(1), pieza(2)], CATALOGO, [])
+    assert [i.titulo for i in res] == ["Con consejo"] and res[0].consejo == CONSEJO
+    assert "Cada idea es un consejo, no un tema" in llm.prompt
+    assert "herramientas propias de Paulo" in llm.prompt
+
+
+def test_el_consejo_se_guarda_con_la_idea_y_se_ve_en_telegram(monkeypatch):
+    servicio, guardadas, a = _preparar_servicio(monkeypatch, [idea([1, 2])], None)
+    servicio.generar_ideas(a)
+    assert guardadas[0][-1] == CONSEJO
+    texto = texto_idea(1, idea([1, 2]), {1: pieza(1), 2: pieza(2)})
+    assert f"Consejo: {CONSEJO}" in texto
+
+
+def test_el_consejo_pasa_al_angulo_y_una_idea_vieja_sigue_sirviendo():
+    from fabrica.ideas.angulo import desde_idea
+    from fabrica.ideas.repositorio import IdeaGuardada
+
+    piezas = [pieza(1), pieza(2)]
+    nueva = IdeaGuardada(7, "T", "G", "P", "E", "Comunidad CodeIA", 8, [1, 2], "guardada", CONSEJO)
+    a = desde_idea(nueva, piezas)
+    assert a["consejo"] == CONSEJO and f"Consejo: {CONSEJO}" in a["evidencia"]
+    vieja = IdeaGuardada(8, "T", "G", "P", "E", "Comunidad CodeIA", 8, [1, 2], "guardada")
+    b = desde_idea(vieja, piezas)
+    assert b["consejo"] is None and not any(e.startswith("Consejo:") for e in b["evidencia"])

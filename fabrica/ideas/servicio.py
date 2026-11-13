@@ -44,6 +44,7 @@ def texto_idea(
     cabecera = f"Idea {posicion}" + (f" de {total}" if total else "") + f" · {idea.puntuacion}/10"
     return (
         f"{cabecera}\n{idea.titulo}\n\n"
+        f"Consejo: {_recorte(idea.consejo)}\n\n"
         f"Gancho: {_recorte(idea.gancho)}\n\n"
         f"Por qué funciona: {_recorte(idea.por_que_funciona)}\n\n"
         f"Cómo encaja contigo: {_recorte(idea.encaje)}\n\n"
@@ -91,6 +92,7 @@ def generar_ideas(a: Settings) -> str:
             idea.puntuacion,
             idea.piezas,
             idea.senales,
+            idea.consejo,
         )
         if bot is None:
             continue
