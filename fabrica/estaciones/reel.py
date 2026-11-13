@@ -12,6 +12,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from fabrica.calidad import hechos as calidad_hechos
+from fabrica.calidad import herramientas as calidad_herramientas
 from fabrica.calidad.exigencia import exigir
 from fabrica.estilo import bloque_estilo
 from fabrica.llm.clientes import ClienteLLM
@@ -240,11 +241,47 @@ def _problemas(
     hechos: list[str] | None,
     estricto: bool = True,
 ) -> list[str]:
-    """Reglas del texto y, si se dan los hechos, primera persona sin respaldo en lo que dirá la voz."""
+    """Reglas del texto, herramientas de Paulo bien explicadas y, si se dan los hechos, primera
+    persona sin respaldo en lo que dirá la voz."""
     problemas = revisar(texto, estricto)
+    problemas += calidad_herramientas.revisar(llm, modelo_revision, texto_hablado(texto))
     if hechos is not None:
         problemas += calidad_hechos.revisar(llm, modelo_revision, texto_hablado(texto), hechos)
     return problemas
+
+
+def _bloque_consejo(consejo: str | None) -> str:
+    """Con consejo, el reel lo enseña a él; sin consejo, elige una idea del carrusel."""
+    if not consejo:
+        return (
+            "Escribe el guion hablado de un reel vertical de alrededor de un minuto que explique "
+            "UNA sola idea del carrusel, la más fácil de entender para alguien que no sabe del "
+            "tema. Deja fuera el resto aunque sea interesante: no hace falta cubrir el carrusel. "
+        )
+    limpio = " ".join(consejo.replace("<", " ").replace(">", " ").split())
+    return (
+        f"Consejo del día, el que enseña este reel:\n<consejo>\n{limpio}\n</consejo>\n\n"
+        "Escribe el guion hablado de un reel vertical de alrededor de un minuto que parte de ese "
+        "consejo y enseña solo eso. Estructura: en los primeros segundos, el resultado o el dato "
+        "del consejo; después, el consejo enseñado con claridad; luego, UN paso concreto para "
+        "probarlo hoy. Sin saludos a mitad del vídeo y sin ejemplos genéricos de relleno: todo "
+        "sirve para entender o aplicar el consejo. El guion y el carrusel solo dan contexto. "
+    )
+
+
+def _orden(consejo: str | None) -> str:
+    if consejo:
+        return (
+            "Cómo explicarlo, en este orden: el gancho, con el resultado o el dato del consejo; "
+            "el consejo, dicho con palabras llanas, y por qué la mayoría no lo hace; UN caso "
+            "práctico contado paso a paso que enseña a aplicarlo; el paso para probarlo hoy; "
+        )
+    return (
+        "Cómo explicarlo, en este orden: el gancho; qué es, con tres o cuatro ejemplos concretos "
+        "de lo que permite hacer; la idea o el criterio que hay que quedarse; UN caso práctico "
+        "contado paso a paso, de principio a fin, que cualquiera pueda copiar; qué hacer ahora "
+        "(una acción pequeña para esta semana); "
+    )
 
 
 def redactar_reel(
@@ -254,28 +291,27 @@ def redactar_reel(
     diapositivas: list[str],
     hechos: list[str] | None = None,
     modelo_revision: str | None = None,
+    consejo: str | None = None,
 ) -> TextoReel:
     """Elige la idea y escribe lo que dirá la voz; si incumple las reglas, reintenta con los motivos.
 
-    `hechos` activa el revisor de primera persona (None lo omite; [] bloquea toda vivencia)."""
+    `hechos` activa el revisor de primera persona (None lo omite; [] bloquea toda vivencia).
+    `consejo` es el de la idea de la corrida: si llega, el reel se construye sobre él."""
     listado = "\n".join(f"{i}. {d}" for i, d in enumerate(diapositivas, 1))
     base = (
-        f"{PERFIL}\n{bloque_estilo()}{calidad_hechos.bloque_prompt(hechos)}\nGuion del vídeo largo:\n{teleprompter}\n\n"
+        f"{PERFIL}\n{bloque_estilo()}{calidad_hechos.bloque_prompt(hechos)}"
+        f"{calidad_herramientas.bloque_prompt()}\nGuion del vídeo largo:\n{teleprompter}\n\n"
         f"Diapositivas del carrusel:\n{listado}\n\n"
-        "Escribe el guion hablado de un reel vertical de alrededor de un minuto que explique UNA "
-        "sola idea del carrusel, la más fácil de entender para alguien que no sabe del tema. Deja "
-        "fuera el resto aunque sea interesante: no hace falta cubrir el carrusel. Entre "
-        f"{PALABRAS_MIN} y {PALABRAS_MAX} palabras en total.\n\n"
+        + _bloque_consejo(consejo)
+        + f"Entre {PALABRAS_MIN} y {PALABRAS_MAX} palabras en total.\n\n"
         "Primero los ganchos: escribe tres distintos para abrir (una pregunta, un dato que "
         "sorprende, una afirmación que rompe una creencia), de 3 a 8 palabras cada uno, y quédate "
         "con el mejor como título, copiado tal cual. En los primeros tres segundos tiene que "
         "quedar claro de qué va y por qué le importa a quien lo oye. El guion arranca con ese "
         "gancho dicho en voz alta y, en la frase siguiente, explica con palabras llanas qué es "
         "eso antes de nada más.\n\n"
-        "Cómo explicarlo, en este orden: el gancho; qué es, con tres o cuatro ejemplos concretos "
-        "de lo que permite hacer; la idea o el criterio que hay que quedarse; UN caso práctico "
-        "contado paso a paso, de principio a fin, que cualquiera pueda copiar; qué hacer ahora "
-        "(una acción pequeña para esta semana); y el cierre corto y natural en dos frases: primero "
+        + _orden(consejo)
+        + "y el cierre corto y natural en dos frases: primero "
         "una pregunta que diga lo que gana quien sigue, que nombre los trucos, las guías y Claude "
         "(«¿Quieres más trucos y guías para usar Claude en tus desarrollos?»; no la acortes) y "
         f"luego la invitación: pásate por {WEB} y únete a nuestra comunidad en Discord (di "
