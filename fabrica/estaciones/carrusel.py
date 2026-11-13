@@ -225,6 +225,7 @@ def _problemas_totales(
     holgura: float = 1.0,
 ) -> list[str]:
     problemas = revisar(c, holgura)
+    problemas += calidad_herramientas.revisar(llm, modelo_revision, texto_visible(c))
     if hechos is not None:
         problemas += calidad_hechos.revisar(llm, modelo_revision, texto_visible(c), hechos)
     return problemas
@@ -287,7 +288,7 @@ def redactar_carrusel(
             # El primero solo era monótono: mejor repetitivo que perderlo por un reintento peor.
             log.warning("El reintento por monotonía salió peor; se conserva el primero")
             return carrusel
-        solo_largo = problemas == revisar(carrusel)  # sin problemas de hechos
+        solo_largo = problemas == revisar(carrusel)  # sin problemas de hechos ni de herramientas
         if pendientes and solo_largo and not revisar(carrusel, HOLGURA):
             # El primero solo se pasaba un poco de largo: se pinta igual, con la letra más pequeña.
             log.warning("El reintento salió peor; se conserva el primero, que cabe con holgura")
