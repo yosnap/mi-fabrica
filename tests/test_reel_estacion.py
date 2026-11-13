@@ -146,3 +146,36 @@ def test_el_primer_intento_exige_que_cada_elemento_tenga_sus_palabras():
     llm = LLM(regular, guion())
     redactar_reel(llm, "m", "guion", ["a"])
     assert len(llm.prompts) == 2 and "Analiza" in llm.prompts[1]
+
+
+def test_con_consejo_el_prompt_del_reel_parte_de_el():
+    llm = LLM(guion())
+    consejo = "Pide al agente el test que falla antes del código y no toques nada hasta verlo"
+    redactar_reel(llm, "m", "guion", ["a"], consejo=consejo)
+    p = llm.prompts[0]
+    assert f"<consejo>\n{consejo}\n</consejo>" in p
+    assert "Sin saludos a mitad del vídeo" in p and "UN paso concreto para probarlo hoy" in p
+    assert "tres o cuatro ejemplos concretos" not in p
+    assert "entre 130 y 175" not in p and "Entre 130 y 175 palabras" in p
+
+
+def test_sin_consejo_el_reel_elige_una_idea_del_carrusel_como_antes():
+    llm = LLM(guion())
+    redactar_reel(llm, "m", "guion", ["a"])
+    assert "UNA sola idea del carrusel" in llm.prompts[0] and "<consejo>" not in llm.prompts[0]
+
+
+def test_el_reel_que_nombra_los_mods_no_pasa():
+    t = guion()
+    t.escenas[1].texto += " Lo vigilan los Claude Mods."
+    with pytest.raises(ErrorCalidad, match="Claude Mods"):
+        redactar_reel(LLM(t, t), "m", "guion", ["a"])
+
+
+def test_con_un_consejo_sobre_algo_que_no_se_descarga_no_se_pide_probarlo_hoy():
+    llm = LLM(guion())
+    consejo = "Guarda tus presupuestos en Central y pídeselos a Claude por MCP cuando los necesites"
+    redactar_reel(llm, "m", "guion", ["a"], consejo=consejo)
+    p = llm.prompts[0]
+    assert "probarlo hoy" not in p
+    assert "sin pedirle que instale ni descargue Central" in p

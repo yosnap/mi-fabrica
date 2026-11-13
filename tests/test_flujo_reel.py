@@ -32,7 +32,7 @@ def test_con_reel_se_envia_el_video_una_vez_y_se_muestra_su_texto(monkeypatch):
 def test_si_el_reel_falla_se_avisa_y_la_corrida_sigue(monkeypatch):
     reg = _con_produccion(monkeypatch)
 
-    def roto(run_id):
+    def roto(run_id, consejo=None):
         raise RuntimeError("ElevenLabs caído")
 
     monkeypatch.setattr(flujo, "producir_reel", roto)
@@ -77,9 +77,26 @@ def test_el_paso_de_video_solo_envia_el_video(monkeypatch, tmp_path):
 def test_cancelar_el_flujo_no_se_confunde_con_un_fallo_del_reel(monkeypatch):
     _con_produccion(monkeypatch)
 
-    def cancelado(run_id):
+    def cancelado(run_id, consejo=None):
         raise flujo.CANCELACIONES[0]("r1")
 
     monkeypatch.setattr(flujo, "producir_reel", cancelado)
     with pytest.raises(flujo.CANCELACIONES):
         _corrida()
+
+
+def test_la_corrida_pasa_el_consejo_de_la_idea_al_reel(monkeypatch):
+    _con_produccion(monkeypatch)
+    consejo = "Pide al agente el test que falla antes del código y no toques nada hasta verlo"
+    monkeypatch.setattr(
+        flujo, "elegir_idea", lambda r: {"titulo": "T", "fuentes": [], "consejo": consejo}
+    )
+    recibidos = []
+
+    def reel(run_id, consejo=None):
+        recibidos.append(consejo)
+        raise RuntimeError("sin reel en este test")
+
+    monkeypatch.setattr(flujo, "producir_reel", reel)
+    assert _corrida() == "rechazado"
+    assert recibidos == [consejo]

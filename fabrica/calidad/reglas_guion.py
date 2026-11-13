@@ -3,6 +3,9 @@
 import re
 import unicodedata
 
+from fabrica.calidad.herramientas import patron_de_nombre
+from fabrica.ideas.catalogo import Herramienta, herramientas_propias
+
 PALABRAS_MIN = 700
 PALABRAS_MAX = 1400
 HOOK_MAX_PALABRAS = 25
@@ -54,13 +57,32 @@ def _raiz(palabra: str) -> str:
     return rf"\b{re.escape(palabra[:-1])}"
 
 
-def oferta_sin_decir(cierre: str, oferta: str) -> list[str]:
+def nombre_de_herramienta(oferta: str, herramientas: list[Herramienta] | None = None) -> str | None:
+    """El nombre de la herramienta propia si la oferta es su línea del catálogo; None si no lo es."""
+    nombre = oferta.partition(":")[0].strip()
+    lista = herramientas_propias() if herramientas is None else herramientas
+    for h in lista:
+        if h.nombre == nombre and h.descripcion in oferta:
+            return h.nombre
+    return None
+
+
+def oferta_sin_decir(
+    cierre: str, oferta: str, herramientas: list[Herramienta] | None = None
+) -> list[str]:
     """Lo que falta de la oferta en el cierre; vacío si la dice.
 
     Basta con más de la mitad de sus palabras con peso, y vale la misma raíz: «programar» cuenta
     si el cierre dice «programando», pero «code» no cuenta por «codeia». Una oferta sin palabras con peso
-    («IA») tiene que aparecer tal cual.
+    («IA») tiene que aparecer tal cual. Si la oferta es una herramienta propia, basta con su nombre:
+    la descripción del catálogo no se recita en el cierre.
     """
+    nombre = nombre_de_herramienta(oferta, herramientas)
+    if nombre:
+        # Vale cualquier variante que acepta el detector («Cost Guard», «cost-guard»…).
+        return (
+            [] if patron_de_nombre(nombre).search(cierre) else oferta_sin_decir(cierre, nombre, [])
+        )
     claves, dicho = palabras_de_oferta(oferta), _llano(cierre)
     if not claves:
         literal = rf"\b{re.escape(_llano(oferta).strip())}\b"

@@ -308,3 +308,23 @@ def test_tras_el_reintento_un_texto_algo_largo_no_tumba_el_carrusel_y_se_pinta_e
     # Si el primero solo era algo largo y el reintento sale peor, vale el primero.
     c = redactar_carrusel(LLM(con_apoyo(121), _carrusel(1)), "m", "guion")
     assert len(c.diapositivas) == 6
+
+
+def test_el_carrusel_que_nombra_los_mods_se_reintenta_y_no_pasa():
+    from fabrica.calidad.exigencia import ErrorCalidad
+
+    con_mods = _carrusel()
+    con_mods.diapositivas[1] = Diapositiva(titulo="Usa los mods", texto="Apoyo breve.")
+
+    class LLM:
+        def __init__(self):
+            self.prompts = []
+
+        def estructurado(self, prompt, esquema, modelo, max_tokens=2048):
+            self.prompts.append(prompt)
+            return con_mods
+
+    llm = LLM()
+    with pytest.raises(ErrorCalidad, match="Claude Mods"):
+        redactar_carrusel(llm, "m", "guion")
+    assert len(llm.prompts) == 2 and "Claude Mods" in llm.prompts[1]

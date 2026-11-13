@@ -380,10 +380,11 @@ def publicar(run_id: str, titulo: str) -> dict:
 
 
 @DBOS.step(retries_allowed=True, max_attempts=2, interval_seconds=30)
-def producir_reel(run_id: str) -> dict:
+def producir_reel(run_id: str, consejo: str | None = None) -> dict:
     """Locución, voz, subtítulos y montaje del reel. Reutiliza la voz ya guardada si un intento
-    anterior llegó a generarla, así que un reintento no vuelve a gastar créditos de ElevenLabs."""
-    r = montar_reel(run_id)
+    anterior llegó a generarla, así que un reintento no vuelve a gastar créditos de ElevenLabs.
+    El reel se construye sobre el consejo de la idea, si lo trae."""
+    r = montar_reel(run_id, consejo=consejo)
     return {
         "ruta": str(r.ruta),
         "duracion": round(r.duracion, 1),
@@ -477,10 +478,10 @@ def _aviso(paso: Callable[..., bool], *args: object) -> bool:
         return False
 
 
-def _reel_no_fatal(run_id: str) -> dict | None:
+def _reel_no_fatal(run_id: str, consejo: str | None = None) -> dict | None:
     """Produce el reel. Si falla se anota y se avisa; la corrida sigue sin reel."""
     try:
-        return producir_reel(run_id)
+        return producir_reel(run_id, consejo)
     except CANCELACIONES:
         raise
     except Exception as e:  # noqa: BLE001 - el reel es opcional: nunca tumba un paquete ya producido
@@ -632,7 +633,7 @@ def _corrida(run_id: str, fecha: str) -> str:
         _aviso(enviar_mensaje, run_id, miniaturas["resumen"])
     guia = producir_guia(run_id, elegido["titulo"], elegido["fuentes"])
     _aviso(enviar_documento, run_id, guia["ruta"], f"Guía en PDF: {guia['titulo']}")
-    reel = _reel_no_fatal(run_id)
+    reel = _reel_no_fatal(run_id, elegido.get("consejo"))
     if reel:
         _aviso(
             enviar_video,

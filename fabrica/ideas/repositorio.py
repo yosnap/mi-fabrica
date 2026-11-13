@@ -28,6 +28,7 @@ class IdeaGuardada:
     puntuacion: int
     piezas: list[int]
     estado: str
+    consejo: str | None = None  # las ideas anteriores al consejo no lo tienen
 
 
 def piezas_candidatas(dias: int = 60, limite: int = 40) -> list[PiezaRef]:
@@ -68,12 +69,24 @@ def guardar(
     puntuacion: int,
     piezas: list[int],
     senales: list[int] | None = None,
+    consejo: str | None = None,
 ) -> int:
     with conexion() as con:
         fila = con.execute(
-            "insert into fabrica.ideas (titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, senales)"
-            " values (%s, %s, %s, %s, %s, %s, %s, %s) returning id",
-            (titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, senales or []),
+            "insert into fabrica.ideas"
+            " (titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, senales, consejo)"
+            " values (%s, %s, %s, %s, %s, %s, %s, %s, %s) returning id",
+            (
+                titulo,
+                gancho,
+                por_que_funciona,
+                encaje,
+                oferta,
+                puntuacion,
+                piezas,
+                senales or [],
+                consejo,
+            ),
         ).fetchone()
     return int(fila[0])
 
@@ -105,7 +118,7 @@ def retirar(idea_id: int) -> bool:
 def por_estado(estado: str) -> list[IdeaGuardada]:
     with conexion() as con:
         filas = con.execute(
-            "select id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, estado"
+            "select id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, estado, consejo"
             " from fabrica.ideas where estado = %s order by puntuacion desc, id desc",
             (estado,),
         ).fetchall()
@@ -113,10 +126,12 @@ def por_estado(estado: str) -> list[IdeaGuardada]:
 
 
 def tomar_para_produccion(run_id: str) -> IdeaGuardada | None:
-    """Reserva la idea guardada mejor puntuada para esta corrida. None si no hay ninguna."""
+    """Reserva la idea guardada mejor puntuada para esta corrida. None si no hay ninguna.
+
+    Las ideas con consejo van antes que las antiguas sin él, aunque puntúen menos."""
     with conexion() as con:
         previa = con.execute(
-            "select id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, estado"
+            "select id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, estado, consejo"
             " from fabrica.ideas where run_id = %s and estado = 'producida'",
             (run_id,),
         ).fetchone()
@@ -127,9 +142,10 @@ def tomar_para_produccion(run_id: str) -> IdeaGuardada | None:
             update fabrica.ideas set estado = 'producida', run_id = %s, producida_en = now()
             where id = (
               select id from fabrica.ideas where estado = 'guardada'
-              order by puntuacion desc, id limit 1 for update skip locked
+              order by (consejo is null), puntuacion desc, id limit 1 for update skip locked
             )
-            returning id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, estado
+            returning id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, estado,
+              consejo
             """,
             (run_id,),
         ).fetchone()

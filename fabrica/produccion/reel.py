@@ -56,10 +56,13 @@ def _voz_guardada(carpeta: Path) -> tuple[TextoReel, Voz] | None:
     return texto, Voz(audio.read_bytes(), palabras, d["caracteres"])
 
 
-def producir_reel(run_id: str, nueva_voz: bool = False) -> ResultadoReel:
+def producir_reel(
+    run_id: str, nueva_voz: bool = False, consejo: str | None = None
+) -> ResultadoReel:
     """Rehace el reel de una corrida existente; repetirlo sustituye el anterior.
 
     Reutiliza el texto y la voz ya generados (no gasta créditos) salvo que se pida `nueva_voz`.
+    `consejo` es el de la idea de la corrida: si llega, el guion del reel se construye sobre él.
     """
     ajustes = cargar()
     # El carrusel solo da contexto al guion: el reel ya no enseña sus diapositivas.
@@ -83,6 +86,7 @@ def producir_reel(run_id: str, nueva_voz: bool = False) -> ResultadoReel:
                 repo.teleprompter_final(run_id),
                 descripciones,
                 hechos=calidad_hechos.elementos(),
+                consejo=consejo,
             )
             hablada = sintetizar(para_voz(" ".join(f.strip() for f in texto.fragmentos)), ajustes)
             voz = Voz(hablada.audio, restaurar(hablada.palabras), hablada.caracteres)

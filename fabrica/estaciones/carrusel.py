@@ -9,6 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from fabrica.calidad import hechos as calidad_hechos
+from fabrica.calidad import herramientas as calidad_herramientas
 from fabrica.calidad.exigencia import exigir
 from fabrica.llm.clientes import ClienteLLM
 from fabrica.marca import WEB
@@ -224,6 +225,7 @@ def _problemas_totales(
     holgura: float = 1.0,
 ) -> list[str]:
     problemas = revisar(c, holgura)
+    problemas += calidad_herramientas.revisar(llm, modelo_revision, texto_visible(c))
     if hechos is not None:
         problemas += calidad_hechos.revisar(llm, modelo_revision, texto_visible(c), hechos)
     return problemas
@@ -240,7 +242,8 @@ def redactar_carrusel(
 
     `hechos` activa el revisor de primera persona (None lo omite; [] bloquea toda vivencia)."""
     base = (
-        f"{PERFIL}{calidad_hechos.bloque_prompt(hechos)}\nGuion del vídeo largo:\n{teleprompter}\n\n"
+        f"{PERFIL}{calidad_hechos.bloque_prompt(hechos)}{calidad_herramientas.bloque_prompt()}"
+        f"\nGuion del vídeo largo:\n{teleprompter}\n\n"
         f"Convierte el guion en un carrusel de {DIAPOSITIVAS_MIN} a {DIAPOSITIVAS_MAX} diapositivas "
         "para redes. La primera es el gancho (una promesa concreta, no un título genérico). Cada "
         "una defiende una sola idea. La última invita a la comunidad con "
@@ -285,7 +288,7 @@ def redactar_carrusel(
             # El primero solo era monótono: mejor repetitivo que perderlo por un reintento peor.
             log.warning("El reintento por monotonía salió peor; se conserva el primero")
             return carrusel
-        solo_largo = problemas == revisar(carrusel)  # sin problemas de hechos
+        solo_largo = problemas == revisar(carrusel)  # sin problemas de hechos ni de herramientas
         if pendientes and solo_largo and not revisar(carrusel, HOLGURA):
             # El primero solo se pasaba un poco de largo: se pinta igual, con la letra más pequeña.
             log.warning("El reintento salió peor; se conserva el primero, que cabe con holgura")

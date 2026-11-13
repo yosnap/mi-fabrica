@@ -72,7 +72,7 @@ class Registro:
         poner(
             flujo,
             "producir_reel",
-            lambda r: {
+            lambda r, consejo=None: {
                 "ruta": "reel.mp4",
                 "duracion": 41.4,
                 "caracteres_voz": 500,

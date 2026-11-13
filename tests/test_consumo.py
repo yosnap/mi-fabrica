@@ -7,6 +7,7 @@ import httpx
 import pytest
 from pydantic import BaseModel
 
+from fabrica.estado.repositorio import guardar_consumo as guardar_consumo_real
 from fabrica.llm import consumo
 from fabrica.llm.clientes import ClienteAnthropic, ClienteOpenAICompat
 from fabrica.llm.consumo import atribuir, calcular_coste, subestacion
@@ -26,7 +27,7 @@ def guardados(monkeypatch):
 
 
 def test_todos_los_modelos_configurados_tienen_precio():
-    for proveedor in ("anthropic", "openrouter"):
+    for proveedor in ("claude_sdk", "anthropic", "openrouter"):
         for modelo in MODELOS[proveedor].values():
             assert modelo in consumo.PRECIOS_USD_POR_MILLON
 
@@ -47,9 +48,24 @@ def test_sin_precio_o_sin_uso_el_coste_es_null():
     assert calcular_coste(modelo, 5, None) is None
 
 
-def test_sin_contexto_de_corrida_no_se_registra_nada(guardados):
+def test_fuera_de_corrida_se_registra_sin_run_id(guardados):
     consumo.registrar_uso("m", 1, 2)
-    assert guardados == []
+    with subestacion("panel"):
+        consumo.registrar_uso("m", 3, 4)
+    assert [(f[0], f[1], f[3], f[4]) for f in guardados] == [
+        (None, "fuera_de_corrida", 1, 2),
+        (None, "panel", 3, 4),
+    ]
+
+
+def test_fuera_de_corrida_sin_la_migracion_aplicada_solo_avisa(monkeypatch, caplog):
+    def sin_migracion(*a):
+        raise RuntimeError('null value in column "run_id" violates not-null constraint')
+
+    monkeypatch.setattr("fabrica.estado.repositorio.guardar_consumo", sin_migracion)
+    with caplog.at_level("WARNING", logger="fabrica.consumo"):
+        consumo.registrar_uso("m", 1, 2)  # no lanza
+    assert "No se pudo registrar el consumo" in caplog.text
 
 
 def test_se_atribuye_a_la_corrida_y_estacion_y_la_subestacion_solo_cambia_el_nombre(guardados):
@@ -58,11 +74,12 @@ def test_se_atribuye_a_la_corrida_y_estacion_y_la_subestacion_solo_cambia_el_nom
         with subestacion("juez_guion"):
             consumo.registrar_uso("modelo-x", 1, 2)
         consumo.registrar_uso("modelo-x", 3, 4)
-    consumo.registrar_uso("modelo-x", 5, 6)  # fuera del bloque: sin atribución
+    consumo.registrar_uso("modelo-x", 5, 6)  # fuera del bloque: sin corrida
     assert [(f[0], f[1], f[3], f[4]) for f in guardados] == [
         ("r1", "guion", 10, 20),
         ("r1", "juez_guion", 1, 2),
         ("r1", "guion", 3, 4),
+        (None, "fuera_de_corrida", 5, 6),
     ]
     assert guardados[0][5] is None  # modelo sin precio: nunca se inventa el coste
 
@@ -75,6 +92,41 @@ def test_un_fallo_al_registrar_no_tumba_la_llamada(monkeypatch, caplog):
     with caplog.at_level("WARNING", logger="fabrica.consumo"), atribuir("r1", "guion"):
         consumo.registrar_uso("m", 1, 2)  # no lanza
     assert "No se pudo registrar el consumo" in caplog.text
+
+
+def test_un_fallo_de_conexion_avisa_sin_el_host_ni_el_usuario(monkeypatch, caplog):
+    import psycopg
+
+    def sin_base(*a):
+        raise psycopg.OperationalError('connection to server at "pooler.test", user "usuario.x"')
+
+    monkeypatch.setattr("fabrica.estado.repositorio.guardar_consumo", sin_base)
+    with caplog.at_level("WARNING", logger="fabrica.consumo"):
+        consumo.registrar_uso("m", 1, 2)  # no lanza
+    assert "OperationalError" in caplog.text
+    assert "pooler.test" not in caplog.text and "usuario.x" not in caplog.text
+
+
+def test_fuera_de_corrida_se_guarda_con_un_solo_intento_corto(monkeypatch):
+    from contextlib import contextmanager
+
+    from fabrica.estado import repositorio as repo
+
+    llamadas: list[dict] = []
+
+    @contextmanager
+    def conexion_falsa(**k):
+        llamadas.append(k)
+        yield SimpleNamespace(execute=lambda *a: None)
+
+    monkeypatch.setattr(repo, "conexion", conexion_falsa)
+    guardar_consumo_real(None, "fuera_de_corrida", "m", 1, 2, None)
+    guardar_consumo_real("r1", "guion", "m", 1, 2, None)
+    assert llamadas == [{"intentos": 1, "espera": 3}, {}]
+
+
+def test_el_consumo_de_la_suscripcion_no_tiene_coste():
+    assert calcular_coste("suscripcion/claude-sonnet-5-5", 1000, 1000) is None
 
 
 def _openai(cuerpo: dict) -> ClienteOpenAICompat:

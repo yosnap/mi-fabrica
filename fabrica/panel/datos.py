@@ -21,13 +21,13 @@ def _bloque(nombre: str, calcular) -> Any:
 
 def configuracion(a: Settings) -> list[tuple[str, bool]]:
     """Qué está definido, nunca su valor."""
-    from fabrica.settings import proveedor_activo
+    from fabrica.settings import proveedor_listo
 
     return [
         ("Base de datos", bool(a.database_url)),
         (
             f"Clave del proveedor activo ({a.llm_proveedor or 'sin elegir'})",
-            bool(proveedor_activo(a)[1]),
+            proveedor_listo(a),
         ),
         ("Bot de Telegram", bool(a.telegram_bot_token and a.telegram_chat_id is not None)),
         ("Clave de YouTube", bool(a.youtube_api_key)),
