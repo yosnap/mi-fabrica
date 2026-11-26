@@ -19,6 +19,7 @@ from fabrica.orquestacion.eventos import (
 )
 from fabrica.perfiles.ficha import PERFIL_POR_DEFECTO
 from fabrica.perfiles.ficha import activo as perfil_activo
+from fabrica.perfiles.ficha import cargar as cargar_ficha
 from fabrica.settings import FICHERO_USUARIO, cargar, proveedor_listo
 
 app = typer.Typer(help="Fábrica de contenido automática.")
@@ -92,9 +93,10 @@ def estado() -> None:
             )
             for estacion, importe in por_estacion.items():
                 typer.echo(f"      {estacion}: {formatear_usd(importe)}")
-        typer.echo(
-            f"Coste acumulado hoy: {formatear_usd(coste_del_dia(datetime.now(zona).date(), a.zona_horaria))}"
-        )
+        gastado_hoy = coste_del_dia(datetime.now(zona).date(), a.zona_horaria)
+        tope = cargar_ficha().tope_diario_usd
+        limite = f" de {formatear_usd(tope)}" if tope is not None else ""
+        typer.echo(f"Coste acumulado hoy: {formatear_usd(gastado_hoy)}{limite}")
         from fabrica.vigilancia import repositorio as competencia
 
         try:
