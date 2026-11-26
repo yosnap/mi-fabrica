@@ -3,7 +3,9 @@
 from dataclasses import dataclass
 from datetime import datetime
 
-from fabrica.estado.repositorio import conexion, perfil_activo
+from fabrica.estado.repositorio import conexion
+from fabrica.orquestacion.eventos import perfil_de_run_id
+from fabrica.perfiles.ficha import activo as perfil_activo
 
 
 @dataclass(frozen=True)
@@ -149,7 +151,7 @@ def tomar_para_produccion(run_id: str) -> IdeaGuardada | None:
             returning id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, estado,
               consejo
             """,
-            (run_id, perfil_activo()),
+            (run_id, perfil_de_run_id(run_id)),
         ).fetchone()
     return IdeaGuardada(*fila) if fila else None
 

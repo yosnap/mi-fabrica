@@ -2,7 +2,8 @@
 
 from datetime import datetime
 
-from fabrica.estado.repositorio import conexion, perfil_activo
+from fabrica.estado.repositorio import conexion
+from fabrica.perfiles.ficha import activo as perfil_activo
 from fabrica.vigilancia.modelos import Candidato, Competidor, Pieza
 
 ESTADOS = ("propuesto", "aprobado", "descartado")

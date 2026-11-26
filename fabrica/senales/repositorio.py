@@ -1,6 +1,7 @@
 """Señales del mercado guardadas en Supabase."""
 
-from fabrica.estado.repositorio import conexion, perfil_activo
+from fabrica.estado.repositorio import conexion
+from fabrica.perfiles.ficha import activo as perfil_activo
 from fabrica.senales.modelos import TIPOS, Senal, SenalRef
 
 
