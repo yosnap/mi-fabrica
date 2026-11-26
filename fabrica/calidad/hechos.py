@@ -9,8 +9,12 @@ from pydantic import BaseModel, Field
 
 from fabrica.llm.clientes import ClienteLLM
 from fabrica.llm.consumo import subestacion
+from fabrica.perfiles import ficha
 
-RUTA = Path(__file__).resolve().parents[2] / "docs" / "hechos-paulo.md"
+
+def ruta() -> Path:
+    return ficha.fichero("hechos.md")
+
 
 # Marcas de primera persona (singular y plural) que obligan a clasificar la frase.
 PRIMERA_PERSONA = re.compile(
@@ -73,13 +77,14 @@ def _experiencia_de_paulo(frase: str) -> bool:
     return bool(EXPERIENCIA.search(frase) or habitual) and not al_espectador
 
 
-def elementos(ruta: Path = RUTA) -> list[str]:
+def elementos(fichero: Path | None = None) -> list[str]:
     """Hechos del fichero: las líneas que empiezan por «- »."""
-    if not ruta.exists():
+    fichero = fichero or ruta()
+    if not fichero.exists():
         return []
     return [
         linea[2:].strip()
-        for linea in ruta.read_text(encoding="utf-8").splitlines()
+        for linea in fichero.read_text(encoding="utf-8").splitlines()
         if linea.startswith("- ") and linea[2:].strip()
     ]
 

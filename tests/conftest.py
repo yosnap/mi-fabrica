@@ -1,3 +1,5 @@
+from pathlib import Path
+
 """Ajustes comunes: los tests nunca leen ni escriben los ficheros reales del panel de Paulo."""
 
 import pytest
@@ -22,3 +24,48 @@ def _consumo_sin_base_de_datos(request, monkeypatch):
     if "integracion" in request.node.path.parts:
         return
     monkeypatch.setattr("fabrica.estado.repositorio.guardar_consumo", lambda *a, **k: None)
+
+
+@pytest.fixture(autouse=True)
+def _ficha_de_prueba(tmp_path_factory, monkeypatch):
+    """Los tests no dependen de la ficha real del perfil: usan una ficha mínima propia."""
+    from fabrica import perfil
+
+    raiz = tmp_path_factory.mktemp("perfiles")
+    d = raiz / "prueba"
+    d.mkdir()
+    (d / "perfil.toml").write_text(
+        'nombre = "Prueba"\nhermes = "prueba"\nnicho = "nicho de prueba"\nperfil = "perfil de prueba"\n',
+        encoding="utf-8",
+    )
+    for nombre in ("hechos.md", "temas.md"):
+        (d / nombre).write_text("- dato de prueba\n", encoding="utf-8")
+    # Algunas estaciones distinguen herramientas propias: se usa el catálogo de ejemplo del repo.
+    catalogo = Path(__file__).parents[1] / "docs" / "catalogo-codeia.md"
+    (d / "catalogo.md").write_text(catalogo.read_text(encoding="utf-8"), encoding="utf-8")
+    hermes = tmp_path_factory.mktemp("hermes")
+    (hermes / "profiles" / "prueba").mkdir(parents=True)
+    (hermes / "profiles" / "prueba" / "SOUL.md").write_text("voz de prueba", encoding="utf-8")
+    monkeypatch.setenv("FABRICA_HERMES_DIR", str(hermes))
+    monkeypatch.setenv("FABRICA_PERFILES_DIR", str(raiz))
+    monkeypatch.setenv("FABRICA_PERFIL", "prueba")
+    perfil._ficha.cache_clear()
+    yield
+    perfil._ficha.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _integracion_sin_servicio_en_marcha(request):
+    """Los de integración comparten base de datos y cola de DBOS con `fabrica servir`: con el servicio
+    en marcha, el proceso de los tests puede coger una corrida real y ejecutarla con código de prueba."""
+    if "integracion" not in request.node.path.parts:
+        return
+    import subprocess
+
+    if (
+        subprocess.run(
+            ["pgrep", "-f", "fabrica servir"], check=False, capture_output=True
+        ).returncode
+        == 0
+    ):
+        pytest.fail("Para `fabrica servir` antes de pasar los tests de integración.")
