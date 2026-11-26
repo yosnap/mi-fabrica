@@ -26,7 +26,9 @@ Tomado de tu página profesional (sn4p.dev, revisada el 2026-11-08). **Corrígel
 - Hago agentes y sistemas multiagente, servidores MCP y skills propios.
 - Trabajo con Orca para gestionar worktrees y agentes, y con AgentKit.
 - Tengo mis propias skills, como branching-avanzado, no-use-effect, init-project y fabrica-video.
-- He creado CostGuard, una herramienta abierta que mide el gasto de tokens de mis agentes (github.com/Humanitek/codeia-cost-guard).
+- He creado CostGuard, una herramienta abierta que mide el consumo de tokens de mis agentes y de otras herramientas, y vigila mis servidores (github.com/Humanitek/codeia-cost-guard).
+- Uso CostGuard para medir el consumo de mis agentes.
+- En mi cuenta de Claude ya no aparece la ventana de 5 horas: no hay que hablar de ella como límite actual.
 - Me he montado Central, mi CRM personal para proyectos, clientes, servidores y presupuestos.
 - Trabajo a diario con agentes de IA para programar y automatizar, sobre todo con Claude Code y Codex.
 - Uso Astro, React, TypeScript, Tailwind CSS y Docker en mis proyectos.

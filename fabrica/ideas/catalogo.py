@@ -3,16 +3,21 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-RUTA = Path(__file__).resolve().parents[2] / "docs" / "catalogo-codeia.md"
+from fabrica.perfiles import ficha
 
 
-def elementos(ruta: Path = RUTA) -> list[str]:
+def ruta() -> Path:
+    return ficha.fichero("catalogo.md")
+
+
+def elementos(fichero: Path | None = None) -> list[str]:
     """Líneas del catálogo que empiezan por «- » (el resto del fichero se ignora)."""
-    if not ruta.exists():
+    fichero = fichero or ruta()
+    if not fichero.exists():
         return []
     return [
         linea[2:].strip()
-        for linea in ruta.read_text(encoding="utf-8").splitlines()
+        for linea in fichero.read_text(encoding="utf-8").splitlines()
         if linea.startswith("- ") and linea[2:].strip()
     ]
 
@@ -34,15 +39,16 @@ class Herramienta:
     descripcion: str
 
 
-def herramientas_propias(ruta: Path = RUTA) -> list[Herramienta]:
+def herramientas_propias(fichero: Path | None = None) -> list[Herramienta]:
     """Herramientas de la sección «## Herramientas propias»: nombre antes de «:», descripción después.
 
     Solo cuentan las líneas «- Nombre: descripción» de esa sección; termina en el siguiente «## »."""
-    if not ruta.exists():
+    fichero = fichero or ruta()
+    if not fichero.exists():
         return []
     herramientas: list[Herramienta] = []
     dentro = False
-    for linea in ruta.read_text(encoding="utf-8").splitlines():
+    for linea in fichero.read_text(encoding="utf-8").splitlines():
         if linea.startswith("## "):
             dentro = linea.strip() == SECCION_HERRAMIENTAS
             continue
