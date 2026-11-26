@@ -17,6 +17,7 @@ from fabrica.orquestacion.eventos import (
     mensaje_aprobacion,
     run_id_para,
 )
+from fabrica.perfiles.ficha import PERFIL_POR_DEFECTO
 from fabrica.perfiles.ficha import activo as perfil_activo
 from fabrica.settings import FICHERO_USUARIO, cargar, proveedor_listo
 
@@ -223,6 +224,18 @@ def panel_clave() -> None:
     )
 
 
+def id_antiguo(dia: date) -> str:
+    return f"fabrica-{dia.isoformat()}"
+
+
+def corrida_antigua_de_hoy(cliente, perfil: str, dia: date) -> bool:
+    """La corrida de hoy con el id anterior a los perfiles: solo existe para codeia."""
+    if perfil != PERFIL_POR_DEFECTO:
+        return False
+    antiguo = id_antiguo(dia)
+    return any(w.workflow_id == antiguo for w in cliente.list_workflows(workflow_id_prefix=antiguo))
+
+
 @app.command()
 def correr(
     forzar: bool = typer.Option(
@@ -235,8 +248,13 @@ def correr(
 
     hoy: date = datetime.now(ZoneInfo(cargar().zona_horaria)).date()
     sufijo = datetime.now().strftime("%H%M%S") if forzar else ""
-    run_id = run_id_para(perfil_activo(), hoy, sufijo)
-    _cliente_dbos().enqueue(
+    perfil = perfil_activo()
+    run_id = run_id_para(perfil, hoy, sufijo)
+    cliente = _cliente_dbos()
+    if not forzar and corrida_antigua_de_hoy(cliente, perfil, hoy):
+        typer.echo(f"Ya hay una corrida de hoy ({id_antiguo(hoy)}). Usa --forzar para crear otra.")
+        raise typer.Exit(1)
+    cliente.enqueue(
         EnqueueOptions(queue_name=COLA, workflow_name="corre_la_fabrica", workflow_id=run_id),
         run_id,
         hoy.isoformat(),
