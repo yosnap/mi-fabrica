@@ -24,6 +24,7 @@ from fabrica.ideas.angulo import desde_idea
 from fabrica.llm.clientes import crear_cliente
 from fabrica.llm.consumo import atribuir, formatear_usd
 from fabrica.orquestacion.eventos import TEMA_APROBACION
+from fabrica.perfiles import instantanea
 from fabrica.produccion.carrusel_png import renderizar, sha256
 from fabrica.produccion.fotos import expresiones_disponibles, foto_para
 from fabrica.produccion.guia_pdf import renderizar as renderizar_guia
@@ -47,6 +48,13 @@ def _limpiar(ajustes, run_id: str, carpeta: str, *tipos: str) -> None:
     """Borra lo producido por un intento anterior (filas y ficheros) para no mezclar versiones."""
     repo.borrar_artefactos(run_id, list(tipos))
     shutil.rmtree(ajustes.artefactos_dir / run_id / carpeta, ignore_errors=True)
+
+
+@DBOS.step()
+def tomar_instantanea(run_id: str) -> None:
+    # Sin ficha completa ni voz de Hermes no se empieza: se para antes de gastar en modelos.
+    # Sin reintentos: si falta algo, repetir no lo arregla.
+    instantanea.tomar(cargar().artefactos_dir / run_id)
 
 
 @DBOS.step(retries_allowed=True, max_attempts=5, interval_seconds=5, backoff_rate=2)
@@ -605,6 +613,7 @@ def _parar_si_no_pasa(run_id: str, guion: dict) -> str:
 
 
 def _corrida(run_id: str, fecha: str) -> str:
+    tomar_instantanea(run_id)
     registrar_run(run_id, fecha)
     marcar_estado(run_id, "investigando")
     elegido = elegir_idea(run_id)

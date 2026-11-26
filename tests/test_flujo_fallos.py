@@ -22,6 +22,7 @@ class Registro:
         self.decision = decision
         poner = monkeypatch.setattr
         poner(flujo, "registrar_run", lambda *a: None)
+        poner(flujo, "tomar_instantanea", lambda *a: None)
         poner(
             flujo,
             "marcar_estado",
