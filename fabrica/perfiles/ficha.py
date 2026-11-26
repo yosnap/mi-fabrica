@@ -7,6 +7,7 @@ import os
 import re
 import tomllib
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 NOMBRE_VALIDO = re.compile(r"^[a-z0-9-]{1,32}$")
@@ -55,6 +56,25 @@ class Ficha:
     nicho: str
     perfil: str
     hermes: str
+    # Gasto máximo diario en modelos (USD). None: sin tope.
+    tope_diario_usd: Decimal | None = None
+
+
+def _tope(datos: dict, ruta: Path) -> Decimal | None:
+    if "tope_diario_usd" not in datos:
+        return None
+    bruto = datos["tope_diario_usd"]
+    try:
+        if isinstance(bruto, bool) or not isinstance(bruto, (int, float)):
+            raise InvalidOperation
+        tope = Decimal(str(bruto))
+        if not tope.is_finite() or tope <= 0:
+            raise InvalidOperation
+    except InvalidOperation:
+        raise FichaInvalida(
+            f"tope_diario_usd de {ruta} debe ser un número mayor que 0, no {bruto!r}"
+        ) from None
+    return tope
 
 
 def cargar(perfil: str | None = None) -> Ficha:
@@ -67,4 +87,6 @@ def cargar(perfil: str | None = None) -> Ficha:
     ]
     if faltan:
         raise FichaInvalida(f"A la ficha {ruta} le faltan: {', '.join(faltan)}")
-    return Ficha(datos["nombre"], datos["nicho"], datos["perfil"], datos["hermes"])
+    return Ficha(
+        datos["nombre"], datos["nicho"], datos["perfil"], datos["hermes"], _tope(datos, ruta)
+    )
