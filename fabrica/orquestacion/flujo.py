@@ -22,7 +22,7 @@ from fabrica.estado import repositorio as repo
 from fabrica.ideas import repositorio as ideas_repo
 from fabrica.ideas.angulo import desde_idea
 from fabrica.llm.clientes import crear_cliente
-from fabrica.llm.consumo import atribuir, formatear_usd
+from fabrica.llm.consumo import TopeDiarioSuperado, atribuir, formatear_usd, no_reintentar_tope
 from fabrica.orquestacion.eventos import TEMA_APROBACION, carpeta_de_corrida
 from fabrica.perfiles import instantanea
 from fabrica.produccion.carrusel_png import renderizar, sha256
@@ -113,7 +113,9 @@ def devolver_idea(run_id: str) -> int:
     return ideas_repo.devolver(run_id)
 
 
-@DBOS.step(retries_allowed=True, max_attempts=2, interval_seconds=30)
+@DBOS.step(
+    retries_allowed=True, max_attempts=2, interval_seconds=30, should_retry=no_reintentar_tope
+)
 def escribir_guion(run_id: str, angulo: dict) -> dict:
     """Elige el enfoque, escribe el guion con la voz de Paulo y lo pasa por calidad. Guarda todo."""
     ajustes = cargar()
@@ -166,7 +168,9 @@ def escribir_guion(run_id: str, angulo: dict) -> dict:
     }
 
 
-@DBOS.step(retries_allowed=True, max_attempts=2, interval_seconds=30)
+@DBOS.step(
+    retries_allowed=True, max_attempts=2, interval_seconds=30, should_retry=no_reintentar_tope
+)
 def producir_carrusel(run_id: str) -> dict:
     """Condensa el guion en un carrusel, lo renderiza a PNG y registra los ficheros."""
     ajustes = cargar()
@@ -204,7 +208,9 @@ def producir_carrusel(run_id: str) -> dict:
     }
 
 
-@DBOS.step(retries_allowed=True, max_attempts=2, interval_seconds=30)
+@DBOS.step(
+    retries_allowed=True, max_attempts=2, interval_seconds=30, should_retry=no_reintentar_tope
+)
 def producir_miniaturas(run_id: str, titulo: str) -> dict:
     """Propone dos miniaturas A/B, las renderiza con la foto adecuada y registra los ficheros."""
     ajustes = cargar()
@@ -247,7 +253,9 @@ def producir_miniaturas(run_id: str, titulo: str) -> dict:
     return {"rutas": rutas, "resumen": "Miniaturas para probar (A/B)\n" + "\n".join(textos)}
 
 
-@DBOS.step(retries_allowed=True, max_attempts=2, interval_seconds=30)
+@DBOS.step(
+    retries_allowed=True, max_attempts=2, interval_seconds=30, should_retry=no_reintentar_tope
+)
 def producir_guia(run_id: str, titulo: str, fuentes: list[str]) -> dict:
     """Escribe la guía descargable (con su checklist), la convierte en PDF y la registra."""
     ajustes = cargar()
@@ -271,7 +279,9 @@ def producir_guia(run_id: str, titulo: str, fuentes: list[str]) -> dict:
     return {"ruta": str(ruta), "titulo": guia.titulo}
 
 
-@DBOS.step(retries_allowed=True, max_attempts=2, interval_seconds=30)
+@DBOS.step(
+    retries_allowed=True, max_attempts=2, interval_seconds=30, should_retry=no_reintentar_tope
+)
 def producir_textos(run_id: str, titulo: str, pie: str, diapositivas: list[str]) -> dict:
     """Escribe el texto de cada red social y lo deja pendiente de aprobación."""
     ajustes = cargar()
@@ -368,7 +378,9 @@ def enviar_reel(
     return _resumen_envio(resultados, en_vuelo, modo)
 
 
-@DBOS.step(retries_allowed=True, max_attempts=2, interval_seconds=60)
+@DBOS.step(
+    retries_allowed=True, max_attempts=2, interval_seconds=60, should_retry=no_reintentar_tope
+)
 def publicar(run_id: str, titulo: str) -> dict:
     """Envía a SocialBu el carrusel y el reel con el texto de cada red: borrador o programado.
 
@@ -393,7 +405,9 @@ def publicar(run_id: str, titulo: str) -> dict:
     return resultado
 
 
-@DBOS.step(retries_allowed=True, max_attempts=2, interval_seconds=30)
+@DBOS.step(
+    retries_allowed=True, max_attempts=2, interval_seconds=30, should_retry=no_reintentar_tope
+)
 def producir_reel(run_id: str, consejo: str | None = None) -> dict:
     """Locución, voz, subtítulos y montaje del reel. Reutiliza la voz ya guardada si un intento
     anterior llegó a generarla, así que un reintento no vuelve a gastar créditos de ElevenLabs.
@@ -568,6 +582,19 @@ def _publicacion_fallida(pub: dict) -> bool:
     return not pub["ok"] and bool(pub["fallidas"] or pub["inciertas"])
 
 
+def _mensaje_de_fallo(run_id: str, e: Exception) -> str:
+    if isinstance(e, TopeDiarioSuperado):
+        return (
+            f"La corrida {run_id} se ha parado: se ha alcanzado el tope diario del perfil "
+            f"{e.perfil} ({formatear_usd(e.gastado)} de {formatear_usd(e.tope)}). "
+            "No se llama a más modelos hoy; para repetir el día: fabrica correr --forzar"
+        )
+    return (
+        f"La corrida {run_id} falló: {type(e).__name__}: {str(e)[:300]}\n"
+        "Para repetir el día: fabrica correr --forzar"
+    )
+
+
 @DBOS.workflow()
 def corre_la_fabrica(run_id: str, fecha: str) -> str:
     try:
@@ -588,12 +615,7 @@ def corre_la_fabrica(run_id: str, fecha: str) -> str:
             marcar_estado(run_id, "fallida", terminado=True)
         except Exception:  # no se pierde el error original por no poder anotarlo
             log.exception("No se pudo marcar %s como fallida", run_id)
-        _aviso(
-            enviar_mensaje,
-            run_id,
-            f"La corrida {run_id} falló: {type(e).__name__}: {str(e)[:300]}\n"
-            "Para repetir el día: fabrica correr --forzar",
-        )
+        _aviso(enviar_mensaje, run_id, _mensaje_de_fallo(run_id, e))
         raise
 
 

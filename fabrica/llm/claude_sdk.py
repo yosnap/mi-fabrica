@@ -26,7 +26,7 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from fabrica.llm.consumo import registrar_uso
+from fabrica.llm.consumo import comprobar_tope, registrar_uso
 
 log = logging.getLogger("fabrica.llm.claude_sdk")
 
@@ -199,6 +199,7 @@ class ClienteClaudeSDK:
         return final
 
     def _con_reintentos(self, prompt: str, modelo: str, esquema: dict | None):
+        comprobar_tope()
         for intento in range(REINTENTOS + 1):
             try:
                 return self._consulta(prompt, modelo, esquema)

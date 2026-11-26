@@ -1,6 +1,7 @@
 """Registro del consumo de modelos: precios, atribución a corrida y estación, y persistencia.
 
-Solo se registra y se muestra; no hay ningún tope que corte la producción.
+Cada perfil puede fijar en su ficha un tope de gasto diario (`tope_diario_usd`): al alcanzarlo,
+`comprobar_tope` corta las llamadas a modelos de ese perfil hasta el día siguiente.
 """
 
 import logging
@@ -73,6 +74,55 @@ def subestacion(estacion: str) -> Iterator[None]:
     actual = _contexto.get()
     with atribuir(actual[0] if actual else None, estacion):
         yield
+
+
+class TopeDiarioSuperado(Exception):
+    """El perfil ya ha gastado hoy su tope diario en modelos: no se llama al modelo."""
+
+    def __init__(self, perfil: str, gastado: Decimal, tope: Decimal) -> None:
+        self.perfil, self.gastado, self.tope = perfil, gastado, tope
+        super().__init__(
+            f"Se ha alcanzado el tope diario del perfil {perfil}: "
+            f"{formatear_usd(gastado)} gastados de {formatear_usd(tope)}"
+        )
+
+
+def no_reintentar_tope(e: BaseException) -> bool:
+    """`should_retry` de los pasos de DBOS: repetir un paso no arregla un tope alcanzado."""
+    return not isinstance(e, TopeDiarioSuperado)
+
+
+def comprobar_tope() -> None:
+    """Lanza TopeDiarioSuperado si el perfil de la llamada ya ha gastado hoy su tope.
+
+    El perfil es el de la corrida en curso (por su run_id) o, fuera de una corrida, el activo. Sin
+    tope en la ficha no consulta la base. Si no se puede medir el gasto se deja pasar y se avisa
+    en el log: un fallo de la base no debe parar la producción."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from fabrica.orquestacion.eventos import perfil_de_run_id
+    from fabrica.perfiles import ficha
+    from fabrica.settings import cargar
+
+    actual = _contexto.get()
+    perfil = perfil_de_run_id(actual[0]) if actual and actual[0] else ficha.activo()
+    if not ficha.fichero("perfil.toml", perfil).is_file():
+        return
+    tope = ficha.cargar(perfil).tope_diario_usd
+    if tope is None:
+        return
+    try:
+        from fabrica.estado import repositorio as repo
+
+        zona = cargar().zona_horaria
+        gastado = Decimal(repo.coste_del_dia(datetime.now(ZoneInfo(zona)).date(), zona, perfil))
+    except Exception as e:  # noqa: BLE001 - no poder medir el gasto no para la producción
+        detalle = "" if _es_de_conexion(e) else f": {e}"
+        log.warning("No se pudo comprobar el tope de %s: %s%s", perfil, type(e).__name__, detalle)
+        return
+    if gastado >= tope:
+        raise TopeDiarioSuperado(perfil, gastado, tope)
 
 
 def registrar_uso(modelo: str, tokens_entrada: int | None, tokens_salida: int | None) -> None:
