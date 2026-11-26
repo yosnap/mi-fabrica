@@ -17,6 +17,7 @@ from fabrica.orquestacion.eventos import (
     mensaje_aprobacion,
     run_id_para,
 )
+from fabrica.perfiles.ficha import activo as perfil_activo
 from fabrica.settings import FICHERO_USUARIO, cargar, proveedor_listo
 
 app = typer.Typer(help="Fábrica de contenido automática.")
@@ -234,7 +235,7 @@ def correr(
 
     hoy: date = datetime.now(ZoneInfo(cargar().zona_horaria)).date()
     sufijo = datetime.now().strftime("%H%M%S") if forzar else ""
-    run_id = run_id_para(hoy, sufijo)
+    run_id = run_id_para(perfil_activo(), hoy, sufijo)
     _cliente_dbos().enqueue(
         EnqueueOptions(queue_name=COLA, workflow_name="corre_la_fabrica", workflow_id=run_id),
         run_id,

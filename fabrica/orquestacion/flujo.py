@@ -23,7 +23,7 @@ from fabrica.ideas import repositorio as ideas_repo
 from fabrica.ideas.angulo import desde_idea
 from fabrica.llm.clientes import crear_cliente
 from fabrica.llm.consumo import atribuir, formatear_usd
-from fabrica.orquestacion.eventos import TEMA_APROBACION
+from fabrica.orquestacion.eventos import TEMA_APROBACION, carpeta_de_corrida
 from fabrica.perfiles import instantanea
 from fabrica.produccion.carrusel_png import renderizar, sha256
 from fabrica.produccion.fotos import expresiones_disponibles, foto_para
@@ -47,14 +47,14 @@ CANCELACIONES = (DBOSWorkflowCancelledError, DBOSAwaitedWorkflowCancelledError)
 def _limpiar(ajustes, run_id: str, carpeta: str, *tipos: str) -> None:
     """Borra lo producido por un intento anterior (filas y ficheros) para no mezclar versiones."""
     repo.borrar_artefactos(run_id, list(tipos))
-    shutil.rmtree(ajustes.artefactos_dir / run_id / carpeta, ignore_errors=True)
+    shutil.rmtree(carpeta_de_corrida(ajustes.artefactos_dir, run_id) / carpeta, ignore_errors=True)
 
 
 @DBOS.step()
 def tomar_instantanea(run_id: str) -> None:
     # Sin ficha completa ni voz de Hermes no se empieza: se para antes de gastar en modelos.
     # Sin reintentos: si falta algo, repetir no lo arregla.
-    instantanea.tomar(cargar().artefactos_dir / run_id)
+    instantanea.tomar(carpeta_de_corrida(cargar().artefactos_dir, run_id))
 
 
 @DBOS.step(retries_allowed=True, max_attempts=5, interval_seconds=5, backoff_rate=2)
@@ -181,7 +181,7 @@ def producir_carrusel(run_id: str) -> dict:
             hechos=calidad_hechos.elementos(),
             modelo_revision=modelo_para("razonamiento", ajustes),
         )
-    carpeta = ajustes.artefactos_dir / run_id / "carrusel"
+    carpeta = carpeta_de_corrida(ajustes.artefactos_dir, run_id) / "carrusel"
     rutas = renderizar(carrusel, carpeta)
     for i, ruta in enumerate(rutas):
         repo.registrar_artefacto(
@@ -228,7 +228,11 @@ def producir_miniaturas(run_id: str, titulo: str) -> dict:
         ("B", miniaturas.b, ESTILOS[1]),
     ):
         foto = foto_para(variante.expresion, f"{run_id}-{nombre}", ajustes.fotos_dir)
-        destino = ajustes.artefactos_dir / run_id / "miniaturas" / f"miniatura-{nombre}.png"
+        destino = (
+            carpeta_de_corrida(ajustes.artefactos_dir, run_id)
+            / "miniaturas"
+            / f"miniatura-{nombre}.png"
+        )
         ruta = renderizar_miniatura(variante, foto, estilo, destino)
         repo.registrar_artefacto(
             run_id,
@@ -253,7 +257,9 @@ def producir_guia(run_id: str, titulo: str, fuentes: list[str]) -> dict:
         guia = redactar_guia(
             llm, modelo_para("texto", ajustes), titulo, repo.teleprompter_final(run_id)
         )
-    ruta = renderizar_guia(guia, fuentes, ajustes.artefactos_dir / run_id / "guia" / "guia.pdf")
+    ruta = renderizar_guia(
+        guia, fuentes, carpeta_de_corrida(ajustes.artefactos_dir, run_id) / "guia" / "guia.pdf"
+    )
     repo.registrar_artefacto(
         run_id,
         "guia_pdf_1",
@@ -321,7 +327,7 @@ def _enviar_carrusel(run_id: str, titulo: str, ajustes, publicar_en: datetime) -
         titulo,
         publicar_en,
         borrador,
-        ajustes.artefactos_dir / run_id / "publicacion",
+        carpeta_de_corrida(ajustes.artefactos_dir, run_id) / "publicacion",
         registrar=_registrador(run_id, "carrusel", borrador, publicar_en),
         antes_de_enviar=lambda red: repo.marcar_publicacion(run_id, red, "carrusel", "enviando"),
     )

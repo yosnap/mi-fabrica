@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from fabrica.estado import repositorio as repo
+from fabrica.orquestacion.eventos import carpeta_de_corrida
 from fabrica.produccion.carrusel_png import sha256
 from fabrica.produccion.reel_ass import generar_ass
 from fabrica.produccion.reel_mp4 import COLA_S, duracion_de, montar, tramos_diapositivas
@@ -56,7 +57,7 @@ def _guardar_voz(carpeta: Path, voz: Voz) -> None:
 
 def producir_short(run_id: str, short: Short, ajustes: Settings) -> ResultadoShort:
     """Rehace el short de `run_id`. Reutiliza la voz ya generada si existe: no vuelve a gastar créditos."""
-    carpeta = ajustes.artefactos_dir / run_id / "short"
+    carpeta = carpeta_de_corrida(ajustes.artefactos_dir, run_id) / "short"
     carpeta.mkdir(parents=True, exist_ok=True)
     voz = _voz_guardada(carpeta)
     gastados = 0

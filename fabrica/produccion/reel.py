@@ -10,6 +10,7 @@ from fabrica.estaciones.reel import TextoReel, redactar_reel
 from fabrica.estado import repositorio as repo
 from fabrica.llm.clientes import crear_cliente
 from fabrica.llm.consumo import atribuir
+from fabrica.orquestacion.eventos import carpeta_de_corrida
 from fabrica.produccion.carrusel_png import sha256
 from fabrica.produccion.reel_animado import montar_animado, musica_para
 from fabrica.produccion.reel_mp4 import COLA_S, duracion_de
@@ -71,7 +72,7 @@ def producir_reel(
         raise RuntimeError(f"La corrida {run_id} no tiene diapositivas de carrusel")
     descripciones = [meta.get("alt", "") for _, meta in carrusel]
 
-    carpeta = ajustes.artefactos_dir / run_id / "reel"
+    carpeta = carpeta_de_corrida(ajustes.artefactos_dir, run_id) / "reel"
     guardada = None if nueva_voz else _voz_guardada(carpeta)
     if guardada:
         texto, voz = guardada

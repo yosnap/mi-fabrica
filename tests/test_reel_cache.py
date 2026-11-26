@@ -61,8 +61,8 @@ def test_pedir_voz_nueva_vuelve_a_generarla(entorno):
 
 
 def test_una_voz_guardada_de_un_reel_de_diapositivas_no_se_reutiliza(entorno, tmp_path):
-    carpeta = tmp_path / "r1" / "reel"
-    carpeta.mkdir()
+    carpeta = tmp_path / "prueba" / "r1" / "reel"
+    carpeta.mkdir(parents=True)
     (carpeta / "voz.mp3").write_bytes(b"mp3")
     (carpeta / "voz.json").write_text(
         '{"titulo": "t", "diapositivas": [1], "fragmentos": ["hola mundo"], "caracteres": 10, '
