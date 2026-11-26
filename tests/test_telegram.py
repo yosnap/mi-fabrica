@@ -30,8 +30,21 @@ def test_callback_ajeno_se_ignora(datos):
     assert leer_callback(datos) is None
 
 
-def test_los_datos_del_boton_caben_en_64_bytes():
-    assert len(datos_callback("aprobado_sin_video", "fabrica-2026-11-03-235959").encode()) <= 64
+def test_los_datos_del_boton_caben_en_64_bytes_en_el_peor_caso():
+    from datetime import date
+
+    from fabrica.orquestacion.eventos import DECISIONES, run_id_para
+
+    run_id = run_id_para("x" * 32, date(2026, 11, 3), "235959")
+    for decision in DECISIONES:
+        datos = datos_callback(decision, run_id)
+        assert len(datos.encode()) <= 64
+        assert leer_callback(datos) == (run_id, decision)
+
+
+@pytest.mark.parametrize("decision", ["aprobado", "rechazado", "aprobado_sin_video"])
+def test_el_formato_antiguo_del_boton_se_sigue_leyendo(decision):
+    assert leer_callback(f"ap:{decision}:fabrica-2026-11-03") == ("fabrica-2026-11-03", decision)
 
 
 def test_enviar_aprobacion_lleva_botones():
@@ -42,7 +55,7 @@ def test_enviar_aprobacion_lleva_botones():
     botones = [
         b["callback_data"] for fila in cuerpo["reply_markup"]["inline_keyboard"] for b in fila
     ]
-    assert botones == ["ap:aprobado:fabrica-2026-11-03", "ap:rechazado:fabrica-2026-11-03"]
+    assert botones == ["ap:a:fabrica-2026-11-03", "ap:r:fabrica-2026-11-03"]
 
 
 def callback(origen=CHAT, chat=CHAT, datos="ap:aprobado:r1"):
