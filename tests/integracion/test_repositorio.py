@@ -15,7 +15,7 @@ pytestmark = pytest.mark.skipif(not cargar().database_url, reason="sin DATABASE_
 
 @pytest.fixture
 def run_id():
-    rid = f"prueba-{uuid.uuid4().hex[:8]}"
+    rid = f"fabrica-prueba-{date.today()}-{uuid.uuid4().hex[:8]}"
     repo.crear_run(rid, date.today())
     yield rid
     with repo.conexion() as con:
@@ -142,7 +142,7 @@ def test_un_competidor_y_una_senal_con_el_mismo_identificador_conviven_en_dos_pe
 
 
 def test_una_fila_insertada_sin_perfil_queda_como_codeia():
-    rid = f"prueba-{uuid.uuid4().hex[:8]}"
+    rid = f"fabrica-prueba-{date.today()}-{uuid.uuid4().hex[:8]}"
     with repo.conexion() as con:
         try:
             con.execute(
@@ -183,7 +183,7 @@ def test_las_lecturas_no_mezclan_perfiles(dos_perfiles, monkeypatch):
 
     pa, pb = dos_perfiles
     monkeypatch.setenv("FABRICA_PERFIL", pa)
-    ideas.guardar("idea de a", "g", "p", "e", "o", 5, [1])
+    ideas.guardar("idea de a", "g", "p", "e", "o", 5, [1, 2])
     ideas_a = ideas.por_estado("propuesta")
     competidor_a = competencia.proponer(Candidato("youtube", "UCa", "A", "https://x", "d", 1), "m")
     monkeypatch.setenv("FABRICA_PERFIL", pb)
