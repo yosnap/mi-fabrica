@@ -5,7 +5,9 @@ sin estado y aislada: sin herramientas, sin MCP, sin los CLAUDE.md, skills, hook
 usuario, en un directorio temporal vacío y sin guardar la sesión en disco. Las claves de API y los
 proveedores alternativos se vacían en el entorno del subproceso para que el CLI use la suscripción.
 
-El consumo se anota como `suscripcion/{modelo}`: tiene tokens pero no coste, porque no es dinero.
+El consumo se anota como `suscripcion/{modelo}` con un coste estimado a precio de API: el
+`total_cost_usd` del CLI o, si no viene, los tokens por la tabla de precios. Así cuenta para el tope
+diario aunque la suscripción no cobre por llamada.
 
 `max_tokens` se acepta por compatibilidad con `ClienteLLM`, pero el CLI no lo expone: manda el límite
 del propio CLI.
@@ -21,12 +23,13 @@ import threading
 import time
 from collections.abc import Callable
 from contextlib import aclosing
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from fabrica.llm.consumo import comprobar_tope, registrar_uso
+from fabrica.llm.consumo import calcular_coste, comprobar_tope, registrar_uso
 
 log = logging.getLogger("fabrica.llm.claude_sdk")
 
@@ -58,6 +61,19 @@ ENTORNO_SUSCRIPCION = {
     "CLAUDE_CODE_USE_VERTEX": "",
 }
 CLI_POR_DEFECTO = Path.home() / ".local" / "bin" / "claude"
+
+
+def _coste_estimado(
+    modelo: str, total_cost_usd: float | None, entrada: int | None, salida: int | None
+) -> Decimal | None:
+    """Coste a precio de API: el del CLI si lo informa; si no, tokens por la tabla de precios.
+    Con modelo sin precio o sin tokens devuelve None y avisa, sin inventar un importe."""
+    if total_cost_usd is not None and total_cost_usd > 0:
+        return Decimal(str(total_cost_usd))
+    coste = calcular_coste(modelo, entrada, salida)
+    if coste is None:
+        log.warning("Sin coste estimado para %s: falta su precio o el uso de la llamada", modelo)
+    return coste
 
 
 class ErrorClaudeSDK(RuntimeError):
@@ -179,7 +195,7 @@ class ClienteClaudeSDK:
             ) from None
         except ResultError as e:
             if "final" in recibido:
-                self._anotar(modelo, recibido["final"].usage)
+                self._anotar(modelo, recibido["final"])
             raise _error_de_resultado(
                 e.subtype, e.api_error_status, [e.result, *e.errors]
             ) from None
@@ -191,7 +207,7 @@ class ClienteClaudeSDK:
         final = recibido.get("final")
         if final is None:
             raise ErrorClaudeSDK("Claude SDK terminó sin mensaje de resultado")
-        self._anotar(modelo, final.usage)
+        self._anotar(modelo, final)
         if final.is_error:
             raise _error_de_resultado(
                 final.subtype, final.api_error_status, [final.result, *(final.errors or [])]
@@ -211,15 +227,16 @@ class ClienteClaudeSDK:
         raise AssertionError("inalcanzable")
 
     @staticmethod
-    def _anotar(modelo: str, uso: dict | None) -> None:
-        uso = uso or {}
+    def _anotar(modelo: str, final) -> None:
+        uso = final.usage or {}
         salida = uso.get("output_tokens")
         partes = [
             uso.get(k)
             for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
         ]
         entrada = sum(p or 0 for p in partes) if any(p is not None for p in partes) else None
-        registrar_uso(f"suscripcion/{modelo}", entrada, salida)
+        coste = _coste_estimado(modelo, final.total_cost_usd, entrada, salida)
+        registrar_uso(f"suscripcion/{modelo}", entrada, salida, coste=coste)
 
     def texto(self, prompt: str, modelo: str, max_tokens: int = 1024) -> str:
         final = self._con_reintentos(prompt, modelo, None)

@@ -15,7 +15,9 @@ log = logging.getLogger("fabrica.consumo")
 # USD por millón de tokens (entrada, salida). Los tokens de razonamiento cuentan como salida.
 # Revisar con la factura de OpenRouter: son valores razonables, no confirmados.
 # Un modelo que no aparezca aquí se registra con coste null. El proveedor claude_sdk anota como
-# `suscripcion/{modelo}`, sin precio: la suscripción no es dinero por llamada.
+# `suscripcion/{modelo}` con un coste estimado a precio de API (el que informa el CLI o, si falta,
+# tokens por esta misma tabla): la suscripción no cobra por llamada, pero el tope diario necesita
+# una medida.
 _OPUS = (Decimal(5), Decimal(25))
 _SONNET = (Decimal(3), Decimal(15))
 _HAIKU = (Decimal(1), Decimal(5))
@@ -125,8 +127,15 @@ def comprobar_tope() -> None:
         raise TopeDiarioSuperado(perfil, gastado, tope)
 
 
-def registrar_uso(modelo: str, tokens_entrada: int | None, tokens_salida: int | None) -> None:
+def registrar_uso(
+    modelo: str,
+    tokens_entrada: int | None,
+    tokens_salida: int | None,
+    coste: Decimal | None = None,
+) -> None:
     """Anota una llamada, también las de fuera de una corrida (run_id None).
+
+    `coste` fija el importe cuando ya se conoce; si no, se calcula con la tabla de precios.
 
     Nunca lanza: un fallo al medir no debe tumbar la corrida."""
     actual = _contexto.get() or (None, FUERA_DE_CORRIDA)
@@ -139,7 +148,7 @@ def registrar_uso(modelo: str, tokens_entrada: int | None, tokens_salida: int | 
             modelo,
             tokens_entrada,
             tokens_salida,
-            calcular_coste(modelo, tokens_entrada, tokens_salida),
+            coste if coste is not None else calcular_coste(modelo, tokens_entrada, tokens_salida),
         )
     except Exception as e:  # noqa: BLE001 - medir el consumo nunca tumba la corrida
         # El mensaje de un fallo de conexión lleva el host y el usuario de la base: no se escribe.

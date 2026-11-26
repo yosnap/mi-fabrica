@@ -1,6 +1,7 @@
 """Proveedor con el SDK de Claude: consulta aislada, estructura, errores, reintentos y consumo."""
 
 import asyncio
+from decimal import Decimal
 
 import claude_agent_sdk
 import pytest
@@ -82,7 +83,16 @@ def sdk(monkeypatch):
 @pytest.fixture
 def usos(monkeypatch):
     filas: list[tuple] = []
-    monkeypatch.setattr(claude_sdk, "registrar_uso", lambda *a: filas.append(a))
+    monkeypatch.setattr(claude_sdk, "registrar_uso", lambda *a, coste=None: filas.append(a))
+    return filas
+
+
+@pytest.fixture
+def costes(monkeypatch):
+    filas: list[tuple] = []
+    monkeypatch.setattr(
+        claude_sdk, "registrar_uso", lambda *a, coste=None: filas.append((*a, coste))
+    )
     return filas
 
 
@@ -238,3 +248,56 @@ def test_por_defecto_el_proveedor_es_claude_sdk_y_esta_listo():
     assert modelo_para("simple", a) == "claude-haiku-5-5"
     assert modelo_para("razonamiento", a) == "claude-sonnet-5-5"
     assert not proveedor_listo(Settings(_env_file=None, llm_proveedor="kie", kie_api_key=""))
+
+
+def test_coste_estimado_desde_total_cost_usd(sdk, costes):
+    sdk["respuestas"] = [_resultado(result="x", total_cost_usd=0.0123)]
+    ClienteClaudeSDK().texto("p", "modelo-desconocido")
+    assert costes == [("suscripcion/modelo-desconocido", 115, 7, Decimal("0.0123"))]
+
+
+def test_coste_estimado_desde_tokens_si_no_hay_total(sdk, costes):
+    sdk["respuestas"] = [
+        _resultado(result="x", total_cost_usd=0),
+        _resultado(result="y", total_cost_usd=None),
+    ]
+    ClienteClaudeSDK().texto("p", "claude-sonnet-5-5")
+    ClienteClaudeSDK().texto("p", "claude-sonnet-5-5")
+    esperado = Decimal(115 * 3 + 7 * 15) / Decimal(1_000_000)
+    assert [c[3] for c in costes] == [esperado, esperado]
+
+
+def test_modelo_desconocido_sin_total_deja_coste_none_y_avisa(sdk, costes, caplog):
+    sdk["respuestas"] = [_resultado(result="x")]
+    with caplog.at_level("WARNING", logger="fabrica.llm.claude_sdk"):
+        ClienteClaudeSDK().texto("p", "modelo-raro")
+    assert costes == [("suscripcion/modelo-raro", 115, 7, None)]
+    assert "modelo-raro" in caplog.text
+
+
+def test_el_tope_salta_tras_acumular_coste_estimado_del_sdk(sdk, monkeypatch, tmp_path):
+    from fabrica.llm import consumo
+
+    monkeypatch.setenv("FABRICA_PERFILES_DIR", str(tmp_path))
+    monkeypatch.setenv("FABRICA_PERFIL", "uno")
+    (tmp_path / "uno").mkdir()
+    (tmp_path / "uno" / "perfil.toml").write_text(
+        'nombre = "N"\nhermes = "h"\nnicho = "n"\nperfil = "p"\ntope_diario_usd = 0.02\n',
+        encoding="utf-8",
+    )
+    acumulado = [Decimal(0)]
+
+    def guardar(run_id, estacion, modelo, ent, sal, coste):
+        acumulado[0] += coste or 0
+
+    monkeypatch.setattr("fabrica.estado.repositorio.guardar_consumo", guardar)
+    monkeypatch.setattr(
+        "fabrica.estado.repositorio.coste_del_dia", lambda dia, zona, perfil=None: acumulado[0]
+    )
+    sdk["respuestas"] = [_resultado(result="a", total_cost_usd=0.015)] * 2
+    cliente = ClienteClaudeSDK()
+    cliente.texto("p", "claude-sonnet-5-5")  # 0.015 < 0.02: pasa
+    cliente.texto("p", "claude-sonnet-5-5")  # pasa y acumula 0.03
+    with pytest.raises(consumo.TopeDiarioSuperado):
+        cliente.texto("p", "claude-sonnet-5-5")
+    assert len(sdk["prompts"]) == 2
