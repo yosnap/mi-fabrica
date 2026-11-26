@@ -9,6 +9,7 @@ from decimal import Decimal
 
 import psycopg
 
+from fabrica.perfiles.ficha import activo as perfil_activo
 from fabrica.settings import cargar
 
 INTENTOS_CONEXION = 3
@@ -40,9 +41,9 @@ def conexion(
 def crear_run(run_id: str, fecha: date, nicho: str | None = None) -> None:
     with conexion() as con:
         con.execute(
-            "insert into fabrica.runs (run_id, fecha, nicho) values (%s, %s, %s)"
+            "insert into fabrica.runs (run_id, fecha, nicho, perfil) values (%s, %s, %s, %s)"
             " on conflict (run_id) do nothing",
-            (run_id, fecha, nicho),
+            (run_id, fecha, nicho, perfil_activo()),
         )
 
 
@@ -73,8 +74,8 @@ def titulos_recientes(limite: int = 30) -> list[str]:
     with conexion() as con:
         filas = con.execute(
             "select a.titulo from fabrica.angulos a join fabrica.runs r using (run_id)"
-            " order by r.iniciado desc, a.id desc limit %s",
-            (limite,),
+            " where r.perfil = %s order by r.iniciado desc, a.id desc limit %s",
+            (perfil_activo(), limite),
         ).fetchall()
     return [f[0] for f in filas]
 
@@ -205,10 +206,10 @@ def guardar_texto_publicacion(run_id: str, red: str, formato: str, texto: str) -
     with conexion() as con:
         con.execute(
             "insert into fabrica.publicaciones (run_id, red, formato, texto, estado, requiere_aprobacion,"
-            " proveedor) values (%s, %s, %s, %s, 'esperando_aprobacion', true, 'socialbu')"
+            " proveedor, perfil) values (%s, %s, %s, %s, 'esperando_aprobacion', true, 'socialbu', %s)"
             " on conflict (run_id, red, formato) do update set texto = excluded.texto"
             " where fabrica.publicaciones.estado = 'esperando_aprobacion'",
-            (run_id, red, formato, texto),
+            (run_id, red, formato, texto, perfil_activo()),
         )
 
 
@@ -328,8 +329,9 @@ def consejo_elegido(run_id: str) -> str | None:
 def ultimos_runs(limite: int = 5) -> list[tuple]:
     with conexion() as con:
         return con.execute(
-            "select run_id, estado, iniciado from fabrica.runs order by iniciado desc limit %s",
-            (limite,),
+            "select run_id, estado, iniciado from fabrica.runs where perfil = %s"
+            " order by iniciado desc limit %s",
+            (perfil_activo(), limite),
         ).fetchall()
 
 
@@ -347,9 +349,9 @@ def guardar_consumo(
     with conexion(**rapida) as con:
         con.execute(
             "insert into fabrica.consumo_llm"
-            " (run_id, estacion, modelo, tokens_entrada, tokens_salida, coste_usd)"
-            " values (%s, %s, %s, %s, %s, %s)",
-            (run_id, estacion, modelo, tokens_entrada, tokens_salida, coste_usd),
+            " (run_id, estacion, modelo, tokens_entrada, tokens_salida, coste_usd, perfil)"
+            " values (%s, %s, %s, %s, %s, %s, %s)",
+            (run_id, estacion, modelo, tokens_entrada, tokens_salida, coste_usd, perfil_activo()),
         )
 
 

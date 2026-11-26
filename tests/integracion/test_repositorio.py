@@ -105,3 +105,52 @@ def test_retirar_solo_descarta_ideas_guardadas_y_nunca_una_en_produccion():
     finally:
         with repo.conexion() as con:
             con.execute("delete from fabrica.ideas where id = any(%s)", (creadas,))
+
+
+@pytest.fixture
+def dos_perfiles(monkeypatch):
+    """Dos perfiles de prueba; limpia lo que dejen en competidores, señales y runs."""
+    sufijo = uuid.uuid4().hex[:6]
+    perfiles = (f"pa-{sufijo}", f"pb-{sufijo}")
+    yield perfiles
+    with repo.conexion() as con:
+        for tabla in ("competidores", "senales", "runs"):
+            con.execute(f"delete from fabrica.{tabla} where perfil = any(%s)", (list(perfiles),))
+
+
+def test_un_competidor_y_una_senal_con_el_mismo_identificador_conviven_en_dos_perfiles(
+    dos_perfiles, monkeypatch
+):
+    from fabrica.senales import repositorio as senales
+    from fabrica.senales.modelos import Bruta, Senal
+    from fabrica.vigilancia import repositorio as competencia
+    from fabrica.vigilancia.modelos import Candidato
+
+    candidato = Candidato("youtube", "UCmismo", "Canal", "https://x", "d", 10)
+    senal = Senal(Bruta("youtube", "idmismo", "https://x", "texto"), "necesidad", "tema")
+    for perfil in dos_perfiles:
+        monkeypatch.setenv("FABRICA_PERFIL", perfil)
+        assert competencia.proponer(candidato, "motivo") is not None
+        assert senales.guardar([senal]) == 1
+    for perfil in dos_perfiles:
+        monkeypatch.setenv("FABRICA_PERFIL", perfil)
+        assert competencia.conocidos("youtube") == {"UCmismo"}
+        assert senales.conocidas("youtube", ["idmismo"]) == {"idmismo"}
+        assert (
+            competencia.proponer(candidato, "motivo") is None
+        )  # dentro del perfil sigue sin duplicar
+
+
+def test_una_fila_insertada_sin_perfil_queda_como_codeia():
+    rid = f"prueba-{uuid.uuid4().hex[:8]}"
+    with repo.conexion() as con:
+        try:
+            con.execute(
+                "insert into fabrica.runs (run_id, fecha) values (%s, %s)", (rid, date.today())
+            )
+            perfil = con.execute(
+                "select perfil from fabrica.runs where run_id = %s", (rid,)
+            ).fetchone()[0]
+        finally:
+            con.execute("delete from fabrica.runs where run_id = %s", (rid,))
+    assert perfil == "codeia"

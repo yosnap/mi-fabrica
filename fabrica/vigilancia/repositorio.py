@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from fabrica.estado.repositorio import conexion
+from fabrica.estado.repositorio import conexion, perfil_activo
 from fabrica.vigilancia.modelos import Candidato, Competidor, Pieza
 
 ESTADOS = ("propuesto", "aprobado", "descartado")
@@ -14,9 +14,9 @@ def proponer(candidato: Candidato, motivo: str, aprobado: bool = False) -> int |
     with conexion() as con:
         fila = con.execute(
             "insert into fabrica.competidores (plataforma, identificador, nombre, url, descripcion,"
-            " seguidores, motivo, estado, decidido_en)"
-            " values (%s, %s, %s, %s, %s, %s, %s, %s, case when %s then now() end)"
-            " on conflict (plataforma, identificador) do nothing returning id",
+            " seguidores, motivo, estado, decidido_en, perfil)"
+            " values (%s, %s, %s, %s, %s, %s, %s, %s, case when %s then now() end, %s)"
+            " on conflict (perfil, plataforma, identificador) do nothing returning id",
             (
                 candidato.plataforma,
                 candidato.identificador,
@@ -27,6 +27,7 @@ def proponer(candidato: Candidato, motivo: str, aprobado: bool = False) -> int |
                 motivo,
                 "aprobado" if aprobado else "propuesto",
                 aprobado,
+                perfil_activo(),
             ),
         ).fetchone()
     return int(fila[0]) if fila else None
@@ -36,7 +37,8 @@ def conocidos(plataforma: str) -> set[str]:
     """Identificadores ya vistos (en cualquier estado) de una plataforma."""
     with conexion() as con:
         filas = con.execute(
-            "select identificador from fabrica.competidores where plataforma = %s", (plataforma,)
+            "select identificador from fabrica.competidores where perfil = %s and plataforma = %s",
+            (perfil_activo(), plataforma),
         ).fetchall()
     return {f[0] for f in filas}
 
@@ -69,20 +71,22 @@ def por_estado(estado: str) -> list[Competidor]:
     with conexion() as con:
         filas = con.execute(
             "select id, plataforma, identificador, nombre, url from fabrica.competidores"
-            " where estado = %s order by id",
-            (estado,),
+            " where perfil = %s and estado = %s order by id",
+            (perfil_activo(), estado),
         ).fetchall()
     return [Competidor(*f) for f in filas]
 
 
 def guardar_piezas(competidor_id: int, piezas: list[Pieza]) -> int:
     """Inserta o actualiza las métricas de cada pieza. Devuelve cuántas se guardaron."""
+    perfil = perfil_activo()
     with conexion() as con:
         for p in piezas:
             con.execute(
                 "insert into fabrica.piezas_vigiladas (competidor_id, plataforma, id_externo, url,"
-                " titulo, publicado, vistas, likes, comentarios) values (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
-                " on conflict (plataforma, id_externo) do update set vistas = excluded.vistas,"
+                " titulo, publicado, vistas, likes, comentarios, perfil)"
+                " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                " on conflict (perfil, plataforma, id_externo) do update set vistas = excluded.vistas,"
                 " likes = excluded.likes, comentarios = excluded.comentarios, titulo = excluded.titulo,"
                 " capturado_en = now()",
                 (
@@ -95,6 +99,7 @@ def guardar_piezas(competidor_id: int, piezas: list[Pieza]) -> int:
                     p.vistas,
                     p.likes,
                     p.comentarios,
+                    perfil,
                 ),
             )
     return len(piezas)
@@ -105,10 +110,13 @@ def resumen() -> dict[str, int]:
     with conexion() as con:
         por = dict(
             con.execute(
-                "select estado, count(*) from fabrica.competidores group by estado"
+                "select estado, count(*) from fabrica.competidores where perfil = %s group by estado",
+                (perfil_activo(),),
             ).fetchall()
         )
-        piezas = con.execute("select count(*) from fabrica.piezas_vigiladas").fetchone()
+        piezas = con.execute(
+            "select count(*) from fabrica.piezas_vigiladas where perfil = %s", (perfil_activo(),)
+        ).fetchone()
     return {**{e: int(por.get(e, 0)) for e in ESTADOS}, "piezas": int(piezas[0])}
 
 
@@ -118,7 +126,8 @@ def rendimiento() -> list[tuple[int, str, str, int, float | None, datetime | Non
         filas = con.execute(
             "select c.id, c.plataforma, c.nombre, count(p.id), avg(p.vistas)::float8, max(p.publicado)"
             " from fabrica.competidores c left join fabrica.piezas_vigiladas p on p.competidor_id = c.id"
-            " where c.estado = 'aprobado' group by c.id order by c.id"
+            " where c.perfil = %s and c.estado = 'aprobado' group by c.id order by c.id",
+            (perfil_activo(),),
         ).fetchall()
     return [tuple(f) for f in filas]  # type: ignore[misc]
 
