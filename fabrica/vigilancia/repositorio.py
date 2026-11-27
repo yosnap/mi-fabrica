@@ -51,8 +51,8 @@ def decidir(competidor_id: int, estado: str) -> bool:
     with conexion() as con:
         cur = con.execute(
             "update fabrica.competidores set estado = %s, decidido_en = now()"
-            " where id = %s and estado = 'propuesto'",
-            (estado, competidor_id),
+            " where id = %s and estado = 'propuesto' and perfil = %s",
+            (estado, competidor_id, perfil_activo()),
         )
         return cur.rowcount == 1
 
