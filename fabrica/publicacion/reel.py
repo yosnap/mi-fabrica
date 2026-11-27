@@ -14,9 +14,10 @@ from fabrica.publicacion.socialbu import ErrorIncierto
 log = logging.getLogger("fabrica.publicacion")
 
 
-def textos_reel(titulo: str, redes: Iterable[str]) -> dict[str, str]:
-    """El mismo texto corto para cada red: el título del reel y la nota de voz generada con IA."""
-    texto = f"{titulo}\n\n{linea_voz_ia()}"
+def textos_reel(titulo: str, redes: Iterable[str], enlace: str | None = None) -> dict[str, str]:
+    """El mismo texto corto para cada red: el título del reel, el enlace al artículo de partida
+    (si hay) y la nota de voz generada con IA."""
+    texto = f"{titulo}\n\n" + (f"{enlace}\n\n" if enlace else "") + linea_voz_ia()
     return {red: texto for red in redes}
 
 

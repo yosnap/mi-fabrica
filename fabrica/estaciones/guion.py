@@ -15,6 +15,7 @@ from fabrica.calidad import hechos as calidad_hechos
 from fabrica.calidad import herramientas as calidad_herramientas
 from fabrica.calidad import reglas_guion as reglas
 from fabrica.estaciones import competencia
+from fabrica.estaciones.articulo import bloque_articulo
 from fabrica.estaciones.cierres import instruccion as instruccion_cierre
 from fabrica.estilo import bloque_estilo
 from fabrica.llm.clientes import ClienteLLM
@@ -127,7 +128,20 @@ def _ficha(angulo: dict) -> str:
     return (
         f"Título: {angulo['titulo']}\n{consejo}Por qué ahora: {angulo['por_que_ahora']}\n"
         f"Público: {angulo['publico']}\nEvidencia: {json.dumps(angulo['evidencia'], ensure_ascii=False)}\n"
-        f"Fuentes: {', '.join(angulo['fuentes'])}"
+        f"Fuentes: {', '.join(angulo['fuentes'])}" + bloque_articulo(angulo.get("articulo"))
+    )
+
+
+def _instruccion_articulo(angulo: dict) -> str:
+    """Con artículo de partida, el guion lo cuenta como caso práctico."""
+    if not angulo.get("articulo"):
+        return ""
+    return (
+        "El ángulo parte del artículo del blog que consta arriba y el guion lo cuenta como un caso "
+        "práctico: qué es, qué hace, cómo se configura, qué nos ha dado y cuándo usarlo. Todo lo "
+        "que se afirma sale del artículo, de la evidencia o de los hechos. Una frase en primera "
+        "persona («lo hemos probado») solo cabe si el artículo o los hechos la dicen; si no, "
+        "cuéntalo en segunda persona o impersonal. Si algo no consta, no lo afirmes. "
     )
 
 
@@ -193,6 +207,7 @@ def escribir(
         f"{calidad_herramientas.bloque_prompt()}{competencia.bloque_prompt(angulo)}\nÁngulo:\n{_ficha(angulo)}\n\n"
         f"Enfoque: {enfoque.titulo}. {enfoque.resumen}\n\n"
         "Escribe el guion de un vídeo largo para que Paulo lo grabe. "
+        + _instruccion_articulo(angulo)
         + _instruccion_consejo(angulo)
         + "No puede ser un vídeo que "
         "grabaría cualquiera: el ejemplo, las herramientas y la forma de trabajar son los de "
@@ -224,7 +239,10 @@ def _aviso_oferta(angulo: dict) -> str:
 
 def con_urls_por_verificar(guion: Guion, angulo: dict) -> Guion:
     """Toda URL del guion que no venga de la evidencia queda anotada, la liste el modelo o no."""
-    origen = " ".join([*map(str, angulo.get("evidencia", [])), *angulo.get("fuentes", [])])
+    articulo = (angulo.get("articulo") or {}).get("texto", "")
+    origen = " ".join(
+        [*map(str, angulo.get("evidencia", [])), *angulo.get("fuentes", []), articulo]
+    )
     conocidas = {reglas.url_llana(u) for u in reglas.urls(origen)}
     conocidas |= {reglas.url_llana(u) for u in reglas.urls(" ".join(guion.por_verificar))}
     nuevas = []

@@ -14,6 +14,9 @@ class RepoEnMemoria:
     def teleprompter_final(self, run_id):
         return "guion"
 
+    def articulo_elegido(self, run_id):
+        return None
+
     def borrar_artefactos(self, run_id, tipos):
         for clave in [k for k in self.artefactos if k[0] in tipos]:
             del self.artefactos[clave]
