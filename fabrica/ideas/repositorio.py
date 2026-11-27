@@ -138,28 +138,44 @@ def es_de_otro_perfil(idea_id: int) -> bool:
     return fila is not None and fila[0] != perfil_activo()
 
 
+def _liberar_articulo(con, perfil: str, url: str | None) -> None:
+    """El artículo de una idea descartada vuelve a estar disponible para su perfil."""
+    if url:
+        con.execute(
+            "delete from fabrica.articulos_usados where perfil = %s and url = %s", (perfil, url)
+        )
+
+
 def decidir(idea_id: int, estado: str) -> bool:
-    """Guarda o descarta una idea propuesta. False si no existe o ya estaba decidida."""
+    """Guarda o descarta una idea propuesta. False si no existe o ya estaba decidida.
+
+    Al descartar, su artículo se libera en la misma transacción."""
     if estado not in ("guardada", "descartada"):
         raise ValueError(f"estado no válido: {estado}")
-    with conexion() as con:
-        cur = con.execute(
+    with conexion() as con, con.transaction():
+        fila = con.execute(
             "update fabrica.ideas set estado = %s, decidida_en = now()"
-            " where id = %s and estado = 'propuesta' and perfil = %s",
+            " where id = %s and estado = 'propuesta' and perfil = %s returning perfil, articulo_url",
             (estado, idea_id, perfil_activo()),
-        )
-        return cur.rowcount == 1
+        ).fetchone()
+        if fila and estado == "descartada":
+            _liberar_articulo(con, fila[0], fila[1])
+        return fila is not None
 
 
 def retirar(idea_id: int) -> bool:
-    """Descarta una idea ya guardada (aún sin producir). False si no existe o no está guardada."""
-    with conexion() as con:
-        cur = con.execute(
+    """Descarta una idea ya guardada (aún sin producir) y libera su artículo.
+
+    False si no existe o no está guardada."""
+    with conexion() as con, con.transaction():
+        fila = con.execute(
             "update fabrica.ideas set estado = 'descartada', decidida_en = now()"
-            " where id = %s and estado = 'guardada'",
+            " where id = %s and estado = 'guardada' returning perfil, articulo_url",
             (idea_id,),
-        )
-        return cur.rowcount == 1
+        ).fetchone()
+        if fila:
+            _liberar_articulo(con, fila[0], fila[1])
+        return fila is not None
 
 
 def por_estado(estado: str) -> list[IdeaGuardada]:
