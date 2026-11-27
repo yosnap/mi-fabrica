@@ -659,3 +659,12 @@ def test_la_ultima_restriccion_de_piezas_solo_las_exige_sin_articulo():
     vigente = definiciones[-1]
     assert "articulo_url is not null" in vigente and "cardinality(piezas) >= 2" in vigente
     assert re.search(r"drop constraint if exists ideas_piezas_check", sql)
+
+
+def test_los_temas_de_la_comunidad_no_se_repiten_con_otra_grafia():
+    from fabrica.ideas.servicio import _sin_repetir
+
+    assert _sin_repetir(["Skills y skill packs", "Skills & Skill Packs", "Motion studio"]) == [
+        "Skills y skill packs",
+        "Motion studio",
+    ]

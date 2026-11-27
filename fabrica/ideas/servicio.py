@@ -99,7 +99,7 @@ def generar_ideas(a: Settings, articulo_url: str | None = None) -> str:
     bot = _bot(a)
     sin_enviar = 0
     for posicion, idea in enumerate(ideas, start=1):
-        en_linea = "; ".join(linea[i].split(":")[0] for i in idea.temas)
+        en_linea = "; ".join(_sin_repetir(linea[i].split(":")[0] for i in idea.temas))
         try:
             idea_id = repo.guardar(
                 idea.titulo,
@@ -130,3 +130,15 @@ def generar_ideas(a: Settings, articulo_url: str | None = None) -> str:
     if sin_enviar:
         resumen += f"; {sin_enviar} sin enviar a Telegram (`fabrica ideas listar`)"
     return resumen
+
+
+def _sin_repetir(temas) -> list[str]:
+    """Quita los temas repetidos con otra grafía («Skills y skill packs» y «Skills & Skill Packs»)."""
+    vistos: set[str] = set()
+    unicos: list[str] = []
+    for tema in temas:
+        clave = "".join(c for c in tema.lower().replace("&", "y") if c.isalnum())
+        if clave and clave not in vistos:
+            vistos.add(clave)
+            unicos.append(tema.strip())
+    return unicos
