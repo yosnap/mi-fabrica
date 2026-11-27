@@ -25,7 +25,7 @@ from fabrica.orquestacion.eventos import TEMA_APROBACION, mensaje_aprobacion
 from fabrica.produccion import reel as reel_modulo
 from fabrica.produccion.fotos import expresiones_disponibles
 from fabrica.publicacion import publicador
-from fabrica.publicacion.destinos import REEL
+from fabrica.publicacion.destinos import destinos_de
 from fabrica.settings import cargar
 from fabrica.voz.elevenlabs import Palabra, Voz
 
@@ -227,7 +227,7 @@ def dbos_activo(tmp_path_factory):
     parches.setattr(flujo, "crear_cliente", lambda a=None: ("falso", LLMFalso()))
     parches.setattr(flujo, "elegir_idea", _elegir_idea_falsa)
     parches.setattr(flujo, "devolver_idea", lambda rid: 0)
-    parches.setattr(flujo, "Telegram", TelegramFalso)
+    parches.setattr(flujo, "bot_para_avisos", lambda perfil: TelegramFalso(None, None))
     parches.setattr(publicador, "SocialBu", SocialBuFalso)
     parches.setattr(reel_modulo, "cargar", lambda: ajustes)
     parches.setattr(reel_modulo, "crear_cliente", lambda a=None: ("falso", LLMFalso()))
@@ -250,7 +250,7 @@ def dbos_activo(tmp_path_factory):
 
 @pytest.fixture
 def run_id():
-    rid = f"prueba-{uuid.uuid4().hex[:8]}"
+    rid = f"fabrica-prueba-{date.today().isoformat()}-{uuid.uuid4().hex[:8]}"
     ENVIADO.clear()
     POSTS.clear()
     VOZ_GENERADA.clear()
@@ -335,12 +335,12 @@ def test_corrida_completa_con_todas_las_estaciones(dbos_activo, run_id):
         "LinkedIn",
         "para",
     ]
-    assert len(POSTS) == 4 + len(REEL) and all(p["borrador"] is True for p in POSTS)
+    assert len(POSTS) == 4 + len(_reel()) and all(p["borrador"] is True for p in POSTS)
     assert all(p["adjuntos"] == ["token-reel.mp4"] for p in POSTS[4:])
     assert any(
         e[0] == "texto"
         and e[1].startswith("Borradores creados en SocialBu: instagram, facebook, linkedin, x.")
-        and f"Reel en SocialBu: {', '.join(REEL)}." in e[1]
+        and f"Reel en SocialBu: {', '.join(_reel())}." in e[1]
         for e in ENVIADO
     )
     with conexion() as con:
@@ -350,7 +350,7 @@ def test_corrida_completa_con_todas_las_estaciones(dbos_activo, run_id):
         ).fetchall()
     assert [(f[0], f[1], f[2], f[4]) for f in filas] == [
         (r, "borrador", "socialbu", "carrusel") for r in ("instagram", "facebook", "linkedin", "x")
-    ] + [(r, "borrador", "socialbu", "reel") for r in REEL]
+    ] + [(r, "borrador", "socialbu", "reel") for r in _reel()]
     assert all(f[3] for f in filas)  # se guardó el id del post en SocialBu
 
 
@@ -382,3 +382,8 @@ def test_si_el_reel_falla_la_corrida_queda_aprobada_sin_reel(dbos_activo, run_id
     assert "video" not in [e[0] for e in ENVIADO]
     assert any(e[0] == "texto" and "El reel no se ha podido producir" in e[1] for e in ENVIADO)
     assert "aprobacion" in [e[0] for e in ENVIADO]
+
+
+def _reel() -> list[str]:
+    """Redes del reel del perfil de prueba; solo existe mientras el fixture está activo."""
+    return list(destinos_de("prueba", "reel"))
