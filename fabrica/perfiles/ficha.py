@@ -19,6 +19,9 @@ PERFIL_POR_DEFECTO = "codeia"
 FICHEROS = ("perfil.toml", "hechos.md", "catalogo.md", "temas.md")
 # Ficheros de la ficha que pueden faltar: sin ellos el perfil produce, pero no publica.
 OPCIONALES = ("destinos.toml",)
+# Radar de la competencia: domingo a las 20:00 y cinco piezas en el resumen salvo que el perfil diga otra cosa.
+CRON_RADAR_POR_DEFECTO = "0 20 * * 0"
+PIEZAS_RESUMEN_POR_DEFECTO = 5
 
 # Perfil de la corrida en curso: tiene prioridad sobre FABRICA_PERFIL, que solo es el de las
 # tareas manuales y de los comandos.
@@ -95,6 +98,70 @@ class Ficha:
     tope_diario_usd: Decimal | None = None
     # Web pública del perfil (https://…): de su blog salen las ideas. Vacía si no tiene.
     web: str = ""
+    # Radar semanal de la competencia: None si el perfil no tiene bloque [radar].
+    radar: "ConfigRadar | None" = None
+
+
+@dataclass(frozen=True)
+class ConfigRadar:
+    """Bloque `[radar]` de `perfil.toml`: qué se puntúa de la competencia y cuándo."""
+
+    activo: bool
+    criterios: str
+    categorias: tuple[str, ...]
+    tope_corrida_usd: Decimal
+    cron: str = CRON_RADAR_POR_DEFECTO
+    piezas_resumen: int = PIEZAS_RESUMEN_POR_DEFECTO
+
+
+def _radar(datos: dict, ruta: Path) -> "ConfigRadar | None":
+    bloque = datos.get("radar")
+    if bloque is None:
+        return None
+    if not isinstance(bloque, dict):
+        raise FichaInvalida(f"[radar] de {ruta} debe ser una tabla")
+
+    def invalido(que: str) -> FichaInvalida:
+        return FichaInvalida(f"[radar] de {ruta}: {que}")
+
+    activo = bloque.get("activo", False)
+    if not isinstance(activo, bool):
+        raise invalido("activo debe ser true o false")
+    cron = bloque.get("cron", CRON_RADAR_POR_DEFECTO)
+    if not isinstance(cron, str) or len(cron.split()) != 5:
+        raise invalido("cron debe ser una expresión de cinco campos")
+    piezas = bloque.get("piezas_resumen", PIEZAS_RESUMEN_POR_DEFECTO)
+    if isinstance(piezas, bool) or not isinstance(piezas, int) or not 1 <= piezas <= 20:
+        raise invalido("piezas_resumen debe ser un entero entre 1 y 20")
+    criterios = bloque.get("criterios", "")
+    if not isinstance(criterios, str):
+        raise invalido("criterios debe ser un texto")
+    categorias = bloque.get("categorias", [])
+    if not isinstance(categorias, list) or not all(
+        isinstance(c, str) and c.strip() for c in categorias
+    ):
+        raise invalido("categorias debe ser una lista de textos no vacíos")
+    tope = bloque.get("tope_corrida_usd")
+    if tope is not None and (
+        isinstance(tope, bool) or not isinstance(tope, (int, float)) or tope <= 0
+    ):
+        raise invalido("tope_corrida_usd debe ser un número mayor que 0")
+    if activo:
+        # Un radar activo sin criterios, categorías o tope gastaría sin saber qué puntuar ni hasta cuánto.
+        if not criterios.strip():
+            raise invalido("con activo = true hacen falta los criterios")
+        if not categorias:
+            raise invalido("con activo = true hace falta al menos una categoría")
+        if tope is None:
+            raise invalido("con activo = true hace falta tope_corrida_usd")
+    return ConfigRadar(
+        activo=activo,
+        criterios=criterios.strip(),
+        categorias=tuple(c.strip() for c in categorias),
+        tope_corrida_usd=Decimal(str(tope)) if tope is not None else Decimal(0),
+        cron=" ".join(cron.split()),
+        piezas_resumen=piezas,
+    )
 
 
 def _tope(datos: dict, ruta: Path) -> Decimal | None:
@@ -141,4 +208,5 @@ def cargar(perfil: str | None = None) -> Ficha:
         datos["hermes"],
         _tope(datos, ruta),
         _web(datos, ruta),
+        _radar(datos, ruta),
     )
