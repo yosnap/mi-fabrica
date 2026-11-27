@@ -211,13 +211,21 @@ def _preparar_servicio(monkeypatch, ideas, bot):
     registrados: list = []
     monkeypatch.setattr(servicio.repo, "registrados", registrados, raising=False)
     monkeypatch.setattr(servicio.repo, "articulos_usados", set)
-    monkeypatch.setattr(servicio.repo, "registrar_articulo", registrados.append)
-    monkeypatch.setattr(servicio.ficha, "cargar", lambda: SimpleNamespace(web="https://blog.test"))
+    monkeypatch.setattr(
+        servicio.ficha, "cargar", lambda: SimpleNamespace(web="https://blog.test", nombre="Perfil")
+    )
     monkeypatch.setattr(servicio.blog, "elegir", lambda web, usadas, http, forzada=None: ARTICULO)
     monkeypatch.setattr(servicio.repo, "piezas_candidatas", lambda: [pieza(1), pieza(2)])
     monkeypatch.setattr(servicio.repo, "titulos_recientes", list)
     monkeypatch.setattr(servicio.senales_repo, "recientes", list)
-    monkeypatch.setattr(servicio.repo, "guardar", lambda *a: guardadas.append(a) or len(guardadas))
+
+    def guardar(*a):
+        guardadas.append(a)
+        if a[-2]:  # articulo=(url, título, texto): la misma operación lo marca como usado
+            registrados.append(a[-2][0])
+        return len(guardadas)
+
+    monkeypatch.setattr(servicio.repo, "guardar", guardar)
     monkeypatch.setattr(servicio, "elementos", lambda: CATALOGO)
     monkeypatch.setattr(servicio.temas, "elementos", list)
     monkeypatch.setattr(servicio, "crear_cliente", lambda a: (None, LLMFalso(ideas)))
@@ -249,7 +257,7 @@ def test_una_tanda_guarda_una_sola_idea_por_articulo_y_es_la_mejor(monkeypatch):
 def test_la_idea_guarda_el_articulo_y_lo_registra_como_usado(monkeypatch):
     servicio, guardadas, a = _preparar_servicio(monkeypatch, [idea([])], None)
     servicio.generar_ideas(a)
-    assert guardadas[0][-1] == (ARTICULO.url, ARTICULO.titulo, ARTICULO.texto)
+    assert guardadas[0][-2] == (ARTICULO.url, ARTICULO.titulo, ARTICULO.texto)
     assert servicio.repo.registrados == [ARTICULO.url]
 
 
@@ -277,7 +285,7 @@ def test_sin_web_o_sin_articulos_para_antes_de_llamar_a_ningun_modelo(monkeypatc
     monkeypatch.setattr(servicio, "crear_cliente", lambda a: llamadas.append(1) or (None, None))
     # Con el lector real: perfil sin web.
     monkeypatch.setattr(servicio.blog, "elegir", elegir_real)
-    monkeypatch.setattr(servicio.ficha, "cargar", lambda: SimpleNamespace(web=""))
+    monkeypatch.setattr(servicio.ficha, "cargar", lambda: SimpleNamespace(web="", nombre="Perfil"))
     with pytest.raises(ValueError, match="web"):
         servicio.generar_ideas(a)
     assert llamadas == [] and guardadas == []
@@ -327,7 +335,7 @@ def test_los_temas_de_codeia_orientan_pero_ninguna_idea_se_descarta_por_no_tener
 def test_sin_fichero_de_temas_las_ideas_se_generan_como_antes():
     llm = LLMFalso([idea([1, 2])])
     assert len(generar(llm, "m", ARTICULO, CATALOGO, [])) == 1
-    assert "temas_codeia" not in llm.prompt
+    assert "temas_comunidad" not in llm.prompt
 
 
 def test_una_idea_sin_consejo_concreto_se_descarta_y_el_prompt_lo_pide():
@@ -344,7 +352,7 @@ def test_una_idea_sin_consejo_concreto_se_descarta_y_el_prompt_lo_pide():
     # Lo obvio no lo filtra el código: lo descarta el juez del guion con aporta.
     assert [i.titulo for i in res] == ["Con consejo", "Obvio"] and res[0].consejo == CONSEJO
     assert "Cada idea es un consejo, no un tema" in llm.prompt
-    assert "herramientas propias de Paulo" in llm.prompt
+    assert "herramientas propias de" in llm.prompt
 
 
 def test_el_dato_del_consejo_tiene_que_tener_fuente():
@@ -394,7 +402,7 @@ def test_las_ideas_con_consejo_se_producen_antes_que_las_antiguas(monkeypatch):
 def test_el_consejo_se_guarda_con_la_idea_y_se_ve_en_telegram(monkeypatch):
     servicio, guardadas, a = _preparar_servicio(monkeypatch, [idea([1, 2])], None)
     servicio.generar_ideas(a)
-    assert guardadas[0][-2] == CONSEJO
+    assert guardadas[0][-3] == CONSEJO
     texto = texto_idea(1, idea([1, 2]), {1: pieza(1), 2: pieza(2)})
     assert f"Consejo: {CONSEJO}" in texto
 
@@ -411,3 +419,109 @@ def test_el_consejo_pasa_al_angulo_y_una_idea_vieja_sigue_sirviendo():
     vieja = IdeaGuardada(8, "T", "G", "P", "E", "Comunidad CodeIA", 8, [1, 2], "guardada")
     b = desde_idea(vieja, piezas)
     assert b["consejo"] is None and not any(e.startswith("Consejo:") for e in b["evidencia"])
+
+
+def test_una_cola_inventada_tras_una_marca_respaldada_se_bloquea():
+    inventada = idea([], titulo="Cola").model_copy(
+        update={"gancho": "Hemos probado esta forma de trabajar durante dos años en producción"}
+    )
+    assert generar(LLMFalso([inventada]), "m", ARTICULO, CATALOGO, []) == []
+
+
+def test_una_marca_al_final_del_campo_o_con_la_lista_completa_de_marcas_se_bloquea():
+    for texto in ("Esto es lo que yo", "Llevo tres años con esto", "Personalmente lo uso a diario"):
+        i = idea([], titulo="Marca").model_copy(update={"gancho": texto})
+        assert generar(LLMFalso([i]), "m", ARTICULO, CATALOGO, []) == [], texto
+
+
+def test_la_oferta_tambien_se_comprueba_en_primera_persona():
+    i = idea([], titulo="Oferta").model_copy(update={"oferta": "Nuestra comunidad CodeIA"})
+    assert generar(LLMFalso([i]), "m", ARTICULO, ["Nuestra comunidad CodeIA"], []) == []
+
+
+def test_si_el_articulo_ya_se_uso_en_otra_corrida_no_se_guarda_ninguna_idea(monkeypatch):
+    from fabrica.ideas.repositorio import ArticuloYaUsado
+
+    servicio, guardadas, a = _preparar_servicio(monkeypatch, [idea([])], None)
+
+    def choca(*args):
+        raise ArticuloYaUsado("El artículo x ya se usó en otra corrida")
+
+    monkeypatch.setattr(servicio.repo, "guardar", choca)
+    assert "no se guarda ninguna idea" in servicio.generar_ideas(a) and guardadas == []
+
+
+class _ConexionFalsa:
+    """Registra las sentencias y cómo termina la transacción, sin base de datos."""
+
+    def __init__(self, marcado=("u",), falla_en_idea=False):
+        self.eventos: list[str] = []
+        self.marcado, self.falla_en_idea = marcado, falla_en_idea
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def transaction(self):
+        eventos = self.eventos
+
+        class Tx:
+            def __enter__(self_):
+                eventos.append("begin")
+
+            def __exit__(self_, tipo, *a):
+                eventos.append("rollback" if tipo else "commit")
+                return False
+
+        return Tx()
+
+    def execute(self, sql, params=None):
+        con = self
+
+        class R:
+            def fetchone(self_):
+                if "articulos_usados" in sql:
+                    return con.marcado
+                return (7,)
+
+        if "articulos_usados" in sql:
+            self.eventos.append("articulo")
+        elif "insert into fabrica.ideas" in sql:
+            self.eventos.append("idea")
+            if self.falla_en_idea:
+                raise RuntimeError("la base se cae")
+        return R()
+
+
+def _guardar_con(monkeypatch, con, **kw):
+    from fabrica.ideas import repositorio
+
+    monkeypatch.setattr(repositorio, "conexion", lambda: con)
+    monkeypatch.setattr(repositorio, "perfil_activo", lambda: "p")
+    return repositorio.guardar("t", "g", "p", "e", "o", 5, [], [], "c", ("u", "T", "x"), **kw)
+
+
+def test_la_idea_y_el_articulo_usado_van_en_la_misma_transaccion(monkeypatch):
+    con = _ConexionFalsa()
+    assert _guardar_con(monkeypatch, con) == 7
+    assert con.eventos == ["begin", "articulo", "idea", "commit"]
+
+
+def test_si_falla_tras_marcar_el_articulo_la_transaccion_se_deshace(monkeypatch):
+    con = _ConexionFalsa(falla_en_idea=True)
+    with pytest.raises(RuntimeError):
+        _guardar_con(monkeypatch, con)
+    assert con.eventos == ["begin", "articulo", "idea", "rollback"]
+
+
+def test_si_otro_proceso_ya_marco_el_articulo_no_se_guarda_la_idea_salvo_que_se_fuerce(monkeypatch):
+    from fabrica.ideas.repositorio import ArticuloYaUsado
+
+    con = _ConexionFalsa(marcado=None)
+    with pytest.raises(ArticuloYaUsado):
+        _guardar_con(monkeypatch, con)
+    assert "idea" not in con.eventos and con.eventos[-1] == "rollback"
+    forzada = _ConexionFalsa(marcado=None)
+    assert _guardar_con(monkeypatch, forzada, forzado=True) == 7

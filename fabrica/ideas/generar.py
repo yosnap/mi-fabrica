@@ -4,7 +4,7 @@ La competencia, si hay, solo inspira el gancho o el formato: no decide el tema.
 
 Reglas que se comprueban en código, no solo en el prompt:
 - una frase en primera persona solo vale si consta en el artículo o en los hechos del perfil;
-- la oferta a la comunidad es un elemento literal del catálogo de Paulo que se pueda conseguir;
+- la oferta a la comunidad es un elemento literal del catálogo del perfil que se pueda conseguir;
 - cada idea lleva un consejo concreto de al menos CONSEJO_MIN_PALABRAS palabras;
 - nada que no cumpla eso llega a guardarse.
 """
@@ -14,11 +14,13 @@ import re
 
 from pydantic import BaseModel, Field
 
+from fabrica.calidad.hechos import PRIMERA_PERSONA, frases
 from fabrica.fuentes.blog import Articulo
 from fabrica.ideas.catalogo import NO_DESCARGABLE, ofertable
 from fabrica.ideas.repositorio import PiezaRef
 from fabrica.llm.clientes import ClienteLLM
 from fabrica.perfil import NICHO, PERFIL
+from fabrica.perfiles import ficha
 from fabrica.senales.modelos import SenalRef
 
 log = logging.getLogger("fabrica.ideas")
@@ -41,7 +43,7 @@ class IdeaPropuesta(BaseModel):
     por_que_funciona: str = Field(
         description="Qué del artículo hace que el contenido sirva a quien lo ve"
     )
-    encaje: str = Field(description="Cómo se adapta al stack, las skills y el trabajo de Paulo")
+    encaje: str = Field(description="Cómo se adapta al stack, las skills y el trabajo del perfil")
     oferta: str = Field(description="UN elemento del catálogo, copiado tal cual")
     piezas: list[int] = Field(
         default_factory=list,
@@ -54,22 +56,16 @@ class IdeaPropuesta(BaseModel):
     )
     temas: list[int] = Field(
         default_factory=list,
-        description="Ids de los temas de CodeIA en cuya línea va la idea, si alguno encaja (opcional)",
+        description="Ids de los temas de la comunidad en cuya línea va la idea, si alguno encaja (opcional)",
     )
-    puntuacion: int = Field(description="De 1 a 10: fuerza de la idea y encaje con Paulo")
+    puntuacion: int = Field(description="De 1 a 10: fuerza de la idea y encaje con el perfil")
 
 
 class Propuesta(BaseModel):
     ideas: list[IdeaPropuesta]
 
 
-# Primera persona (singular y plural): solo se admite si consta en el artículo o en los hechos.
-PRIMERA_PERSONA = re.compile(
-    r"\b(yo|mi|mis|mío|mía|míos|mías|me|he|hemos|nosotros|nuestro|nuestra|nuestros|nuestras"
-    r"|probé|probamos|aprendí|aprendimos|construí|construimos|descubrí|descubrimos)\b",
-    re.IGNORECASE,
-)
-PALABRAS_DE_RESPALDO = 3  # la marca de primera persona y las dos palabras que la siguen
+PALABRAS_MIN_DE_RESPALDO = 3  # lo que sigue a una marca de primera persona debe poder contrastarse
 
 
 def _palabras(texto: str) -> list[str]:
@@ -77,16 +73,27 @@ def _palabras(texto: str) -> list[str]:
 
 
 def _en_primera_persona_sin_respaldo(idea: "IdeaPropuesta", fuentes: list[str]) -> bool:
-    """True si alguna marca de primera persona no aparece, con las dos palabras que la siguen,
-    en el artículo ni en los hechos: el modelo no puede atribuir al perfil una vivencia."""
+    """True si en alguna frase la parte que arranca en la primera marca de primera persona no consta
+    entera en el artículo ni en los hechos: el modelo no puede atribuir al perfil una vivencia ni
+    alargar con detalles inventados una frase que sí consta."""
     respaldo = [f" {' '.join(_palabras(f))} " for f in fuentes]
-    for campo in (idea.titulo, idea.consejo, idea.gancho, idea.por_que_funciona, idea.encaje):
-        palabras = _palabras(campo)
-        for i, palabra in enumerate(palabras):
-            if not PRIMERA_PERSONA.fullmatch(palabra):
+    for campo in (
+        idea.titulo,
+        idea.consejo,
+        idea.gancho,
+        idea.por_que_funciona,
+        idea.encaje,
+        idea.oferta,
+    ):
+        for frase in frases(campo):
+            palabras = _palabras(frase)
+            marcas = [i for i, w in enumerate(palabras) if PRIMERA_PERSONA.fullmatch(w)]
+            if not marcas:
                 continue
-            ventana = f" {' '.join(palabras[i : i + PALABRAS_DE_RESPALDO])} "
-            if not any(ventana in r for r in respaldo):
+            cola = palabras[marcas[0] :]
+            if len(cola) < PALABRAS_MIN_DE_RESPALDO:
+                return True
+            if not any(f" {' '.join(cola)} " in r for r in respaldo):
                 return True
     return False
 
@@ -117,6 +124,7 @@ def _prompt(
     hechos: list[str] | None = None,
     piezas: list[PiezaRef] | None = None,
 ) -> str:
+    autor = ficha.cargar().nombre
     material = "\n".join(
         f"[{p.id}] {_limpio(p.autor, 60)} · {p.vistas or '?'} visitas"
         + (f" ({p.ritmo:.1f}x su media)" if p.ritmo else "")
@@ -148,23 +156,23 @@ def _prompt(
     if temas:
         lista = "\n".join(f"[{i}] {_limpio(t, 240)}" for i, t in enumerate(temas))
         linea = (
-            "De esto se habla en CodeIA, la comunidad de Paulo: workshops, cursos y artículos "
+            f"De esto se habla en la comunidad de {autor}: workshops, cursos y artículos "
             "recientes. Orientan la línea y el nivel; no hace falta que la idea encaje en ninguno.\n"
-            f"<temas_codeia>\n{lista}\n</temas_codeia>\n\n"
+            f"<temas_comunidad>\n{lista}\n</temas_comunidad>\n\n"
         )
     stack = ""
     if hechos:
         lista = "\n".join(f"- {_limpio(h, 240)}" for h in hechos)
         stack = (
-            "Esto es lo que Paulo hace, usa y cómo trabaja. Es lo único que se sabe de él:\n"
+            f"Esto es lo que {autor} hace, usa y cómo trabaja. Es lo único que se sabe de él:\n"
             f"<stack_y_metodo>\n{lista}\n</stack_y_metodo>\n\n"
         )
     exigencia = ""
     if temas:
         exigencia = (
-            "Si una idea va en la línea de algún tema de CodeIA, indícalo en `temas` (opcional). "
-            "Se cuenta desde el stack y el método de Paulo: tiene que ser un contenido que no "
-            "podría grabar cualquiera. El artículo dice qué se cuenta; CodeIA dice desde dónde. "
+            "Si una idea va en la línea de algún tema de la comunidad, indícalo en `temas` (opcional). "
+            f"Se cuenta desde el stack y el método de {autor}: tiene que ser un contenido que no "
+            "podría grabar cualquiera. El artículo dice qué se cuenta; la comunidad dice desde dónde. "
             "Descarta las introducciones genéricas («desde cero», «primeros pasos», "
             "«qué es X») y las comparativas de modelos sin un caso de trabajo real: el público ya "
             "programa con agentes. "
@@ -178,7 +186,7 @@ def _prompt(
         "Descarta los consejos que ya sabe cualquiera que programa con agentes («apunta cada "
         "intento», «revisa lo que genera», «escribe buenos prompts») y los que solo repiten lo que "
         "cuenta cualquier resumen del tema: el consejo tiene que salir de lo concreto del artículo. Si el artículo "
-        "habla de un problema que resuelve una de las herramientas propias de Paulo que constan "
+        f"habla de un problema que resuelve una de las herramientas propias de {autor} que constan "
         "en el catálogo, la idea responde con esa herramienta: el consejo dice cómo resuelve ese "
         "problema según su descripción, sin atribuirle nada que no conste, y la herramienta es la "
         "`oferta` si se puede descargar. Un elemento del catálogo cuya línea dice "
@@ -190,15 +198,15 @@ def _prompt(
         f"{PERFIL}\n\nNicho: {NICHO}.\n\n"
         f"{_bloque_articulo(articulo)}{inspiracion}"
         f"{publico}{linea}{stack}"
-        f"Esto es TODO lo que Paulo ofrece. No existe nada más:\n<catalogo>\n{oferta}\n</catalogo>\n\n"
-        f"Propón entre 3 y {MAX_IDEAS} ideas de contenido para Paulo, todas a partir del artículo. "
+        f"Esto es TODO lo que {autor} ofrece. No existe nada más:\n<catalogo>\n{oferta}\n</catalogo>\n\n"
+        f"Propón entre 3 y {MAX_IDEAS} ideas de contenido para {autor}, todas a partir del artículo. "
         "Cada idea cuenta el artículo como un caso práctico: qué es, qué hace, cómo se configura, "
         "qué se gana con ello y cuándo usarlo. Lo que se afirma sale del artículo, nunca de tu "
         "memoria. "
         + exigencia
         + consejo
         + "`oferta` es un único elemento del catálogo copiado tal cual y sirve "
-        "para atraer gente a la comunidad. No atribuyas a Paulo experiencias ni opiniones que no "
+        f"para atraer gente a la comunidad. No atribuyas a {autor} experiencias ni opiniones que no "
         "consten: una frase en primera persona («lo hemos probado», «nuestro equipo») solo vale "
         "si consta tal cual en el artículo o en los hechos de arriba; cópiala sin cambiarla. Si "
         "no consta, escribe en tercera persona o impersonal. No repitas estas ideas ya propuestas:\n"

@@ -206,7 +206,7 @@ class LLMIdeas:
             "consejo": "Dale al agente una sola tarea pequeña y cerrada antes de pedirle un proyecto",
             "gancho": "Empieza por una tarea",
             "por_que_funciona": "Dos vídeos lo muestran",
-            "encaje": "Encaja con su trabajo diario",
+            "encaje": "Encaja con la rutina diaria",
             "oferta": "Comunidad CodeIA",
             "piezas": [1, 2],
             "senales": self.senales,

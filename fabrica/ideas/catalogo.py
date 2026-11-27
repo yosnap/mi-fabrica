@@ -1,4 +1,4 @@
-"""Catálogo de lo que Paulo ofrece. Es la única fuente de «qué se ofrece a la comunidad»."""
+"""Catálogo de lo que el perfil ofrece. Es la única fuente de «qué se ofrece a la comunidad»."""
 
 from dataclasses import dataclass
 from pathlib import Path
