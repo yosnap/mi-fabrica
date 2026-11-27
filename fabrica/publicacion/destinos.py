@@ -3,6 +3,8 @@
 Las cuentas se identifican por (tipo, nombre), no por id. El fichero tiene una tabla por formato
 (`carrusel`, `reel`, `short`) y, dentro, una lista de cuentas por red:
 
+    servicio = "socialbu"  # opcional; hoy el único admitido
+
     [carrusel]
     instagram = [["instagram.api", "mi_cuenta"]]
 
