@@ -12,6 +12,7 @@ from fabrica.orquestacion.eventos import COLA, run_id_para
 from fabrica.orquestacion.flujo import corre_la_fabrica
 from fabrica.orquestacion.shorts import COLA_SHORTS
 from fabrica.orquestacion.video_largo import COLA_VIDEO, buscar_videos
+from fabrica.perfiles import ficha
 from fabrica.settings import cargar
 
 log = logging.getLogger("fabrica.programacion")
@@ -25,7 +26,7 @@ ESPACIO_ENTRE_CORRIDAS_S = 1800
 @DBOS.workflow()
 def disparador(hora: datetime, contexto: Any) -> None:
     fecha = hora.astimezone(ZoneInfo(cargar().zona_horaria)).date()
-    run_id = run_id_para(fecha)
+    run_id = run_id_para(ficha.activo(), fecha)
     with SetWorkflowID(run_id):
         DBOS.enqueue_workflow(COLA, corre_la_fabrica, run_id, fecha.isoformat())
 

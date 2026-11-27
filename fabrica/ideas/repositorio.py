@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from fabrica.estado.repositorio import conexion
+from fabrica.orquestacion.eventos import perfil_de_run_id
+from fabrica.perfiles.ficha import activo as perfil_activo
 
 
 @dataclass(frozen=True)
@@ -41,13 +43,13 @@ def piezas_candidatas(dias: int = 60, limite: int = 40) -> list[PiezaRef]:
                      p.vistas::float / nullif(avg(p.vistas) over (partition by p.competidor_id), 0) as ritmo
               from fabrica.piezas_vigiladas p
               join fabrica.competidores c on c.id = p.competidor_id
-              where c.estado = 'aprobado'
+              where c.perfil = %s and c.estado = 'aprobado'
             ) t
             where vistas is not null and publicado >= now() - make_interval(days => %s)
             order by ritmo desc nulls last, vistas desc nulls last
             limit %s
             """,
-            (dias, limite),
+            (perfil_activo(), dias, limite),
         ).fetchall()
     return [PiezaRef(*f) for f in filas]
 
@@ -55,7 +57,8 @@ def piezas_candidatas(dias: int = 60, limite: int = 40) -> list[PiezaRef]:
 def titulos_recientes(limite: int = 20) -> list[str]:
     with conexion() as con:
         filas = con.execute(
-            "select titulo from fabrica.ideas order by creada_en desc limit %s", (limite,)
+            "select titulo from fabrica.ideas where perfil = %s order by creada_en desc limit %s",
+            (perfil_activo(), limite),
         ).fetchall()
     return [f[0] for f in filas]
 
@@ -74,8 +77,8 @@ def guardar(
     with conexion() as con:
         fila = con.execute(
             "insert into fabrica.ideas"
-            " (titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, senales, consejo)"
-            " values (%s, %s, %s, %s, %s, %s, %s, %s, %s) returning id",
+            " (titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, senales, consejo, perfil)"
+            " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id",
             (
                 titulo,
                 gancho,
@@ -86,6 +89,7 @@ def guardar(
                 piezas,
                 senales or [],
                 consejo,
+                perfil_activo(),
             ),
         ).fetchone()
     return int(fila[0])
@@ -119,8 +123,8 @@ def por_estado(estado: str) -> list[IdeaGuardada]:
     with conexion() as con:
         filas = con.execute(
             "select id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, estado, consejo"
-            " from fabrica.ideas where estado = %s order by puntuacion desc, id desc",
-            (estado,),
+            " from fabrica.ideas where perfil = %s and estado = %s order by puntuacion desc, id desc",
+            (perfil_activo(), estado),
         ).fetchall()
     return [IdeaGuardada(*f) for f in filas]
 
@@ -141,13 +145,13 @@ def tomar_para_produccion(run_id: str) -> IdeaGuardada | None:
             """
             update fabrica.ideas set estado = 'producida', run_id = %s, producida_en = now()
             where id = (
-              select id from fabrica.ideas where estado = 'guardada'
+              select id from fabrica.ideas where perfil = %s and estado = 'guardada'
               order by (consejo is null), puntuacion desc, id limit 1 for update skip locked
             )
             returning id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, estado,
               consejo
             """,
-            (run_id,),
+            (run_id, perfil_de_run_id(run_id)),
         ).fetchone()
     return IdeaGuardada(*fila) if fila else None
 

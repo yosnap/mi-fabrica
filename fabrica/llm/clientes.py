@@ -14,7 +14,7 @@ import anthropic
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from fabrica.llm.consumo import registrar_uso
+from fabrica.llm.consumo import comprobar_tope, registrar_uso
 from fabrica.settings import Settings, cargar, proveedor_activo
 
 # Los modelos razonan antes de responder y ese razonamiento no se puede desactivar: gasta del mismo
@@ -56,6 +56,7 @@ class ClienteAnthropic:
         )
 
     def texto(self, prompt: str, modelo: str, max_tokens: int = 1024) -> str:
+        comprobar_tope()
         r = self._c.messages.create(
             model=modelo,
             max_tokens=max_tokens + RESERVA_RAZONAMIENTO,
@@ -87,6 +88,7 @@ class ClienteAnthropic:
     def estructurado(self, prompt: str, esquema: type[T], modelo: str, max_tokens: int = 2048) -> T:
         if self._json_en_prompt:
             return self._estructurado_por_json(prompt, esquema, modelo, max_tokens)
+        comprobar_tope()
         r = self._c.messages.parse(
             model=modelo,
             max_tokens=max_tokens + RESERVA_RAZONAMIENTO,
@@ -164,6 +166,7 @@ class ClienteOpenAICompat:
         return contenido, uso.get("prompt_tokens"), uso.get("completion_tokens")
 
     def _chat(self, cuerpo: dict) -> str:
+        comprobar_tope()
         ruta, enviado = self._peticion(cuerpo)
         ultimo: Exception | None = None
         for intento in range(self._reintentos + 1):

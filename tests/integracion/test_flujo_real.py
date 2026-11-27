@@ -81,7 +81,7 @@ def dbos_activo():
 
 @pytest.fixture
 def run_id():
-    rid = f"prueba-{uuid.uuid4().hex[:8]}"
+    rid = f"fabrica-prueba-{date.today()}-{uuid.uuid4().hex[:8]}"
     yield rid
     with conexion() as con:
         con.execute("delete from fabrica.runs where run_id = %s", (rid,))

@@ -1,6 +1,7 @@
 """Registro del consumo de modelos: precios, atribución a corrida y estación, y persistencia.
 
-Solo se registra y se muestra; no hay ningún tope que corte la producción.
+Cada perfil puede fijar en su ficha un tope de gasto diario (`tope_diario_usd`): al alcanzarlo,
+`comprobar_tope` corta las llamadas a modelos de ese perfil hasta el día siguiente.
 """
 
 import logging
@@ -14,7 +15,9 @@ log = logging.getLogger("fabrica.consumo")
 # USD por millón de tokens (entrada, salida). Los tokens de razonamiento cuentan como salida.
 # Revisar con la factura de OpenRouter: son valores razonables, no confirmados.
 # Un modelo que no aparezca aquí se registra con coste null. El proveedor claude_sdk anota como
-# `suscripcion/{modelo}`, sin precio: la suscripción no es dinero por llamada.
+# `suscripcion/{modelo}` con un coste estimado a precio de API (el que informa el CLI o, si falta,
+# tokens por esta misma tabla): la suscripción no cobra por llamada, pero el tope diario necesita
+# una medida.
 _OPUS = (Decimal(5), Decimal(25))
 _SONNET = (Decimal(3), Decimal(15))
 _HAIKU = (Decimal(1), Decimal(5))
@@ -75,8 +78,64 @@ def subestacion(estacion: str) -> Iterator[None]:
         yield
 
 
-def registrar_uso(modelo: str, tokens_entrada: int | None, tokens_salida: int | None) -> None:
+class TopeDiarioSuperado(Exception):
+    """El perfil ya ha gastado hoy su tope diario en modelos: no se llama al modelo."""
+
+    def __init__(self, perfil: str, gastado: Decimal, tope: Decimal) -> None:
+        self.perfil, self.gastado, self.tope = perfil, gastado, tope
+        super().__init__(
+            f"Se ha alcanzado el tope diario del perfil {perfil}: "
+            f"{formatear_usd(gastado)} gastados de {formatear_usd(tope)}"
+        )
+
+
+def no_reintentar_tope(e: BaseException) -> bool:
+    """`should_retry` de los pasos de DBOS: repetir un paso no arregla un tope alcanzado."""
+    return not isinstance(e, TopeDiarioSuperado)
+
+
+def comprobar_tope() -> None:
+    """Lanza TopeDiarioSuperado si el perfil de la llamada ya ha gastado hoy su tope.
+
+    El perfil es el de la corrida en curso (por su run_id) o, fuera de una corrida, el activo. Sin
+    tope en la ficha no consulta la base. Si no se puede medir el gasto se deja pasar y se avisa
+    en el log: un fallo de la base no debe parar la producción."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from fabrica.orquestacion.eventos import perfil_de_run_id
+    from fabrica.perfiles import ficha
+    from fabrica.settings import cargar
+
+    actual = _contexto.get()
+    perfil = perfil_de_run_id(actual[0]) if actual and actual[0] else ficha.activo()
+    if not ficha.fichero("perfil.toml", perfil).is_file():
+        return
+    tope = ficha.cargar(perfil).tope_diario_usd
+    if tope is None:
+        return
+    try:
+        from fabrica.estado import repositorio as repo
+
+        zona = cargar().zona_horaria
+        gastado = Decimal(repo.coste_del_dia(datetime.now(ZoneInfo(zona)).date(), zona, perfil))
+    except Exception as e:  # noqa: BLE001 - no poder medir el gasto no para la producción
+        detalle = "" if _es_de_conexion(e) else f": {e}"
+        log.warning("No se pudo comprobar el tope de %s: %s%s", perfil, type(e).__name__, detalle)
+        return
+    if gastado >= tope:
+        raise TopeDiarioSuperado(perfil, gastado, tope)
+
+
+def registrar_uso(
+    modelo: str,
+    tokens_entrada: int | None,
+    tokens_salida: int | None,
+    coste: Decimal | None = None,
+) -> None:
     """Anota una llamada, también las de fuera de una corrida (run_id None).
+
+    `coste` fija el importe cuando ya se conoce; si no, se calcula con la tabla de precios.
 
     Nunca lanza: un fallo al medir no debe tumbar la corrida."""
     actual = _contexto.get() or (None, FUERA_DE_CORRIDA)
@@ -89,7 +148,7 @@ def registrar_uso(modelo: str, tokens_entrada: int | None, tokens_salida: int | 
             modelo,
             tokens_entrada,
             tokens_salida,
-            calcular_coste(modelo, tokens_entrada, tokens_salida),
+            coste if coste is not None else calcular_coste(modelo, tokens_entrada, tokens_salida),
         )
     except Exception as e:  # noqa: BLE001 - medir el consumo nunca tumba la corrida
         # El mensaje de un fallo de conexión lleva el host y el usuario de la base: no se escribe.
