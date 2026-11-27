@@ -72,6 +72,21 @@ def _palabras(texto: str) -> list[str]:
     return re.sub(r"[^\w\s]", " ", texto.lower()).split()
 
 
+# Formas que también son sustantivo («el uso», «su trabajo»): solo cuentan como primera persona si
+# no las precede un determinante o una preposición.
+_AMBIGUAS = {"uso", "trabajo", "creo", "vi"}
+_ANTES_DE_SUSTANTIVO = {
+    "el", "un", "su", "sus", "este", "ese", "aquel", "del", "al", "de", "en", "con", "por", "para",
+    "sin", "sobre", "tu", "tus", "otro", "buen", "mucho", "poco", "todo", "cada", "lo",
+}  # fmt: skip
+
+
+def _es_marca(palabras: list[str], i: int) -> bool:
+    if not PRIMERA_PERSONA.fullmatch(palabras[i]):
+        return False
+    return not (palabras[i] in _AMBIGUAS and i > 0 and palabras[i - 1] in _ANTES_DE_SUSTANTIVO)
+
+
 def _en_primera_persona_sin_respaldo(idea: "IdeaPropuesta", fuentes: list[str]) -> bool:
     """True si en alguna frase la parte que arranca en la primera marca de primera persona no consta
     entera en el artículo ni en los hechos: el modelo no puede atribuir al perfil una vivencia ni
@@ -87,7 +102,7 @@ def _en_primera_persona_sin_respaldo(idea: "IdeaPropuesta", fuentes: list[str]) 
     ):
         for frase in frases(campo):
             palabras = _palabras(frase)
-            marcas = [i for i, w in enumerate(palabras) if PRIMERA_PERSONA.fullmatch(w)]
+            marcas = [i for i in range(len(palabras)) if _es_marca(palabras, i)]
             if not marcas:
                 continue
             cola = palabras[marcas[0] :]

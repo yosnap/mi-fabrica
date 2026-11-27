@@ -525,3 +525,121 @@ def test_si_otro_proceso_ya_marco_el_articulo_no_se_guarda_la_idea_salvo_que_se_
     assert "idea" not in con.eventos and con.eventos[-1] == "rollback"
     forzada = _ConexionFalsa(marcado=None)
     assert _guardar_con(monkeypatch, forzada, forzado=True) == 7
+
+
+def test_uso_y_trabajo_como_sustantivo_en_tercera_persona_no_se_bloquean():
+    i = idea([], titulo="Equipos").model_copy(
+        update={
+            "gancho": "El uso de worktrees reduce el trabajo de los equipos",
+            "encaje": "Con su trabajo diario y un uso moderado de agentes basta",
+        }
+    )
+    assert [x.titulo for x in generar(LLMFalso([i]), "m", ARTICULO, CATALOGO, [])] == ["Equipos"]
+
+
+def test_uso_y_trabajo_como_verbo_en_primera_persona_siguen_bloqueados():
+    for texto in ("Uso worktrees cada día con mis agentes", "Trabajo con agentes desde hace años"):
+        i = idea([], titulo="Verbo").model_copy(update={"gancho": texto})
+        assert generar(LLMFalso([i]), "m", ARTICULO, CATALOGO, []) == [], texto
+
+
+class _BaseFalsa:
+    """Modela ideas y articulos_usados en memoria, con la misma interfaz que usa el repositorio."""
+
+    def __init__(self):
+        self.ideas = {1: ("p1", "guardada", "u1"), 2: ("p2", "guardada", "u1")}
+        self.usados = {("p1", "u1"), ("p2", "u1")}
+        self.eventos: list[str] = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def transaction(self):
+        base = self
+
+        class Tx:
+            def __enter__(self_):
+                base.eventos.append("begin")
+
+            def __exit__(self_, tipo, *a):
+                base.eventos.append("rollback" if tipo else "commit")
+                return False
+
+        return Tx()
+
+    def execute(self, sql, params=None):
+        base = self
+        resultado = None
+        if sql.startswith("update fabrica.ideas"):
+            if "'propuesta'" in sql:
+                nuevo, idea_id, perfil = params
+                fila = base.ideas.get(idea_id)
+                if fila and fila[1] == "propuesta" and fila[0] == perfil:
+                    base.ideas[idea_id] = (fila[0], nuevo, fila[2])
+                    resultado = (fila[0], fila[2])
+            else:
+                idea_id = params[0]
+                fila = base.ideas.get(idea_id)
+                if fila and fila[1] == "guardada":
+                    base.ideas[idea_id] = (fila[0], "descartada", fila[2])
+                    resultado = (fila[0], fila[2])
+        elif sql.startswith("delete from fabrica.articulos_usados"):
+            base.eventos.append("liberar")
+            base.usados.discard(tuple(params))
+
+        class R:
+            def fetchone(self_):
+                return resultado
+
+        return R()
+
+
+@pytest.fixture
+def base(monkeypatch):
+    from fabrica.ideas import repositorio
+
+    b = _BaseFalsa()
+    monkeypatch.setattr(repositorio, "conexion", lambda: b)
+    monkeypatch.setattr(repositorio, "perfil_activo", lambda: "p1")
+    return b
+
+
+def test_al_descartar_una_idea_su_articulo_vuelve_a_estar_disponible(base):
+    from fabrica.ideas import repositorio
+
+    base.ideas[1] = ("p1", "propuesta", "u1")
+    assert repositorio.decidir(1, "descartada") is True
+    assert ("p1", "u1") not in base.usados
+    assert base.eventos == [
+        "begin",
+        "liberar",
+        "commit",
+    ]  # misma transacción que el cambio de estado
+
+
+def test_al_retirar_una_idea_guardada_tambien_se_libera(base):
+    from fabrica.ideas import repositorio
+
+    assert repositorio.retirar(1) is True and ("p1", "u1") not in base.usados
+
+
+def test_al_aprobar_una_idea_su_articulo_sigue_usado(base):
+    from fabrica.ideas import repositorio
+
+    base.ideas[1] = ("p1", "propuesta", "u1")
+    assert repositorio.decidir(1, "guardada") is True
+    assert ("p1", "u1") in base.usados
+
+
+def test_no_se_libera_el_articulo_de_otro_perfil(base):
+    from fabrica.ideas import repositorio
+
+    base.ideas[1] = ("p1", "propuesta", "u1")
+    repositorio.decidir(1, "descartada")
+    assert ("p2", "u1") in base.usados  # mismo artículo, otro perfil: sigue usado
+    base.ideas[2] = ("p2", "propuesta", "u1")
+    assert repositorio.decidir(2, "descartada") is False  # no es del perfil activo
+    assert ("p2", "u1") in base.usados
