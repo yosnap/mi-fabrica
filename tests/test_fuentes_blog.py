@@ -179,3 +179,116 @@ def test_salta_un_articulo_ilegible_y_respeta_el_limite_de_paginas():
     with pytest.raises(ErrorBlog, match="No se pudo leer"):
         blog.elegir(WEB, set(), c, max_paginas=1)
     assert f"{WEB}/blog/viejo" not in c.pedidas  # type: ignore[attr-defined]
+
+
+def test_un_urlset_plano_solo_aporta_las_paginas_del_blog():
+    plano = sitemap(
+        (f"{WEB}/contacto", "2026-11-27"),
+        (f"{WEB}/politica-de-privacidad", "2026-11-26"),
+        (f"{WEB}/blog/nuevo", "2026-11-20"),
+    )
+    c = cliente({f"{WEB}/sitemap.xml": plano})
+    assert [e.url for e in blog.descubrir(WEB, c)] == [f"{WEB}/blog/nuevo"]
+
+
+def test_un_urlset_sin_nada_de_blog_no_cae_a_todo_el_sitio():
+    c = cliente({f"{WEB}/sitemap.xml": sitemap((f"{WEB}/contacto", "2026-11-27"))})
+    with pytest.raises(ErrorBlog, match="No se encontraron artículos"):
+        blog.descubrir(WEB, c)
+
+
+def test_blog_en_el_dominio_no_hace_pasar_por_blog_un_subsitemap_de_paginas():
+    web = "https://blog.sitio.test"
+    indice = (
+        '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        f"<sitemap><loc>{web}/paginas.xml</loc></sitemap></sitemapindex>"
+    )
+    c = cliente(
+        {
+            f"{web}/sitemap.xml": indice,
+            f"{web}/paginas.xml": sitemap(
+                (f"{web}/precios", "2026-11-25"), (f"{web}/blog/nuevo", "2026-11-20")
+            ),
+        }
+    )
+    assert [e.url for e in blog.descubrir(web, c)] == [f"{web}/blog/nuevo"]
+
+
+def test_normalizar_iguala_www_y_http_con_https():
+    a = blog.normalizar("http://www.sitio.test/blog/x/")
+    assert a == blog.normalizar("https://sitio.test/blog/x?utm=1#f")
+    c = cliente({f"{WEB}/sitemap.xml": SITEMAP_SIMPLE, **ARTICULOS})
+    assert blog.elegir(WEB, {"http://www.sitio.test/blog/nuevo"}, c).url == f"{WEB}/blog/viejo"
+
+
+def cliente_con_redirecciones(saltos: dict[str, str], rutas: dict[str, str]):
+    pedidas: list[str] = []
+
+    def manejar(req: httpx.Request) -> httpx.Response:
+        pedidas.append(str(req.url))
+        if str(req.url) in saltos:
+            return httpx.Response(302, headers={"location": saltos[str(req.url)]})
+        if str(req.url) in rutas:
+            return httpx.Response(200, text=rutas[str(req.url)])
+        return httpx.Response(404)
+
+    c = httpx.Client(transport=httpx.MockTransport(manejar))
+    return c, pedidas
+
+
+def test_una_redireccion_a_otro_host_no_llega_a_pedirse():
+    c, pedidas = cliente_con_redirecciones(
+        {f"{WEB}/blog/x": "http://169.254.169.254/latest"},
+        {"http://169.254.169.254/latest": "secreto"},
+    )
+    with pytest.raises(ErrorBlog, match="no es de la web"):
+        blog.elegir(WEB, set(), c, forzada=f"{WEB}/blog/x")
+    assert pedidas == [f"{WEB}/blog/x"]
+
+
+def test_una_redireccion_a_otro_puerto_o_a_ida_y_vuelta_por_otro_host_se_corta():
+    c, pedidas = cliente_con_redirecciones(
+        {f"{WEB}/blog/a": f"{WEB}:6379/blog/a", f"{WEB}/blog/b": "https://interno.test/x"},
+        {},
+    )
+    for url in (f"{WEB}/blog/a", f"{WEB}/blog/b"):
+        with pytest.raises(ErrorBlog):
+            blog.elegir(WEB, set(), c, forzada=url)
+    assert "https://interno.test/x" not in pedidas and f"{WEB}:6379/blog/a" not in pedidas
+
+
+def test_una_redireccion_dentro_de_la_web_se_sigue_y_hay_tope_de_saltos():
+    c, _ = cliente_con_redirecciones(
+        {f"{WEB}/blog/viejo-url": f"{WEB}/blog/viejo"},
+        {f"{WEB}/blog/viejo": pagina("Viejo", PARRAFO)},
+    )
+    assert blog.elegir(WEB, set(), c, forzada=f"{WEB}/blog/viejo-url").titulo == "Viejo"
+    bucle, _ = cliente_con_redirecciones({f"{WEB}/blog/b": f"{WEB}/blog/b"}, {})
+    with pytest.raises(ErrorBlog, match="redirige más de"):
+        blog.elegir(WEB, set(), bucle, forzada=f"{WEB}/blog/b")
+
+
+def test_un_xml_en_iso_8859_1_conserva_los_acentos():
+    xml = (
+        '<?xml version="1.0" encoding="ISO-8859-1"?>'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        f"<url><loc>{WEB}/blog/año</loc><lastmod>2026-11-20</lastmod></url></urlset>"
+    ).encode("iso-8859-1")
+    c = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda req: (
+                httpx.Response(200, content=xml)
+                if req.url.path == "/sitemap.xml"
+                else httpx.Response(404)
+            )
+        )
+    )
+    assert [e.url for e in blog.descubrir(WEB, c)] == [f"{WEB}/blog/año"]
+
+
+def test_una_descarga_que_tarda_demasiado_se_corta(monkeypatch):
+    c = cliente({f"{WEB}/sitemap.xml": SITEMAP_SIMPLE})
+    reloj = iter([0.0])
+    monkeypatch.setattr(blog.time, "monotonic", lambda: next(reloj, 999.0))
+    with pytest.raises(ErrorBlog, match="tarda más de"):
+        blog._descargar(c, f"{WEB}/sitemap.xml", WEB)

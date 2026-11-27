@@ -7,6 +7,7 @@ del perfil, con tiempo de espera, tamaño máximo por respuesta y límite de pá
 
 import logging
 import re
+import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -21,9 +22,12 @@ log = logging.getLogger("fabrica.fuentes.blog")
 TIEMPO_ESPERA_S = 15.0
 MAX_BYTES = 3_000_000
 MAX_SITEMAPS = 6
+TIEMPO_TOTAL_S = 30.0  # tope de una descarga entera, aunque el servidor la vaya goteando
+MAX_REDIRECCIONES = 3
 MAX_PAGINAS = 5  # artículos que se intentan leer por corrida
 MAX_CARACTERES = 30_000  # del texto de un artículo que pasa a los prompts
 MIN_CARACTERES = 200  # menos que esto no es un artículo: es una página vacía o un listado
+RUTAS_BLOG = ("blog", "articulos", "articles", "posts")
 RUTAS_RSS = ("/rss.xml", "/feed", "/feed.xml")
 AGENTE = "fabrica-lector-blog/1.0"
 
@@ -47,10 +51,10 @@ class Articulo:
 
 
 def crear_cliente() -> httpx.Client:
+    # Sin redirecciones automáticas: `_descargar` las sigue a mano y valida cada salto antes de pedirlo.
     return httpx.Client(
         timeout=TIEMPO_ESPERA_S,
-        follow_redirects=True,
-        max_redirects=3,
+        follow_redirects=False,
         headers={"User-Agent": AGENTE, "Accept-Language": "es,en;q=0.5"},
     )
 
@@ -60,32 +64,59 @@ def _host(url: str) -> str:
     return host.removeprefix("www.")
 
 
+def _es_de(url: str, web: str) -> bool:
+    """Misma web: http/https, mismo host (con o sin www) y mismo puerto explícito (ninguno vale).
+
+    Pasar de http a https en el mismo host es válido; un puerto distinto, no."""
+    p = urlparse(url)
+    if p.scheme not in ("http", "https") or _host(url) != _host(web):
+        return False
+    return p.port == urlparse(web).port
+
+
 def normalizar(url: str) -> str:
-    """Forma comparable de una URL: sin fragmento, sin consulta y sin barra final."""
+    """Forma comparable de una URL: sin esquema, sin www, sin fragmento, sin consulta y sin barra final."""
     p = urlparse(url.strip())
-    return f"{p.scheme.lower()}://{(p.hostname or '').lower()}{p.path.rstrip('/')}"
+    return f"{_host(url)}{p.path.rstrip('/')}"
+
+
+def _descargar_bytes(cliente: httpx.Client, url: str, web: str) -> tuple[bytes, str | None]:
+    """Cuerpo (y codificación declarada) de una página pública de la misma web.
+
+    Las redirecciones se siguen a mano y cada salto se valida antes de pedirlo. La descarga entera,
+    saltos incluidos, tiene un tope de tiempo. Lanza ErrorBlog si no se puede leer."""
+    limite = time.monotonic() + TIEMPO_TOTAL_S
+    actual = url
+    try:
+        for _ in range(MAX_REDIRECCIONES + 1):
+            if not _es_de(actual, web):
+                raise ErrorBlog(f"{actual} no es de la web {web}")
+            with cliente.stream("GET", actual) as r:
+                if r.is_redirect and (destino := r.headers.get("location")):
+                    actual = urljoin(actual, destino)
+                    continue
+                if r.status_code != 200:
+                    raise ErrorBlog(f"{actual} respondió {r.status_code}")
+                trozos: list[bytes] = []
+                total = 0
+                for trozo in r.iter_bytes():
+                    total += len(trozo)
+                    if total > MAX_BYTES:
+                        raise ErrorBlog(f"{actual} pesa más de {MAX_BYTES // 1_000_000} MB")
+                    if time.monotonic() > limite:
+                        raise ErrorBlog(
+                            f"{actual} tarda más de {TIEMPO_TOTAL_S:.0f} s en descargarse"
+                        )
+                    trozos.append(trozo)
+                return b"".join(trozos), r.encoding
+        raise ErrorBlog(f"{url} redirige más de {MAX_REDIRECCIONES} veces")
+    except httpx.HTTPError as e:
+        raise ErrorBlog(f"No se pudo leer {url}: {type(e).__name__}") from e
 
 
 def _descargar(cliente: httpx.Client, url: str, web: str) -> str:
-    """Texto de una página pública del dominio de `web`. Lanza ErrorBlog si no se puede leer."""
-    if _host(url) != _host(web):
-        raise ErrorBlog(f"{url} no es del dominio {_host(web)}")
-    try:
-        with cliente.stream("GET", url) as r:
-            if _host(str(r.url)) != _host(web):
-                raise ErrorBlog(f"{url} redirige fuera del dominio {_host(web)}")
-            if r.status_code != 200:
-                raise ErrorBlog(f"{url} respondió {r.status_code}")
-            trozos: list[bytes] = []
-            total = 0
-            for trozo in r.iter_bytes():
-                total += len(trozo)
-                if total > MAX_BYTES:
-                    raise ErrorBlog(f"{url} pesa más de {MAX_BYTES // 1_000_000} MB")
-                trozos.append(trozo)
-            return b"".join(trozos).decode(r.encoding or "utf-8", errors="replace")
-    except httpx.HTTPError as e:
-        raise ErrorBlog(f"No se pudo leer {url}: {type(e).__name__}") from e
+    cuerpo, codificacion = _descargar_bytes(cliente, url, web)
+    return cuerpo.decode(codificacion or "utf-8", errors="replace")
 
 
 # --- Fechas y XML -----------------------------------------------------------------------------
@@ -105,9 +136,10 @@ def _fecha(texto: str | None) -> datetime | None:
     return f if f.tzinfo else f.replace(tzinfo=UTC)
 
 
-def _raiz(xml: str, url: str) -> ET.Element:
+def _raiz(xml: bytes, url: str) -> ET.Element:
+    """Parsea los bytes tal cual llegan para respetar la codificación que declara el propio XML."""
     try:
-        raiz = ET.fromstring(xml.lstrip("﻿").encode("utf-8"))
+        raiz = ET.fromstring(xml)
     except ET.ParseError as e:
         raise ErrorBlog(f"{url} no es un XML válido") from e
     for el in raiz.iter():  # sin espacios de nombres: «{ns}url» pasa a «url»
@@ -155,23 +187,28 @@ def _por_fecha(entradas: list[Entrada]) -> list[Entrada]:
     )
 
 
+def _es_ruta_de_blog(url: str) -> bool:
+    return any(seg in RUTAS_BLOG for seg in urlparse(url).path.lower().split("/")[:2])
+
+
 def _por_sitemap(cliente: httpx.Client, web: str) -> list[Entrada]:
+    """Entradas del blog según el sitemap. Solo cuentan las URLs que cuelgan de una ruta de blog (o
+    las de un sub-sitemap cuyo nombre lo indique): un sitemap trae todas las páginas del sitio."""
     url = f"{web}/sitemap.xml"
-    raiz = _raiz(_descargar(cliente, url, web), url)
+    raiz = _raiz(_descargar_bytes(cliente, url, web)[0], url)
     if raiz.tag != "sitemapindex":
-        return _entradas_sitemap(raiz)
+        return [e for e in _entradas_sitemap(raiz) if _es_ruta_de_blog(e.url)]
     subs = [loc for s in raiz.findall("sitemap") if (loc := _hijo(s, "loc"))]
-    del_blog = [s for s in subs if "blog" in s.lower()]
-    elegidos = del_blog or subs[:MAX_SITEMAPS]
+    # «blog» se busca en la ruta del sub-sitemap, no en el dominio.
+    del_blog = [s for s in subs if "blog" in urlparse(s).path.lower()]
+    elegidos = (del_blog or subs)[:MAX_SITEMAPS]
     entradas: list[Entrada] = []
-    for sub in elegidos[:MAX_SITEMAPS]:
+    for sub in elegidos:
         try:
-            entradas += _entradas_sitemap(_raiz(_descargar(cliente, sub, web), sub))
+            entradas += _entradas_sitemap(_raiz(_descargar_bytes(cliente, sub, web)[0], sub))
         except ErrorBlog as e:
             log.warning("Se salta el sitemap %s: %s", sub, e)
-    if not del_blog:  # sin sitemap del blog, solo valen las URLs que cuelgan de /blog
-        entradas = [e for e in entradas if "/blog" in urlparse(e.url).path] or entradas
-    return entradas
+    return entradas if del_blog else [e for e in entradas if _es_ruta_de_blog(e.url)]
 
 
 class _Enlaces(HTMLParser):
@@ -200,7 +237,7 @@ def _por_feed(cliente: httpx.Client, web: str) -> list[Entrada]:
     candidatos += [web + r for r in RUTAS_RSS]
     for url in dict.fromkeys(candidatos):
         try:
-            entradas = _entradas_rss(_raiz(_descargar(cliente, url, web), url), url)
+            entradas = _entradas_rss(_raiz(_descargar_bytes(cliente, url, web)[0], url), url)
         except ErrorBlog:
             continue
         if entradas:
@@ -218,9 +255,7 @@ def descubrir(web: str, cliente: httpx.Client) -> list[Entrada]:
         entradas = []
     if not entradas:
         entradas = _por_feed(cliente, web)
-    entradas = [
-        e for e in entradas if _host(e.url) == _host(web) and urlparse(e.url).path.strip("/")
-    ]
+    entradas = [e for e in entradas if _es_de(e.url, web) and urlparse(e.url).path.strip("/")]
     if not entradas:
         raise ErrorBlog(f"No se encontraron artículos en {web} (ni en su sitemap ni en su RSS)")
     return _por_fecha(entradas)
