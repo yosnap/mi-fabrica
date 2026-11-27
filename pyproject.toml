@@ -1,6 +1,6 @@
 [project]
 name = "mi-fabrica"
-version = "0.17.0"
+version = "0.18.0"
 description = "Fábrica de contenido automática: investiga, produce, espera aprobación, publica y mide."
 requires-python = ">=3.13,<3.15"
 dependencies = [
