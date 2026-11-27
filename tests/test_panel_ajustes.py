@@ -323,10 +323,10 @@ def test_aplicar_nocturna_activa_o_quita_solo_esa_programacion(monkeypatch):
         programacion.DBOS, "delete_schedule", lambda n: borradas.append(n), raising=False
     )
     programacion.aplicar_nocturna()  # desactivada: quita la programación
-    assert borradas == [programacion.NOMBRE_PROGRAMACION] and aplicadas == []
+    assert borradas == ["fabrica-nocturna", "fabrica-nocturna-prueba"] and aplicadas == []
     ajustes.guardar("corrida_nocturna_activa", True)
     programacion.aplicar_nocturna()
-    assert [s["schedule_name"] for s in aplicadas[0]] == [programacion.NOMBRE_PROGRAMACION]
+    assert [s["schedule_name"] for s in aplicadas[0]] == ["fabrica-nocturna-prueba"]
     assert aplicadas[0][0]["schedule"] == cargar().cron_nocturno
 
 
