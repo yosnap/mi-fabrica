@@ -5,6 +5,7 @@ import pytest
 from pydantic import BaseModel
 
 from fabrica.busqueda import Resultado
+from fabrica.fuentes.blog import Articulo
 from fabrica.ideas.generar import _prompt, generar
 from fabrica.ideas.repositorio import PiezaRef
 from fabrica.ideas.servicio import texto_idea
@@ -185,6 +186,11 @@ def test_recoger_avisa_de_las_fuentes_sin_clave(monkeypatch):
     assert clasificados == [[]]
 
 
+ARTICULO = Articulo(
+    "https://blog.test/articulo", "Un artículo", "Texto del artículo de prueba. " * 20
+)
+
+
 def _pieza(i: int) -> PiezaRef:
     return PiezaRef(i, "Autor", f"Vídeo {i}", f"https://v.test/{i}", None, 100, 1.5)
 
@@ -221,18 +227,18 @@ SENAL = SenalRef(
 
 def test_las_ideas_ven_las_senales_y_solo_conservan_ids_reales():
     llm = LLMIdeas([7, 999])
-    [idea] = generar(llm, "m", [_pieza(1), _pieza(2)], ["Comunidad CodeIA"], [], [SENAL])
+    [idea] = generar(llm, "m", ARTICULO, ["Comunidad CodeIA"], [], [SENAL])
     assert idea.senales == [7]
     assert "senales_publico" in llm.prompt and "[7] aprendizaje" in llm.prompt
 
 
 def test_sin_senales_el_prompt_no_cambia():
-    assert "senales_publico" not in _prompt([_pieza(1)], ["x"], [])
+    assert "senales_publico" not in _prompt(ARTICULO, ["x"], [])
 
 
 def test_la_idea_muestra_lo_que_pide_el_publico():
     llm = LLMIdeas([7])
-    [idea] = generar(llm, "m", [_pieza(1), _pieza(2)], ["Comunidad CodeIA"], [], [SENAL])
+    [idea] = generar(llm, "m", ARTICULO, ["Comunidad CodeIA"], [], [SENAL])
     texto = texto_idea(1, idea, {1: _pieza(1), 2: _pieza(2)}, 1, {7: SENAL})
     assert "Lo que pide tu público" in texto and "https://y.test/7" in texto
     assert "Lo que pide" not in texto_idea(1, idea, {1: _pieza(1), 2: _pieza(2)}, 1)

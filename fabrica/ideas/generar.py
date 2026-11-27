@@ -80,14 +80,14 @@ def _en_primera_persona_sin_respaldo(idea: "IdeaPropuesta", fuentes: list[str]) 
     """True si alguna marca de primera persona no aparece, con las dos palabras que la siguen,
     en el artículo ni en los hechos: el modelo no puede atribuir al perfil una vivencia."""
     respaldo = [f" {' '.join(_palabras(f))} " for f in fuentes]
-    texto = f"{idea.titulo}. {idea.consejo}. {idea.gancho}. {idea.por_que_funciona}. {idea.encaje}"
-    palabras = _palabras(texto)
-    for i, palabra in enumerate(palabras):
-        if not PRIMERA_PERSONA.fullmatch(palabra):
-            continue
-        ventana = f" {' '.join(palabras[i : i + PALABRAS_DE_RESPALDO])} "
-        if not any(ventana in r for r in respaldo):
-            return True
+    for campo in (idea.titulo, idea.consejo, idea.gancho, idea.por_que_funciona, idea.encaje):
+        palabras = _palabras(campo)
+        for i, palabra in enumerate(palabras):
+            if not PRIMERA_PERSONA.fullmatch(palabra):
+                continue
+            ventana = f" {' '.join(palabras[i : i + PALABRAS_DE_RESPALDO])} "
+            if not any(ventana in r for r in respaldo):
+                return True
     return False
 
 
