@@ -13,6 +13,7 @@ from fabrica.orquestacion.flujo import corre_la_fabrica
 from fabrica.orquestacion.shorts import COLA_SHORTS
 from fabrica.orquestacion.video_largo import COLA_VIDEO, buscar_videos
 from fabrica.perfiles import ficha
+from fabrica.perfiles.claves import perfiles_con_bot
 from fabrica.settings import cargar
 
 log = logging.getLogger("fabrica.programacion")
@@ -73,39 +74,54 @@ def aplicar_programacion() -> None:
         log.exception("No se pudo ajustar la programación nocturna al arrancar")
 
 
+PREFIJO_NOCTURNA = "fabrica-nocturna-"
+
+
 def nombre_nocturna(perfil: str) -> str:
-    return f"fabrica-nocturna-{ficha.validar_nombre(perfil)}"
+    return f"{PREFIJO_NOCTURNA}{ficha.validar_nombre(perfil)}"
 
 
 def aplicar_nocturna() -> None:
-    """Activa o quita la corrida nocturna de cada perfil con ficha según el ajuste actual.
+    """Deja la corrida nocturna de cada perfil con bot según el ajuste actual.
 
-    Cada perfil tiene su programación y todas encolan en `COLA`, que las lanza de una en una: no se
-    pisan, y el fallo de un perfil no frena a los demás. Si alguno no se pudo ajustar (la base,
+    Solo se programa un perfil con bot (token y chat): sin él nadie podría aprobar la corrida. Un
+    perfil sin servicio de publicación también produce; lo aprobado se queda en sus artefactos.
+    Cada perfil tiene su programación y todas encolan en `COLA`: el fallo de un perfil no frena a
+    los demás. Se borran las programaciones `fabrica-nocturna-<perfil>` que ya no correspondan
+    (perfil sin bot, borrado o con la nocturna apagada). Si alguna no se pudo ajustar (la base,
     DBOS) se lanza un error al final: quien llama tiene que saber que la programación no cambió.
     Quitar una programación que no existe no es un fallo.
     """
     ajustes = cargar()
     # La programación única de arranques anteriores seguiría disparando: se quita siempre.
     DBOS.delete_schedule(NOMBRE_PROGRAMACION_ANTIGUA)
+    con_bot = perfiles_con_bot() if ajustes.corrida_nocturna_activa else []
+    deseadas = {nombre_nocturna(p): p for p in con_bot}
+    existentes = {
+        s.schedule_name for s in DBOS.list_schedules(schedule_name_prefix=PREFIJO_NOCTURNA)
+    }
+    existentes.update(nombre_nocturna(p) for p in ficha.perfiles_con_ficha())
     fallos: list[str] = []
-    for perfil in ficha.perfiles_con_ficha():
+    for nombre in sorted(existentes - deseadas.keys()):
         try:
-            if ajustes.corrida_nocturna_activa:
-                DBOS.apply_schedules(
-                    [
-                        {
-                            "schedule_name": nombre_nocturna(perfil),
-                            "workflow_fn": disparador,
-                            "schedule": ajustes.cron_nocturno,
-                            "cron_timezone": ajustes.zona_horaria,
-                            "context": perfil,
-                            "automatic_backfill": False,
-                        }
-                    ]
-                )
-            else:
-                DBOS.delete_schedule(nombre_nocturna(perfil))
+            DBOS.delete_schedule(nombre)
+        except Exception:
+            log.exception("No se pudo quitar la programación %s", nombre)
+            fallos.append(nombre)
+    for nombre, perfil in deseadas.items():
+        try:
+            DBOS.apply_schedules(
+                [
+                    {
+                        "schedule_name": nombre,
+                        "workflow_fn": disparador,
+                        "schedule": ajustes.cron_nocturno,
+                        "cron_timezone": ajustes.zona_horaria,
+                        "context": perfil,
+                        "automatic_backfill": False,
+                    }
+                ]
+            )
         except Exception:
             log.exception("No se pudo ajustar la programación nocturna de %s", perfil)
             fallos.append(perfil)

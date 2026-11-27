@@ -105,3 +105,74 @@ def test_solo_hay_bot_en_perfiles_con_token_y_chat_y_un_env_malo_no_frena_a_los_
     _perfil("sin-env")
     _perfil("abierto", "TELEGRAM_BOT_TOKEN=t\nTELEGRAM_CHAT_ID=5\n", 0o644)
     assert claves.perfiles_con_bot() == ["con-bot"]
+
+
+@pytest.mark.parametrize(
+    "linea",
+    ["123456:AAF-token-pegado", "TELEGRAM_BOT_TOKEN: 123456:AAF-token", "token con espacios"],
+)
+def test_una_linea_sin_igual_no_vuelca_su_contenido_solo_su_numero(linea):
+    _perfil("otro", f"# comentario\n{linea}\n")
+    with pytest.raises(claves.ClavesInvalidas, match="Línea 2") as e:
+        claves.leer("otro")
+    assert "AAF" not in str(e.value) and "token" not in str(e.value).split("CLAVE=valor")[0]
+
+
+def test_un_nombre_que_no_es_un_identificador_no_se_cita():
+    _perfil("otro", "ab cd=secreto-789\n")
+    with pytest.raises(claves.ClavesInvalidas) as e:
+        claves.leer("otro")
+    assert "secreto-789" not in str(e.value) and "ab cd" not in str(e.value)
+
+
+def test_dos_perfiles_con_el_mismo_token_solo_arrancan_uno_y_el_aviso_no_lo_imprime(caplog):
+    _perfil("a-primero", "TELEGRAM_BOT_TOKEN=token-repetido\nTELEGRAM_CHAT_ID=1\n")
+    _perfil("b-copia", "TELEGRAM_BOT_TOKEN=token-repetido\nTELEGRAM_CHAT_ID=2\n")
+    _perfil("c-propio", "TELEGRAM_BOT_TOKEN=otro-token\nTELEGRAM_CHAT_ID=3\n")
+    with caplog.at_level("ERROR", logger="fabrica.claves"):
+        listos = claves.perfiles_con_bot()
+    assert listos == ["a-primero", "c-propio"]
+    assert "b-copia" in caplog.text and "a-primero" in caplog.text
+    assert "token-repetido" not in caplog.text
+
+
+def test_el_parser_admite_export_comentarios_al_final_y_comillas():
+    _perfil(
+        "otro",
+        "export TELEGRAM_BOT_TOKEN=abc # el del bot\n"
+        'SOCIALBU_API_KEY="con # dentro" # y comentario\n'
+        "ELEVENLABS_VOICE_ID='voz'\n",
+    )
+    assert claves.leer("otro") == {
+        "TELEGRAM_BOT_TOKEN": "abc",
+        "SOCIALBU_API_KEY": "con # dentro",
+        "ELEVENLABS_VOICE_ID": "voz",
+    }
+
+
+def test_un_valor_vacio_no_pisa_el_ajuste_global():
+    _perfil("codeia", "ELEVENLABS_API_KEY=\nTELEGRAM_BOT_TOKEN=  # vacío\n")
+    a = claves.ajustes_de("codeia")
+    assert a.elevenlabs_api_key == "el-global" and a.telegram_bot_token == "token-global"
+
+
+def test_guardar_chat_con_un_temporal_viejo_abierto_no_filtra_el_token_y_no_deja_restos():
+    carpeta = _perfil("otro", "TELEGRAM_BOT_TOKEN=t\n")
+    viejo = carpeta / ".env.tmp"
+    viejo.write_text("restos")
+    viejo.chmod(0o644)
+    ruta = claves.guardar_chat("otro", 3)
+    assert ruta.stat().st_mode & 0o777 == 0o600
+    assert viejo.read_text() == "restos"  # un temporal ajeno no se reutiliza
+    assert [p.name for p in carpeta.iterdir() if p.name.startswith(".env.") and p != viejo] == [
+        ".env.lock"
+    ]
+
+
+def test_guardar_chat_sustituye_la_linea_aunque_lleve_export():
+    carpeta = _perfil("otro", "export TELEGRAM_CHAT_ID=1\nSOCIALBU_API_KEY=s\n")
+    claves.guardar_chat("otro", 8)
+    assert (carpeta / "env").read_text().splitlines() == [
+        "SOCIALBU_API_KEY=s",
+        "TELEGRAM_CHAT_ID=8",
+    ]

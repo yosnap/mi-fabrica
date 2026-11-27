@@ -15,6 +15,9 @@ from fabrica.perfiles import ficha
 from fabrica.perfiles.claves import ajustes_de
 
 FORMATOS = ("carrusel", "reel", "short")
+# Servicios de publicación conocidos; sin `servicio` en el fichero se asume SocialBu.
+SERVICIOS = ("socialbu",)
+SERVICIO_POR_DEFECTO = "socialbu"
 NOMBRE_FICHERO = "destinos.toml"
 
 Destinos = dict[str, list[tuple[str, str]]]
@@ -22,6 +25,10 @@ Destinos = dict[str, list[tuple[str, str]]]
 
 class SinDestinos(Exception):
     """El perfil no tiene destinos válidos o clave de SocialBu: no se publica nada."""
+
+
+class ServicioDesconocido(SinDestinos):
+    """`servicio` de destinos.toml no es uno de los admitidos."""
 
 
 def _cuentas(red: object, bruto: object, formato: str, perfil: str) -> list[tuple[str, str]]:
@@ -38,23 +45,52 @@ def _cuentas(red: object, bruto: object, formato: str, perfil: str) -> list[tupl
     return validas
 
 
-def destinos_de(perfil: str, formato: str) -> Destinos:
-    """Redes y cuentas del formato (`carrusel`, `reel` o `short`) para el perfil."""
-    if formato not in FORMATOS:
-        raise ValueError(f"Formato desconocido: {formato!r}")
+def _leer(perfil: str) -> dict:
     ruta = ficha.fichero(NOMBRE_FICHERO, perfil)
     if not ruta.is_file():
-        raise SinDestinos(f"El perfil {perfil} no tiene {NOMBRE_FICHERO}: no publica en SocialBu")
+        raise SinDestinos(
+            f"El perfil {perfil} no tiene {NOMBRE_FICHERO}: no publica en ningún servicio"
+        )
     try:
         datos = tomllib.loads(ruta.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as e:
         raise SinDestinos(f"{NOMBRE_FICHERO} de {perfil} no es válido: {e}") from None
+    servicio = datos.get("servicio", SERVICIO_POR_DEFECTO)
+    if servicio not in SERVICIOS:
+        raise ServicioDesconocido(
+            f"{NOMBRE_FICHERO} de {perfil}: servicio {servicio!r} desconocido. "
+            f"Admitidos: {', '.join(SERVICIOS)}"
+        )
+    return datos
+
+
+def servicio_de(perfil: str) -> str:
+    """Servicio de publicación del perfil (`socialbu` si el fichero no dice otro)."""
+    return _leer(perfil).get("servicio", SERVICIO_POR_DEFECTO)
+
+
+def destinos_de(perfil: str, formato: str) -> Destinos:
+    """Redes y cuentas del formato (`carrusel`, `reel` o `short`) para el perfil."""
+    if formato not in FORMATOS:
+        raise ValueError(f"Formato desconocido: {formato!r}")
+    datos = _leer(perfil)
     faltan = [f for f in FORMATOS if not isinstance(datos.get(f), dict) or not datos[f]]
     if faltan:
         raise SinDestinos(
             f"{NOMBRE_FICHERO} de {perfil} está incompleto: faltan {', '.join(faltan)}"
         )
     return {red: _cuentas(red, cuentas, formato, perfil) for red, cuentas in datos[formato].items()}
+
+
+def motivo_sin_servicio(perfil: str) -> str | None:
+    """Por qué el perfil no puede publicar (sin destinos, servicio desconocido, sin clave); None si puede."""
+    try:
+        for formato in FORMATOS:
+            destinos_de(perfil, formato)
+        clave_socialbu_de(perfil)
+    except SinDestinos as e:
+        return str(e)
+    return None
 
 
 def clave_socialbu_de(perfil: str) -> str:

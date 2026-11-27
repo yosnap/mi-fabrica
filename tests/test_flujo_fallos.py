@@ -175,10 +175,24 @@ def test_aprobar_no_envia_nada_y_dice_como_enviarlo_tras_revisar(monkeypatch):
     reg = Registro(monkeypatch, decision="aprobado")
     reg.produccion_normal(monkeypatch)
     _sin_envio(monkeypatch)
+    monkeypatch.setattr(flujo, "motivo_sin_servicio", lambda perfil: None)
     assert _corrida() == "aprobado"
     assert reg.estados[-1] == ("aprobada", True)
     assert "No se ha enviado nada" in reg.mensajes[-1]
     assert "fabrica enviar fabrica-2026-11-04" in reg.mensajes[-1]
+
+
+def test_aprobar_en_un_perfil_sin_servicio_lo_dice_y_recomienda_configurarlo(monkeypatch):
+    reg = Registro(monkeypatch, decision="aprobado")
+    reg.produccion_normal(monkeypatch)
+    _sin_envio(monkeypatch)
+    monkeypatch.setattr(flujo, "motivo_sin_servicio", lambda perfil: "sin destinos.toml")
+    assert _corrida() == "aprobado"
+    assert reg.estados[-1] == ("aprobada", True)
+    assert "no tiene servicio de publicación" in reg.mensajes[-1]
+    assert "artefactos/fabrica-2026-11-04/" in reg.mensajes[-1]
+    assert "configurar un servicio" in reg.mensajes[-1]
+    assert "fabrica enviar" not in reg.mensajes[-1]
 
 
 class EstadosFalsos:

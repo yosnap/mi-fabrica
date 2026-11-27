@@ -4,16 +4,13 @@ import logging
 import re
 from collections.abc import Callable
 
+from fabrica.canales.telegram import DecisionAjena
 from fabrica.orquestacion.eventos import TEMA_APROBACION, mensaje_aprobacion, perfil_de_run_id
 from fabrica.perfiles import ficha
 
 log = logging.getLogger("fabrica.oyentes")
 
 _MOTIVO = re.compile(r"Rechazado (\S+)\. ¿Qué ha fallado\?")
-
-
-class DecisionAjena(Exception):
-    """El botón es de una corrida de otro perfil: no se reenvía."""
 
 
 def _enviar_a_dbos(run_id: str, mensaje: dict[str, str]) -> None:
@@ -38,13 +35,21 @@ def manejadores_de(
         from fabrica.vigilancia import repositorio as competencia
 
         with ficha.en_perfil(perfil):
-            return competencia.decidir(competidor_id, decision)
+            if competencia.decidir(competidor_id, decision):
+                return True
+            if competencia.es_de_otro_perfil(competidor_id):
+                raise DecisionAjena(f"El competidor {competidor_id} no es del perfil {perfil}")
+            return False
 
     def decidir_idea(idea_id: int, decision: str) -> bool:
         from fabrica.ideas import repositorio as ideas
 
         with ficha.en_perfil(perfil):
-            return ideas.decidir(idea_id, decision)
+            if ideas.decidir(idea_id, decision):
+                return True
+            if ideas.es_de_otro_perfil(idea_id):
+                raise DecisionAjena(f"La idea {idea_id} no es del perfil {perfil}")
+            return False
 
     def registrar_motivo(texto: str, citado: str) -> str | None:
         from fabrica.estado import repositorio as estado

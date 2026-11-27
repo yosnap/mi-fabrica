@@ -44,6 +44,15 @@ def conocidos(plataforma: str) -> set[str]:
     return {f[0] for f in filas}
 
 
+def es_de_otro_perfil(competidor_id: int) -> bool:
+    """True si el elemento existe y pertenece a un perfil distinto del activo."""
+    with conexion() as con:
+        fila = con.execute(
+            "select perfil from fabrica.competidores where id = %s", (competidor_id,)
+        ).fetchone()
+    return fila is not None and fila[0] != perfil_activo()
+
+
 def decidir(competidor_id: int, estado: str) -> bool:
     """Aprueba o descarta un competidor propuesto. False si no existe o ya estaba decidido."""
     if estado not in ("aprobado", "descartado"):

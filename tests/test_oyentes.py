@@ -51,3 +51,24 @@ def test_el_motivo_de_un_rechazo_ajeno_no_se_anota(monkeypatch):
     assert motivo("flojo", "Rechazado fabrica-beto-2026-11-27. ¿Qué ha fallado?") is None
     assert motivo("flojo", "Rechazado fabrica-ana-2026-11-27. ¿Qué ha fallado?")
     assert anotados == ["fabrica-ana-2026-11-27"]
+
+
+def test_un_competidor_o_una_idea_de_otro_perfil_se_rechazan_como_ajenos(monkeypatch):
+    monkeypatch.setattr("fabrica.vigilancia.repositorio.decidir", lambda i, d: False)
+    monkeypatch.setattr("fabrica.vigilancia.repositorio.es_de_otro_perfil", lambda i: True)
+    monkeypatch.setattr("fabrica.ideas.repositorio.decidir", lambda i, d: False)
+    monkeypatch.setattr("fabrica.ideas.repositorio.es_de_otro_perfil", lambda i: True)
+    _, competidor, idea, _ = oyentes.manejadores_de("ana", lambda *a: None)
+    with pytest.raises(oyentes.DecisionAjena):
+        competidor(1, "aprobado")
+    with pytest.raises(oyentes.DecisionAjena):
+        idea(2, "guardada")
+
+
+def test_un_elemento_propio_ya_decidido_no_es_ajeno(monkeypatch):
+    monkeypatch.setattr("fabrica.vigilancia.repositorio.decidir", lambda i, d: False)
+    monkeypatch.setattr("fabrica.vigilancia.repositorio.es_de_otro_perfil", lambda i: False)
+    monkeypatch.setattr("fabrica.ideas.repositorio.decidir", lambda i, d: False)
+    monkeypatch.setattr("fabrica.ideas.repositorio.es_de_otro_perfil", lambda i: False)
+    _, competidor, idea, _ = oyentes.manejadores_de("ana", lambda *a: None)
+    assert competidor(1, "aprobado") is False and idea(2, "guardada") is False

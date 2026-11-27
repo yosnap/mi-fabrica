@@ -8,7 +8,8 @@ from pathlib import Path
 from fabrica.publicacion.carrusel import anotar_resultado, ids_de_respuesta
 from fabrica.publicacion.destinos import Destinos
 from fabrica.publicacion.etiquetado import linea_voz_ia
-from fabrica.publicacion.socialbu import ErrorIncierto, SocialBu
+from fabrica.publicacion.publicador import Publicador
+from fabrica.publicacion.socialbu import ErrorIncierto
 
 log = logging.getLogger("fabrica.publicacion")
 
@@ -20,7 +21,7 @@ def textos_reel(titulo: str, redes: Iterable[str]) -> dict[str, str]:
 
 
 def publicar_reel(
-    sb: SocialBu,
+    sb: Publicador,
     textos: dict[str, str],
     video: Path,
     publicar_en: datetime,

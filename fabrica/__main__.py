@@ -273,9 +273,11 @@ def reel(
 
     Si escribe el texto de nuevo, lo construye sobre el consejo guardado de la corrida."""
     from fabrica.estado import repositorio as repo
+    from fabrica.perfiles import ficha
     from fabrica.produccion.reel import producir_reel
 
-    resultado = producir_reel(run_id, nueva_voz, consejo=repo.consejo_elegido(run_id))
+    with ficha.en_perfil(perfil_de_run_id(run_id)):
+        resultado = producir_reel(run_id, nueva_voz, consejo=repo.consejo_elegido(run_id))
     typer.echo(f"Reel: {resultado.ruta.resolve()} ({resultado.duracion:.1f} s)")
     typer.echo(f"Caracteres de voz gastados: {resultado.caracteres_voz}")
     for aviso in resultado.avisos:
@@ -289,6 +291,7 @@ def enviar(
 ) -> None:
     """Envía a SocialBu el carrusel y el reel de una corrida aprobada, tras revisarlos."""
     from fabrica.orquestacion.flujo import enviar_corrida
+    from fabrica.publicacion.destinos import SinDestinos
 
     destino = "borradores"
     if not si and not typer.confirm(
@@ -299,13 +302,20 @@ def enviar(
         raise typer.Exit(1)
     try:
         typer.echo(enviar_corrida(run_id))
-    except ValueError as e:
+    except (ValueError, SinDestinos) as e:
         raise typer.BadParameter(str(e)) from None
 
 
 @app.command("publicar-reel")
 def publicar_reel_cmd(run_id: str) -> None:
     """Envía a SocialBu el reel ya generado de una corrida (siempre como borrador)."""
+    from fabrica.perfiles import ficha
+
+    with ficha.en_perfil(perfil_de_run_id(run_id)):
+        _publicar_reel(run_id)
+
+
+def _publicar_reel(run_id: str) -> None:
     from datetime import UTC, datetime
 
     from fabrica.estado import repositorio as repo

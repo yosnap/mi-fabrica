@@ -137,3 +137,40 @@ def test_el_angulo_guardado_conserva_el_consejo_para_rehacer_el_reel(monkeypatch
     assert json.loads(llamadas[1][1][2])["consejo"] == "El consejo"
     assert repo.consejo_elegido("r1") == "El consejo"
     assert "evidencia->>'consejo'" in llamadas[-1][0]
+
+
+def test_reel_y_publicar_reel_trabajan_con_el_perfil_de_la_corrida(monkeypatch, tmp_path):
+    from fabrica.estado import repositorio as repo
+    from fabrica.perfiles import ficha
+    from fabrica.produccion import reel as produccion_reel
+
+    vistos = {}
+
+    def producir(run_id, nueva_voz=False, consejo=None):
+        vistos["reel"] = ficha.activo()
+        return produccion_reel.ResultadoReel(tmp_path / "reel.mp4", 40.0, 0, [])
+
+    def artefactos(run_id, formato):
+        vistos["publicar"] = ficha.activo()
+        return []
+
+    monkeypatch.setattr(repo, "consejo_elegido", lambda r: None)
+    monkeypatch.setattr(produccion_reel, "producir_reel", producir)
+    monkeypatch.setattr(repo, "artefactos_de", artefactos)
+    assert ficha.activo() == "prueba"
+    CliRunner().invoke(cli.app, ["reel", "fabrica-otro-2026-11-27"])
+    CliRunner().invoke(cli.app, ["publicar-reel", "fabrica-otro-2026-11-27"])
+    assert vistos == {"reel": "otro", "publicar": "otro"}
+
+
+def test_enviar_con_un_perfil_sin_destinos_da_un_error_claro_y_no_un_traceback(monkeypatch):
+    from fabrica.orquestacion import flujo
+    from fabrica.publicacion.destinos import SinDestinos
+
+    def sin_destinos(run_id):
+        raise SinDestinos("El perfil otro no tiene destinos.toml: no publica en ningún servicio")
+
+    monkeypatch.setattr(flujo, "enviar_corrida", sin_destinos)
+    res = CliRunner().invoke(cli.app, ["enviar", "fabrica-otro-2026-11-27", "--si"])
+    assert res.exit_code == 2 and "destinos.toml" in res.output
+    assert "Traceback" not in res.output

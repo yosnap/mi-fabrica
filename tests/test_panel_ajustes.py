@@ -322,6 +322,8 @@ def test_aplicar_nocturna_activa_o_quita_solo_esa_programacion(monkeypatch):
     monkeypatch.setattr(
         programacion.DBOS, "delete_schedule", lambda n: borradas.append(n), raising=False
     )
+    monkeypatch.setattr(programacion, "perfiles_con_bot", lambda: ["prueba"])
+    monkeypatch.setattr(programacion.DBOS, "list_schedules", lambda **k: [], raising=False)
     programacion.aplicar_nocturna()  # desactivada: quita la programación
     assert borradas == ["fabrica-nocturna", "fabrica-nocturna-prueba"] and aplicadas == []
     ajustes.guardar("corrida_nocturna_activa", True)

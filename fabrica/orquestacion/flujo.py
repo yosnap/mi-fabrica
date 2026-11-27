@@ -25,6 +25,7 @@ from fabrica.ideas.angulo import desde_idea
 from fabrica.llm.clientes import crear_cliente
 from fabrica.llm.consumo import TopeDiarioSuperado, atribuir, formatear_usd, no_reintentar_tope
 from fabrica.orquestacion.eventos import TEMA_APROBACION, carpeta_de_corrida, perfil_de_run_id
+from fabrica.orquestacion.serie import produccion_en_serie
 from fabrica.perfiles import ficha, instantanea
 from fabrica.produccion.carrusel_png import renderizar, sha256
 from fabrica.produccion.fotos import expresiones_disponibles, foto_para
@@ -33,9 +34,9 @@ from fabrica.produccion.miniatura_png import ESTILOS
 from fabrica.produccion.miniatura_png import renderizar as renderizar_miniatura
 from fabrica.produccion.reel import producir_reel as montar_reel
 from fabrica.publicacion.carrusel import proxima_publicacion, publicar_carrusel
-from fabrica.publicacion.destinos import SinDestinos, clave_socialbu_de, destinos_de
+from fabrica.publicacion.destinos import SinDestinos, destinos_de, motivo_sin_servicio
+from fabrica.publicacion.publicador import publicador_de
 from fabrica.publicacion.reel import publicar_reel, textos_reel
-from fabrica.publicacion.socialbu import SocialBu
 from fabrica.settings import cargar, modelo_para
 from fabrica.vigilancia.transcripciones import transcripcion
 
@@ -333,7 +334,7 @@ def _enviar_carrusel(run_id: str, titulo: str, ajustes, publicar_en: datetime) -
         return {"modo": MODO_ENVIO, "ok": [], "fallidas": {}, "inciertas": en_vuelo}
     perfil = perfil_de_run_id(run_id)
     destinos = destinos_de(perfil, "carrusel")
-    sb = SocialBu(clave_socialbu_de(perfil))
+    sb = publicador_de(perfil)
     artefactos = repo.artefactos_de(run_id, "carrusel")
     borrador = True
     resultados = publicar_carrusel(
@@ -371,7 +372,7 @@ def enviar_reel(
     perfil = perfil_de_run_id(run_id)
     destinos = destinos_de(perfil, formato)
     resultados = publicar_reel(
-        SocialBu(clave_socialbu_de(perfil)),
+        publicador_de(perfil),
         pendientes,
         ajustes.artefactos_dir / artefactos[0][0],
         publicar_en,
@@ -383,8 +384,16 @@ def enviar_reel(
     return _resumen_envio(resultados, en_vuelo)
 
 
+def _reintentable_al_publicar(e: BaseException) -> bool:
+    """Un perfil sin destinos o sin clave no se arregla repitiendo el envío."""
+    return no_reintentar_tope(e) and not isinstance(e, SinDestinos)
+
+
 @DBOS.step(
-    retries_allowed=True, max_attempts=2, interval_seconds=60, should_retry=no_reintentar_tope
+    retries_allowed=True,
+    max_attempts=2,
+    interval_seconds=60,
+    should_retry=_reintentable_al_publicar,
 )
 def publicar(run_id: str, titulo: str) -> dict:
     """Envía a SocialBu el carrusel y el reel con el texto de cada red: borrador o programado.
@@ -668,43 +677,52 @@ def _corrida(run_id: str, fecha: str) -> str:
             "`fabrica ideas generar` y guarda las que te gusten; después, `fabrica correr --forzar`.",
         )
         return "sin_ideas"
-    marcar_estado(run_id, "produciendo")
-    elegido = estudiar_competencia(run_id, elegido)
-    guion = escribir_guion(run_id, elegido)
-    if not guion["aprobado"] and not guion.get("producir_aunque_no_pase", False):
-        return _parar_si_no_pasa(run_id, guion)
-    carrusel = producir_carrusel(run_id)
-    _aviso(enviar_album, run_id, carrusel["rutas"])
-    _aviso(enviar_mensaje, run_id, f"Pie de post para {run_id}:\n\n{carrusel['pie_de_post']}")
-    marcar_estado(run_id, "produciendo")
-    textos = producir_textos(run_id, elegido["titulo"], carrusel["pie_de_post"], carrusel["textos"])
-    miniaturas = producir_miniaturas(run_id, elegido["titulo"])
-    if miniaturas["rutas"]:
-        _aviso(enviar_album, run_id, miniaturas["rutas"])
-        _aviso(enviar_mensaje, run_id, miniaturas["resumen"])
-    guia = producir_guia(run_id, elegido["titulo"], elegido["fuentes"])
-    _aviso(enviar_documento, run_id, guia["ruta"], f"Guía en PDF: {guia['titulo']}")
-    reel = _reel_no_fatal(run_id, elegido.get("consejo"))
-    if reel:
+    # Solo la producción va de una en una; la espera de aprobación no ocupa el turno.
+    with produccion_en_serie():
+        marcar_estado(run_id, "produciendo")
+        elegido = estudiar_competencia(run_id, elegido)
+        guion = escribir_guion(run_id, elegido)
+        if not guion["aprobado"] and not guion.get("producir_aunque_no_pase", False):
+            return _parar_si_no_pasa(run_id, guion)
+        carrusel = producir_carrusel(run_id)
+        _aviso(enviar_album, run_id, carrusel["rutas"])
+        _aviso(enviar_mensaje, run_id, f"Pie de post para {run_id}:\n\n{carrusel['pie_de_post']}")
+        marcar_estado(run_id, "produciendo")
+        textos = producir_textos(
+            run_id, elegido["titulo"], carrusel["pie_de_post"], carrusel["textos"]
+        )
+        miniaturas = producir_miniaturas(run_id, elegido["titulo"])
+        if miniaturas["rutas"]:
+            _aviso(enviar_album, run_id, miniaturas["rutas"])
+            _aviso(enviar_mensaje, run_id, miniaturas["resumen"])
+        guia = producir_guia(run_id, elegido["titulo"], elegido["fuentes"])
+        _aviso(enviar_documento, run_id, guia["ruta"], f"Guía en PDF: {guia['titulo']}")
+        reel = _reel_no_fatal(run_id, elegido.get("consejo"))
+        if reel:
+            _aviso(
+                enviar_video,
+                run_id,
+                reel["ruta"],
+                f"Vista previa del reel ({_minutos_segundos(reel['duracion'])}). "
+                "No se envía a SocialBu hasta que lo revises y lo envíes tú.",
+            )
+        secciones = [f"{red.upper()}\n{texto}" for red, texto in textos.items()]
+        textos_del_reel = guardar_textos_reel(run_id, reel["titulo"]) if reel else {}
+        if reel and not textos_del_reel:
+            log.warning(
+                "El mensaje de %s sale sin la sección REEL: el perfil no tiene textos de reel",
+                run_id,
+            )
+        if textos_del_reel:
+            secciones.append(
+                f"REEL (Instagram, Facebook, X, YouTube y TikTok)\n{next(iter(textos_del_reel.values()))}"
+            )
         _aviso(
-            enviar_video,
+            enviar_mensaje,
             run_id,
-            reel["ruta"],
-            f"Vista previa del reel ({_minutos_segundos(reel['duracion'])}). "
-            "No se envía a SocialBu hasta que lo revises y lo envíes tú.",
+            "Textos por red (nada sale hasta que los revises y los envíes tú):\n\n"
+            + "\n\n".join(secciones),
         )
-    secciones = [f"{red.upper()}\n{texto}" for red, texto in textos.items()]
-    textos_del_reel = guardar_textos_reel(run_id, reel["titulo"]) if reel else {}
-    if textos_del_reel:
-        secciones.append(
-            f"REEL (Instagram, Facebook, X, YouTube y TikTok)\n{next(iter(textos_del_reel.values()))}"
-        )
-    _aviso(
-        enviar_mensaje,
-        run_id,
-        "Textos por red (nada sale hasta que los revises y los envíes tú):\n\n"
-        + "\n\n".join(secciones),
-    )
     marcar_estado(run_id, "esperando_aprobacion")
     media = sum(guion["notas"].values()) / len(guion["notas"])
     sello = "pasó el control de calidad" if guion["aprobado"] else "NO pasó el control de calidad"
@@ -759,6 +777,14 @@ def _corrida(run_id: str, fecha: str) -> str:
 
 
 def aviso_aprobada(run_id: str) -> str:
+    motivo = motivo_sin_servicio(perfil_de_run_id(run_id))
+    if motivo:
+        return (
+            f"Aprobada {run_id}. Este perfil no tiene servicio de publicación ({motivo}), así que "
+            f"no se enviará a ningún sitio: el contenido se queda en artefactos/{run_id}/.\n"
+            "Te recomiendo configurar un servicio (destinos.toml y su clave en el env del perfil) "
+            "para poder enviarlo desde aquí."
+        )
     return (
         f"Aprobada {run_id}. No se ha enviado nada a SocialBu.\n\n"
         f"Revisa el contenido en artefactos/{run_id}/ y, cuando esté bien, envíalo con:\n"

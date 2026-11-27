@@ -8,6 +8,7 @@ import psycopg
 import pytest
 
 from fabrica.orquestacion import flujo
+from fabrica.publicacion import publicador
 from fabrica.publicacion.socialbu import ErrorIncierto
 from tests.test_socialbu import _pngs
 
@@ -83,7 +84,7 @@ def entorno(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(flujo, "repo", repo)
     monkeypatch.setattr(flujo, "cargar", lambda: ajustes)
-    monkeypatch.setattr(flujo, "SocialBu", SocialBuFalso)
+    monkeypatch.setattr(publicador, "SocialBu", SocialBuFalso)
     return repo
 
 
@@ -118,7 +119,7 @@ def test_un_fallo_definitivo_sigue_siendo_reenviable(entorno, monkeypatch):
 
             raise ErrorSocialBu("POST /posts: 422 Texto demasiado largo")
 
-    monkeypatch.setattr(flujo, "SocialBu", Rechaza)
+    monkeypatch.setattr(publicador, "SocialBu", Rechaza)
     res = flujo.publicar("fabrica-prueba-2026-11-04", "Titulo")
     assert res["ok"] == [] and set(res["fallidas"]) == {"instagram", "facebook", "linkedin", "x"}
     assert res["inciertas"] == []

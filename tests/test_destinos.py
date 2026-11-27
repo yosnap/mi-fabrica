@@ -5,7 +5,7 @@ import pytest
 
 from fabrica.orquestacion import flujo
 from fabrica.perfiles import ficha
-from fabrica.publicacion import destinos
+from fabrica.publicacion import destinos, publicador
 from tests.conftest import DESTINOS_DE_PRUEBA
 
 # Contenido de CodeIA, tal y como lo producía el código antes de leerlo de la ficha.
@@ -109,7 +109,7 @@ def test_un_perfil_sin_destinos_o_sin_clave_no_envia_nada_a_socialbu(monkeypatch
     _perfil("sin-destinos", None)
     _perfil("sin-clave", DESTINOS_DE_PRUEBA, env=None)
     monkeypatch.setattr(flujo, "repo", RepoFalso())
-    monkeypatch.setattr(flujo, "SocialBu", SocialBuQueNoDebeUsarse)
+    monkeypatch.setattr(publicador, "SocialBu", SocialBuQueNoDebeUsarse)
     ajustes = SimpleNamespace(artefactos_dir=ficha.base(), publicacion_modo="programar")
     with pytest.raises(destinos.SinDestinos):
         flujo.enviar_reel(f"fabrica-{perfil}-2026-11-27", ajustes, datetime.now(UTC))
@@ -127,10 +127,50 @@ def test_el_envio_es_siempre_borrador_aunque_el_modo_sea_programar(monkeypatch):
             self.clave = clave
 
     monkeypatch.setattr(flujo, "repo", RepoFalso())
-    monkeypatch.setattr(flujo, "SocialBu", SocialBuFalso)
+    monkeypatch.setattr(publicador, "SocialBu", SocialBuFalso)
     monkeypatch.setattr(flujo, "publicar_reel", publicar)
     ajustes = SimpleNamespace(artefactos_dir=ficha.base(), publicacion_modo="programar")
     resultado = flujo.enviar_reel("fabrica-prueba-2026-11-27", ajustes, datetime.now(UTC))
     assert vistos["borrador"] is True and vistos["clave"] == "k"
     assert set(vistos["destinos"]) == {"instagram", "facebook", "x", "youtube", "tiktok"}
     assert resultado["modo"] == "borrador"
+
+
+def test_sin_servicio_en_el_fichero_se_asume_socialbu():
+    _perfil("sin-campo", TOML_CODEIA)
+    assert destinos.servicio_de("sin-campo") == "socialbu"
+    assert destinos.motivo_sin_servicio("sin-campo") is None
+
+
+def test_el_servicio_declarado_se_lee_y_se_construye_su_publicador(monkeypatch):
+    _perfil("con-campo", 'servicio = "socialbu"\n' + TOML_CODEIA)
+
+    class SocialBuFalso:
+        def __init__(self, clave):
+            self.clave = clave
+
+    monkeypatch.setattr(publicador, "SocialBu", SocialBuFalso)
+    assert destinos.servicio_de("con-campo") == "socialbu"
+    assert publicador.publicador_de("con-campo").clave == "k"
+
+
+def test_un_servicio_desconocido_da_un_error_claro_y_deja_al_perfil_sin_servicio():
+    _perfil("raro", 'servicio = "zernio"\n' + TOML_CODEIA)
+    with pytest.raises(destinos.ServicioDesconocido, match="zernio.*socialbu"):
+        destinos.destinos_de("raro", "reel")
+    with pytest.raises(destinos.SinDestinos):
+        publicador.publicador_de("raro")
+    assert "zernio" in destinos.motivo_sin_servicio("raro")
+
+
+def test_un_perfil_sin_destinos_o_sin_clave_tiene_motivo_para_no_publicar():
+    _perfil("sin-destinos", None)
+    _perfil("sin-clave", TOML_CODEIA, env=None)
+    assert "destinos.toml" in destinos.motivo_sin_servicio("sin-destinos")
+    assert "SOCIALBU_API_KEY" in destinos.motivo_sin_servicio("sin-clave")
+
+
+def test_publicar_no_reintenta_un_error_de_configuracion():
+    assert flujo._reintentable_al_publicar(destinos.SinDestinos("x")) is False
+    assert flujo._reintentable_al_publicar(destinos.ServicioDesconocido("x")) is False
+    assert flujo._reintentable_al_publicar(ConnectionError("x")) is True

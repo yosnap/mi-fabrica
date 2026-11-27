@@ -24,6 +24,7 @@ from fabrica.estado.repositorio import conexion
 from fabrica.orquestacion.eventos import TEMA_APROBACION, mensaje_aprobacion
 from fabrica.produccion import reel as reel_modulo
 from fabrica.produccion.fotos import expresiones_disponibles
+from fabrica.publicacion import publicador
 from fabrica.publicacion.destinos import REEL
 from fabrica.settings import cargar
 from fabrica.voz.elevenlabs import Palabra, Voz
@@ -227,7 +228,7 @@ def dbos_activo(tmp_path_factory):
     parches.setattr(flujo, "elegir_idea", _elegir_idea_falsa)
     parches.setattr(flujo, "devolver_idea", lambda rid: 0)
     parches.setattr(flujo, "Telegram", TelegramFalso)
-    parches.setattr(flujo, "SocialBu", SocialBuFalso)
+    parches.setattr(publicador, "SocialBu", SocialBuFalso)
     parches.setattr(reel_modulo, "cargar", lambda: ajustes)
     parches.setattr(reel_modulo, "crear_cliente", lambda a=None: ("falso", LLMFalso()))
     parches.setattr(
