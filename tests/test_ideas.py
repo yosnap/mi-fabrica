@@ -643,3 +643,19 @@ def test_no_se_libera_el_articulo_de_otro_perfil(base):
     base.ideas[2] = ("p2", "propuesta", "u1")
     assert repositorio.decidir(2, "descartada") is False  # no es del perfil activo
     assert ("p2", "u1") in base.usados
+
+
+def test_la_ultima_restriccion_de_piezas_solo_las_exige_sin_articulo():
+    """Lee las migraciones en orden: la definición vigente de ideas_piezas_check no pide piezas
+    a una idea que parte de un artículo (llega con `piezas = {}`)."""
+    import re
+    from pathlib import Path
+
+    sql = "".join(p.read_text(encoding="utf-8") for p in sorted(Path("migraciones").glob("*.sql")))
+    definiciones = re.findall(
+        r"(?:constraint ideas_piezas_check\s+)?check \(([^;]*?cardinality\(piezas\)[^;]*?)\)(?:,|;|\n)",
+        sql,
+    )
+    vigente = definiciones[-1]
+    assert "articulo_url is not null" in vigente and "cardinality(piezas) >= 2" in vigente
+    assert re.search(r"drop constraint if exists ideas_piezas_check", sql)
