@@ -226,14 +226,24 @@ def _preparar_servicio(monkeypatch, ideas, bot):
     return servicio, guardadas, SimpleNamespace()
 
 
-def test_si_telegram_cae_las_ideas_quedan_guardadas(monkeypatch):
+def test_si_telegram_cae_la_idea_queda_guardada(monkeypatch):
     bot = BotCaido()
-    servicio, guardadas, a = _preparar_servicio(
-        monkeypatch, [idea([1, 2], titulo="a"), idea([1, 2], titulo="b")], bot
-    )
+    servicio, guardadas, a = _preparar_servicio(monkeypatch, [idea([1, 2], titulo="a")], bot)
     resumen = servicio.generar_ideas(a)
-    assert len(guardadas) == 2 and bot.enviados == 2
-    assert "2 ideas propuestas" in resumen and "2 sin enviar" in resumen
+    assert len(guardadas) == 1 and bot.enviados == 1
+    assert "1 ideas propuestas" in resumen and "1 sin enviar" in resumen
+
+
+def test_una_tanda_guarda_una_sola_idea_por_articulo_y_es_la_mejor(monkeypatch):
+    ideas = [
+        idea([1, 2], titulo="floja").model_copy(update={"puntuacion": 5}),
+        idea([1, 2], titulo="mejor").model_copy(update={"puntuacion": 9}),
+        idea([1, 2], titulo="media").model_copy(update={"puntuacion": 7}),
+    ]
+    servicio, guardadas, a = _preparar_servicio(monkeypatch, ideas, None)
+    servicio.generar_ideas(a)
+    assert [g[0] for g in guardadas] == ["mejor"]
+    assert servicio.repo.registrados == [ARTICULO.url]
 
 
 def test_la_idea_guarda_el_articulo_y_lo_registra_como_usado(monkeypatch):
@@ -301,14 +311,15 @@ def test_angulo_desde_idea_usa_solo_fuentes_de_la_competencia():
     assert a["publico"] == "Para quien empieza"
 
 
-def test_con_temas_de_codeia_cada_idea_debe_ir_en_su_linea():
+def test_los_temas_de_codeia_orientan_pero_ninguna_idea_se_descarta_por_no_tener_tema():
     temas = ["Skills: crear una skill desde cero", "REA: ingeniería inversa de apps"]
     en_linea = idea([1, 2], titulo="En línea").model_copy(update={"temas": [1, 7]})
     llm = LLMFalso([en_linea, idea([1, 2], titulo="Genérica")])
     validas = generar(
         llm, "m", ARTICULO, CATALOGO, [], None, temas, ["Trabajo con Orca y AgentKit"]
     )
-    assert [i.titulo for i in validas] == ["En línea"] and validas[0].temas == [1]
+    assert [i.titulo for i in validas] == ["En línea", "Genérica"]
+    assert validas[0].temas == [1] and validas[1].temas == []
     assert "[1] REA: ingeniería inversa de apps" in llm.prompt
     assert "- Trabajo con Orca y AgentKit" in llm.prompt and "desde cero" in llm.prompt
 

@@ -54,7 +54,7 @@ class IdeaPropuesta(BaseModel):
     )
     temas: list[int] = Field(
         default_factory=list,
-        description="Ids de los temas de CodeIA en cuya línea va la idea",
+        description="Ids de los temas de CodeIA en cuya línea va la idea, si alguno encaja (opcional)",
     )
     puntuacion: int = Field(description="De 1 a 10: fuerza de la idea y encaje con Paulo")
 
@@ -149,7 +149,7 @@ def _prompt(
         lista = "\n".join(f"[{i}] {_limpio(t, 240)}" for i, t in enumerate(temas))
         linea = (
             "De esto se habla en CodeIA, la comunidad de Paulo: workshops, cursos y artículos "
-            "recientes. Marca la línea y el nivel del contenido.\n"
+            "recientes. Orientan la línea y el nivel; no hace falta que la idea encaje en ninguno.\n"
             f"<temas_codeia>\n{lista}\n</temas_codeia>\n\n"
         )
     stack = ""
@@ -162,8 +162,8 @@ def _prompt(
     exigencia = ""
     if temas:
         exigencia = (
-            "Cada idea va en la línea de al menos un tema de CodeIA (campo `temas`, con sus ids) y "
-            "se cuenta desde el stack y el método de Paulo: tiene que ser un contenido que no "
+            "Si una idea va en la línea de algún tema de CodeIA, indícalo en `temas` (opcional). "
+            "Se cuenta desde el stack y el método de Paulo: tiene que ser un contenido que no "
             "podría grabar cualquiera. El artículo dice qué se cuenta; CodeIA dice desde dónde. "
             "Descarta las introducciones genéricas («desde cero», «primeros pasos», "
             "«qué es X») y las comparativas de modelos sin un caso de trabajo real: el público ya "
@@ -244,9 +244,6 @@ def generar(
             )
             continue
         en_linea = sorted({i for i in idea.temas if 0 <= i < len(temas or [])})
-        if temas and not en_linea:
-            log.warning("Idea descartada por no ir en la línea de CodeIA: %s", idea.titulo)
-            continue
         if len(idea.consejo.split()) < CONSEJO_MIN_PALABRAS:
             log.warning("Idea descartada por no traer un consejo concreto: %s", idea.titulo)
             continue

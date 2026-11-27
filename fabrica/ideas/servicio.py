@@ -65,7 +65,7 @@ def _bot(a: Settings) -> Telegram | None:
 
 
 def generar_ideas(a: Settings, articulo_url: str | None = None) -> str:
-    """Genera el ranking desde un artículo del blog, lo guarda y lo manda a Telegram con botones.
+    """Genera enfoques desde un artículo del blog, guarda el mejor y lo manda a Telegram con botones.
 
     Parte del artículo más reciente que el perfil no ha usado, o del indicado en `articulo_url`.
     Si no hay web, ni artículos, ni el artículo se lee, falla (ValueError) antes de llamar a un modelo."""
@@ -91,6 +91,9 @@ def generar_ideas(a: Settings, articulo_url: str | None = None) -> str:
             f"El modelo no propuso ninguna idea que cumpla las reglas (artículo {articulo.url}, "
             "catálogo y primera persona); el artículo sigue sin usar"
         )
+    # Se piden varios enfoques, pero solo se guarda el mejor: `generar` los devuelve ordenados por
+    # la puntuación del modelo y los demás se descartan.
+    ideas = ideas[:1]
     por_id = {p.id: p for p in piezas}
     senales_por_id = {s.id: s for s in senales}
     bot = _bot(a)
