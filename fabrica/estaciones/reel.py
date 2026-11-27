@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from fabrica.calidad import hechos as calidad_hechos
 from fabrica.calidad import herramientas as calidad_herramientas
 from fabrica.calidad.exigencia import exigir
+from fabrica.estaciones.articulo import bloque_articulo, instruccion_caso_practico
 from fabrica.estilo import bloque_estilo
 from fabrica.ideas.catalogo import NO_DESCARGABLE, herramientas_propias
 from fabrica.llm.clientes import ClienteLLM
@@ -310,6 +311,7 @@ def redactar_reel(
     hechos: list[str] | None = None,
     modelo_revision: str | None = None,
     consejo: str | None = None,
+    articulo: dict | None = None,
 ) -> TextoReel:
     """Elige la idea y escribe lo que dirá la voz; si incumple las reglas, reintenta con los motivos.
 
@@ -319,7 +321,7 @@ def redactar_reel(
     base = (
         f"{PERFIL}\n{bloque_estilo()}{calidad_hechos.bloque_prompt(hechos)}"
         f"{calidad_herramientas.bloque_prompt()}\nGuion del vídeo largo:\n{teleprompter}\n\n"
-        f"Diapositivas del carrusel:\n{listado}\n\n"
+        f"Diapositivas del carrusel:\n{listado}\n{bloque_articulo(articulo)}\n\n"
         + _bloque_consejo(consejo)
         + f"Entre {PALABRAS_MIN} y {PALABRAS_MAX} palabras en total.\n\n"
         "Primero los ganchos: escribe tres distintos para abrir (una pregunta, un dato que "
@@ -367,7 +369,7 @@ def redactar_reel(
         "espectador en singular («revisa», «pásate», «si quieres»). Tono "
         "de Paulo hablando, sin muletillas de improvisación, solo lo que dice el guion: no "
         "inventes datos ni cifras. Sin emojis ni indicaciones escénicas: es texto para leer en "
-        "voz alta."
+        "voz alta." + instruccion_caso_practico(articulo)
     )
     revisor = modelo_revision or modelo
     texto = llm.estructurado(base, TextoReel, modelo, max_tokens=4000)

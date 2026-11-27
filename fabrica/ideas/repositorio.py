@@ -31,6 +31,10 @@ class IdeaGuardada:
     piezas: list[int]
     estado: str
     consejo: str | None = None  # las ideas anteriores al consejo no lo tienen
+    # Artículo del blog del que parte la idea; las ideas anteriores no lo tienen.
+    articulo_url: str | None = None
+    articulo_titulo: str | None = None
+    articulo_texto: str | None = None
 
 
 def piezas_candidatas(dias: int = 60, limite: int = 40) -> list[PiezaRef]:
@@ -73,12 +77,16 @@ def guardar(
     piezas: list[int],
     senales: list[int] | None = None,
     consejo: str | None = None,
+    articulo: tuple[str, str, str] | None = None,
 ) -> int:
+    """Guarda la idea propuesta. `articulo` es (url, título, texto) del artículo del que parte."""
+    url, titulo_articulo, texto_articulo = articulo or (None, None, None)
     with conexion() as con:
         fila = con.execute(
             "insert into fabrica.ideas"
-            " (titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, senales, consejo, perfil)"
-            " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id",
+            " (titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, senales, consejo, perfil,"
+            " articulo_url, articulo_titulo, articulo_texto)"
+            " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id",
             (
                 titulo,
                 gancho,
@@ -90,9 +98,31 @@ def guardar(
                 senales or [],
                 consejo,
                 perfil_activo(),
+                url,
+                titulo_articulo,
+                texto_articulo,
             ),
         ).fetchone()
     return int(fila[0])
+
+
+def articulos_usados() -> set[str]:
+    """URLs de los artículos que el perfil activo ya ha convertido en ideas."""
+    with conexion() as con:
+        filas = con.execute(
+            "select url from fabrica.articulos_usados where perfil = %s", (perfil_activo(),)
+        ).fetchall()
+    return {f[0] for f in filas}
+
+
+def registrar_articulo(url: str) -> None:
+    """Marca el artículo como usado por el perfil activo. Repetirlo no cambia nada."""
+    with conexion() as con:
+        con.execute(
+            "insert into fabrica.articulos_usados (perfil, url) values (%s, %s)"
+            " on conflict (perfil, url) do nothing",
+            (perfil_activo(), url),
+        )
 
 
 def es_de_otro_perfil(idea_id: int) -> bool:
@@ -129,7 +159,8 @@ def retirar(idea_id: int) -> bool:
 def por_estado(estado: str) -> list[IdeaGuardada]:
     with conexion() as con:
         filas = con.execute(
-            "select id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, estado, consejo"
+            "select id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, estado, consejo,"
+            " articulo_url, articulo_titulo, articulo_texto"
             " from fabrica.ideas where perfil = %s and estado = %s order by puntuacion desc, id desc",
             (perfil_activo(), estado),
         ).fetchall()
@@ -142,7 +173,8 @@ def tomar_para_produccion(run_id: str) -> IdeaGuardada | None:
     Las ideas con consejo van antes que las antiguas sin él, aunque puntúen menos."""
     with conexion() as con:
         previa = con.execute(
-            "select id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, estado, consejo"
+            "select id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, estado, consejo,"
+            " articulo_url, articulo_titulo, articulo_texto"
             " from fabrica.ideas where run_id = %s and estado = 'producida'",
             (run_id,),
         ).fetchone()
@@ -156,10 +188,15 @@ def tomar_para_produccion(run_id: str) -> IdeaGuardada | None:
               order by (consejo is null), puntuacion desc, id limit 1 for update skip locked
             )
             returning id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, estado,
-              consejo
+              consejo, articulo_url, articulo_titulo, articulo_texto
             """,
             (run_id, perfil_de_run_id(run_id)),
         ).fetchone()
+        if fila and fila[10]:
+            con.execute(
+                "update fabrica.articulos_usados set run_id = %s where perfil = %s and url = %s",
+                (run_id, perfil_de_run_id(run_id), fila[10]),
+            )
     return IdeaGuardada(*fila) if fila else None
 
 

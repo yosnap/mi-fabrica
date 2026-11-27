@@ -338,7 +338,8 @@ def _publicar_reel(run_id: str) -> None:
         redes = destinos_de(perfil_de_run_id(run_id), "reel")
     except SinDestinos as e:
         raise typer.BadParameter(str(e)) from None
-    for red, texto in textos_reel(artefactos[0][1]["titulo"], redes).items():
+    enlace = (repo.articulo_elegido(run_id) or {}).get("url")
+    for red, texto in textos_reel(artefactos[0][1]["titulo"], redes, enlace).items():
         repo.guardar_texto_publicacion(run_id, red, "reel", texto)
     a = cargar()
     publicar_en = proxima_publicacion(datetime.now(UTC), a.hora_publicacion, a.zona_horaria)
@@ -547,12 +548,18 @@ def competencia_dejar(competidor_id: int) -> None:
 
 
 @ideas_app.command("generar")
-def ideas_generar() -> None:
-    """Cruza la competencia vigilada con tu catálogo y manda el ranking a Telegram."""
+def ideas_generar(
+    articulo: str = typer.Option(
+        None,
+        "--articulo",
+        help="URL del artículo del blog del que partir (por defecto, el más reciente sin usar)",
+    ),
+) -> None:
+    """Propone ideas desde un artículo del blog del perfil y manda el ranking a Telegram."""
     from fabrica.ideas.servicio import generar_ideas
 
     try:
-        typer.echo(generar_ideas(cargar()))
+        typer.echo(generar_ideas(cargar(), articulo))
     except ValueError as e:
         typer.echo(str(e))
         raise typer.Exit(1) from None

@@ -28,7 +28,7 @@ RUTAS_RSS = ("/rss.xml", "/feed", "/feed.xml")
 AGENTE = "fabrica-lector-blog/1.0"
 
 
-class ErrorBlog(Exception):
+class ErrorBlog(ValueError):
     """No se pudo descubrir o leer el blog; el mensaje dice qué hacer."""
 
 

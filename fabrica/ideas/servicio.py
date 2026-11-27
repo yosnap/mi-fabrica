@@ -5,6 +5,7 @@ import logging
 from fabrica.calidad import hechos as calidad_hechos
 from fabrica.canales.bots import bot_para_avisos
 from fabrica.canales.telegram import ErrorTelegram, Telegram
+from fabrica.fuentes import blog
 from fabrica.ideas import repositorio as repo
 from fabrica.ideas import temas
 from fabrica.ideas.catalogo import elementos
@@ -32,6 +33,7 @@ def texto_idea(
     piezas: dict[int, PiezaRef],
     total: int | None = None,
     senales: dict[int, SenalRef] | None = None,
+    articulo_url: str | None = None,
 ) -> str:
     fuentes = "\n".join(
         f"· {piezas[i].autor}: {piezas[i].titulo[:90]}\n  {piezas[i].url}"
@@ -43,6 +45,7 @@ def texto_idea(
         for i in idea.senales
         if senales and i in senales
     )
+    origen = f"Artículo de partida:\n  {articulo_url}\n\n" if articulo_url else ""
     cabecera = f"Idea {posicion}" + (f" de {total}" if total else "") + f" · {idea.puntuacion}/10"
     return (
         f"{cabecera}\n{idea.titulo}\n\n"
@@ -51,7 +54,9 @@ def texto_idea(
         f"Por qué funciona: {_recorte(idea.por_que_funciona)}\n\n"
         f"Cómo encaja contigo: {_recorte(idea.encaje)}\n\n"
         f"Qué se ofrece: {idea.oferta}\n\n"
-        f"Fuentes:\n{fuentes}" + (f"\n\nLo que pide tu público:\n{publico}" if publico else "")
+        f"{origen}"
+        + (f"Inspiración (competencia):\n{fuentes}" if fuentes else "")
+        + (f"\n\nLo que pide tu público:\n{publico}" if publico else "")
     )
 
 
@@ -59,8 +64,13 @@ def _bot(a: Settings) -> Telegram | None:
     return bot_para_avisos(ficha.activo())
 
 
-def generar_ideas(a: Settings) -> str:
-    """Genera el ranking, lo guarda y lo manda a Telegram con botones. Devuelve un resumen."""
+def generar_ideas(a: Settings, articulo_url: str | None = None) -> str:
+    """Genera el ranking desde un artículo del blog, lo guarda y lo manda a Telegram con botones.
+
+    Parte del artículo más reciente que el perfil no ha usado, o del indicado en `articulo_url`.
+    Si no hay web, ni artículos, ni el artículo se lee, falla (ValueError) antes de llamar a un modelo."""
+    with blog.crear_cliente() as http:
+        articulo = blog.elegir(ficha.cargar().web, repo.articulos_usados(), http, articulo_url)
     piezas = repo.piezas_candidatas()
     _, llm = crear_cliente(a)
     senales = senales_repo.recientes()
@@ -68,15 +78,19 @@ def generar_ideas(a: Settings) -> str:
     ideas = generar(
         llm,
         modelo_para("razonamiento", a),
-        piezas,
+        articulo,
         elementos(),
         repo.titulos_recientes(),
         senales,
         linea,
         calidad_hechos.elementos(),
+        piezas,
     )
     if not ideas:
-        return "El modelo no propuso ninguna idea que cumpla las reglas (fuentes y catálogo)"
+        return (
+            f"El modelo no propuso ninguna idea que cumpla las reglas (artículo {articulo.url}, "
+            "catálogo y primera persona); el artículo sigue sin usar"
+        )
     por_id = {p.id: p for p in piezas}
     senales_por_id = {s.id: s for s in senales}
     bot = _bot(a)
@@ -93,11 +107,16 @@ def generar_ideas(a: Settings) -> str:
             idea.piezas,
             idea.senales,
             idea.consejo,
+            (articulo.url, articulo.titulo, articulo.texto),
         )
+        repo.registrar_articulo(articulo.url)
         if bot is None:
             continue
         try:
-            bot.enviar_idea(idea_id, texto_idea(posicion, idea, por_id, len(ideas), senales_por_id))
+            bot.enviar_idea(
+                idea_id,
+                texto_idea(posicion, idea, por_id, len(ideas), senales_por_id, articulo.url),
+            )
         except ErrorTelegram as e:
             sin_enviar += 1
             log.warning("No se pudo enviar la idea %s: %s", idea_id, e)

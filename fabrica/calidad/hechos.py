@@ -89,6 +89,12 @@ def elementos(fichero: Path | None = None) -> list[str]:
     ]
 
 
+def del_articulo(texto: str) -> list[str]:
+    """Frases del artículo de partida dichas en primera persona: lo que el perfil cuenta de sí mismo
+    en su blog consta, así que respaldan una vivencia igual que sus hechos."""
+    return [f for f in frases(texto) if _marcada(f)]
+
+
 def frases(texto: str) -> list[str]:
     partes = re.split(r"(?<=[.!?…])\s+|\n+", texto)
     return [p.strip() for p in partes if p.strip()]

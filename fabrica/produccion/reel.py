@@ -72,6 +72,10 @@ def producir_reel(
     if not carrusel:
         raise RuntimeError(f"La corrida {run_id} no tiene diapositivas de carrusel")
     descripciones = [meta.get("alt", "") for _, meta in carrusel]
+    articulo = repo.articulo_elegido(run_id)
+    hechos = calidad_hechos.elementos() + (
+        calidad_hechos.del_articulo(articulo["texto"]) if articulo else []
+    )
 
     carpeta = carpeta_de_corrida(ajustes.artefactos_dir, run_id) / "reel"
     guardada = None if nueva_voz else _voz_guardada(carpeta)
@@ -87,8 +91,9 @@ def producir_reel(
                 modelo_para("razonamiento", ajustes),
                 repo.teleprompter_final(run_id),
                 descripciones,
-                hechos=calidad_hechos.elementos(),
+                hechos=hechos,
                 consejo=consejo,
+                articulo=articulo,
             )
             hablada = sintetizar(
                 para_voz(" ".join(f.strip() for f in texto.fragmentos)),

@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from fabrica.calidad import hechos as calidad_hechos
 from fabrica.calidad import herramientas as calidad_herramientas
 from fabrica.calidad.exigencia import exigir
+from fabrica.estaciones.articulo import bloque_articulo, instruccion_caso_practico
 from fabrica.llm.clientes import ClienteLLM
 from fabrica.marca import WEB
 from fabrica.perfil import PERFIL
@@ -237,13 +238,14 @@ def redactar_carrusel(
     teleprompter: str,
     hechos: list[str] | None = None,
     modelo_revision: str | None = None,
+    articulo: dict | None = None,
 ) -> Carrusel:
     """Resume el guion en un carrusel; si incumple las reglas, lo reintenta una vez con los motivos.
 
     `hechos` activa el revisor de primera persona (None lo omite; [] bloquea toda vivencia)."""
     base = (
         f"{PERFIL}{calidad_hechos.bloque_prompt(hechos)}{calidad_herramientas.bloque_prompt()}"
-        f"\nGuion del vídeo largo:\n{teleprompter}\n\n"
+        f"\nGuion del vídeo largo:\n{teleprompter}\n{bloque_articulo(articulo)}\n\n"
         f"Convierte el guion en un carrusel de {DIAPOSITIVAS_MIN} a {DIAPOSITIVAS_MAX} diapositivas "
         "para redes. La primera es el gancho (una promesa concreta, no un título genérico). Cada "
         "una defiende una sola idea. La última invita a la comunidad con "
@@ -266,7 +268,7 @@ def redactar_carrusel(
         "correo», «TÚ: lo revisas»). Varía: cada diapositiva con una plantilla distinta si puedes, "
         f"y nunca más de {MISMO_VISUAL_MAX} con el mismo tipo. Incluye un caso práctico contado por "
         "pasos. Solo con datos que salgan del guion, nada inventado, y no repitas literalmente el "
-        "titular."
+        "titular." + instruccion_caso_practico(articulo)
     )
     revisor = modelo_revision or modelo
     carrusel = llm.estructurado(base, Carrusel, modelo, max_tokens=4000)

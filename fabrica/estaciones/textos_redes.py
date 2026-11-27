@@ -24,7 +24,7 @@ class TextosRedes(BaseModel):
     x: str = Field(description="Un solo mensaje, máximo 270 caracteres, con el gancho")
 
 
-def revisar(t: TextosRedes) -> list[str]:
+def revisar(t: TextosRedes, enlace: str | None = None) -> list[str]:
     problemas: list[str] = []
     for red in REDES:
         texto = getattr(t, red)
@@ -37,7 +37,28 @@ def revisar(t: TextosRedes) -> list[str]:
     for red in ("facebook", "linkedin"):
         if WEB not in getattr(t, red).lower():
             problemas.append(f"{red}: debe incluir {WEB}.")
+    if enlace:
+        for red in REDES:
+            if enlace not in getattr(t, red):
+                problemas.append(f"{red}: debe incluir el enlace al artículo {enlace}.")
     return problemas
+
+
+def _con_enlace(t: TextosRedes, enlace: str | None) -> TextosRedes:
+    """Añade el enlace al final de cada red que aún no lo lleve, recortando el texto para que quepa."""
+    if not enlace:
+        return t
+    nuevos = {}
+    for red in REDES:
+        texto = getattr(t, red)
+        if enlace not in texto:
+            cola = f"\n{enlace}"
+            hueco = LIMITES[red] - len(cola)
+            if len(texto) > hueco:
+                texto = texto[: hueco - 1].rsplit(None, 1)[0].rstrip() + "…"
+            texto += cola
+        nuevos[red] = texto
+    return t.model_copy(update=nuevos)
 
 
 def _recortar(t: TextosRedes) -> TextosRedes:
@@ -52,18 +73,30 @@ def _recortar(t: TextosRedes) -> TextosRedes:
 
 
 def redactar_textos(
-    llm: ClienteLLM, modelo: str, titulo: str, pie: str, diapositivas: list[str]
+    llm: ClienteLLM,
+    modelo: str,
+    titulo: str,
+    pie: str,
+    diapositivas: list[str],
+    enlace: str | None = None,
 ) -> TextosRedes:
-    """Escribe un texto por red; si incumple límites o reglas, reintenta una vez con los motivos."""
+    """Escribe un texto por red; si incumple límites o reglas, reintenta una vez con los motivos.
+
+    `enlace` es el del artículo del que parte la pieza: todas las redes lo llevan."""
     resumen = "\n".join(f"- {d}" for d in diapositivas)
     base = (
         f"{PERFIL}\nTema: {titulo}\n\nPie de post base:\n{pie}\n\nDiapositivas del carrusel:\n{resumen}\n\n"
         "Escribe el texto que acompaña al carrusel en cada red, con el tono de Paulo y tuteo en "
         "singular («revisa», «tu agente»), nunca el plural de vosotros. Respeta los límites de caracteres, usa solo lo que dicen las diapositivas, no "
         f"prometas material que no exista y no inventes enlaces. Facebook y LinkedIn invitan a {WEB}."
+        + (
+            f" Todas las redes llevan el enlace al artículo, copiado tal cual: {enlace}"
+            if enlace
+            else ""
+        )
     )
     textos = llm.estructurado(base, TextosRedes, modelo)
-    problemas = revisar(textos)
+    problemas = revisar(textos, enlace)
     if problemas:
         log.warning("Textos con problemas, se reintenta: %s", problemas)
         textos = llm.estructurado(
@@ -73,6 +106,6 @@ def redactar_textos(
             TextosRedes,
             modelo,
         )
-        textos = _recortar(textos)
-        exigir("Los textos por red", revisar(textos))
+        textos = _recortar(_con_enlace(textos, enlace))
+        exigir("Los textos por red", revisar(textos, enlace))
     return textos
