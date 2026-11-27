@@ -2,7 +2,7 @@
 
 import logging
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -27,8 +27,9 @@ DIAS_DE_LA_SEMANA = 7
 MAX_PIEZAS_POR_COMPETIDOR = 10
 # Descartes seguidos que cortan la corrida: señal de que el modelo no responde (p. ej. cuota agotada).
 MAX_DESCARTES_SEGUIDOS = 3
-# Marca anterior a cualquier consumo: el gasto de la corrida es el total de ahora menos el de antes.
-_ORIGEN = datetime(2000, 1, 1, tzinfo=UTC)
+# Lo que se cuenta por una llamada de la que no se ve el coste (un juicio corto con Sonnet cuesta
+# bastante menos): prudente para que el tope no falle abierto.
+COSTE_ESTIMADO_USD = Decimal("0.05")
 
 
 @dataclass
@@ -38,6 +39,9 @@ class ResultadoRadar:
     juzgadas: int = 0
     ya_juzgadas: int = 0
     gasto: Decimal = Decimal(0)
+    # Total anotado en consumo_llm desde el inicio de la corrida, y llamadas cuyo coste no se vio.
+    medido: Decimal = Decimal(0)
+    sin_medir: int = 0
     avisos: list[str] = field(default_factory=list)
     descartes: list[str] = field(default_factory=list)
 
@@ -54,9 +58,15 @@ def _modelo(a: Settings) -> str:
 
 def _config(perfil: str) -> ConfigRadar:
     config = ficha.cargar(perfil).radar
-    if config is None or not config.criterios or not config.categorias:
+    if (
+        config is None
+        or not config.criterios
+        or not config.categorias
+        or config.tope_corrida_usd <= 0
+    ):
         raise ficha.FichaInvalida(
-            f"El perfil {perfil} no tiene el bloque [radar] completo en su perfil.toml"
+            f"El perfil {perfil} necesita el bloque [radar] completo en su perfil.toml "
+            "(criterios, categorias y tope_corrida_usd), aunque tenga activo = false"
         )
     return config
 
@@ -124,7 +134,8 @@ def _juzgar_pendientes(
     if not pendientes:
         return
     try:
-        base = repo.gasto_desde(perfil, _ORIGEN)
+        # El gasto se cuenta desde el inicio de esta corrida, con el reloj de la base.
+        inicio = repo.ahora_bd()
     except Exception as e:
         log.exception("No se pudo medir el gasto del radar")
         r.avisos.append(f"No se juzga nada: no se pudo medir el gasto ({type(e).__name__})")
@@ -137,31 +148,55 @@ def _juzgar_pendientes(
                 f"{len(pendientes) - n} piezas sin juzgar hasta la próxima corrida"
             )
             return
+        juicio = None
         try:
             juicio = juzgar(llm, modelo, config, pieza)
-            seguidos = 0
         except TopeDiarioSuperado as e:
             r.avisos.append(f"{e}; {len(pendientes) - n} piezas sin juzgar")
             return
         except JuicioDescartado as e:
             r.descartes.append(str(e))
+        coste, medida = _coste_de_la_llamada(perfil, inicio, r, juicio is not None)
+        if juicio is not None:
+            seguidos = 0
+            if repo.guardar(perfil, pieza.pieza_id, r.semana, juicio, coste):
+                r.juzgadas += 1
+        else:
             seguidos += 1
-            if seguidos >= MAX_DESCARTES_SEGUIDOS:
-                r.avisos.append(f"Se corta la corrida tras {seguidos} juicios fallidos seguidos")
-                return
-            continue
-        try:
-            total = repo.gasto_desde(perfil, _ORIGEN)
-        except Exception as e:
-            log.exception("No se pudo medir el gasto del radar")
-            repo.guardar(perfil, pieza.pieza_id, r.semana, juicio, None)
-            r.juzgadas += 1
-            r.avisos.append(f"Se corta la corrida: no se pudo medir el gasto ({type(e).__name__})")
+        if not medida:
+            r.avisos.append("Se corta la corrida: no se pudo medir el gasto")
             return
-        coste = total - base - r.gasto
-        r.gasto = total - base
-        if repo.guardar(perfil, pieza.pieza_id, r.semana, juicio, coste):
-            r.juzgadas += 1
+        if seguidos >= MAX_DESCARTES_SEGUIDOS:
+            r.avisos.append(f"Se corta la corrida tras {seguidos} juicios fallidos seguidos")
+            return
+
+
+def _coste_de_la_llamada(
+    perfil: str, inicio: datetime, r: ResultadoRadar, hubo_juicio: bool
+) -> tuple[Decimal | None, bool]:
+    """Coste medido de la última llamada y si la medición funcionó.
+
+    Una llamada sin coste visible (modelo sin precio, escritura de consumo fallida) no cuenta
+    cero: suma `COSTE_ESTIMADO_USD` (si hubo juicio) para que el tope siga actuando. Si la base no responde se
+    suma igual la estimación y se pide cortar la corrida."""
+    try:
+        total = repo.gasto_desde(perfil, inicio)
+    except Exception:
+        log.exception("No se pudo medir el gasto del radar")
+        if hubo_juicio:
+            r.gasto += COSTE_ESTIMADO_USD
+            r.sin_medir += 1
+        return None, False
+    coste = total - r.medido
+    r.medido = total
+    if coste <= 0:
+        if not hubo_juicio:
+            return None, True  # una llamada fallida sin consumo anotado no costó nada
+        r.gasto += COSTE_ESTIMADO_USD
+        r.sin_medir += 1
+        return None, True
+    r.gasto += coste
+    return coste, True
 
 
 def montar_resumen(config: ConfigRadar, r: ResultadoRadar, mejores: list[JuicioGuardado]) -> str:
@@ -181,6 +216,11 @@ def montar_resumen(config: ConfigRadar, r: ResultadoRadar, mejores: list[JuicioG
             )
     else:
         lineas.append("\nNo hay piezas juzgadas esta semana.")
+    if r.sin_medir:
+        lineas.append(
+            f"\nAviso: {r.sin_medir} llamadas sin coste medido; cada una cuenta "
+            f"{formatear_usd(COSTE_ESTIMADO_USD)} para el tope"
+        )
     if r.descartes:
         lineas.append(f"\nPiezas descartadas por respuesta no válida: {len(r.descartes)}")
     lineas += [f"\nAviso: {a}" for a in r.avisos]

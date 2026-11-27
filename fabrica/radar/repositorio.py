@@ -60,10 +60,10 @@ def listar(perfil: str, semana: date, maximo: int | None = None) -> list[JuicioG
         " from fabrica.radar_juicios j"
         " join fabrica.piezas_vigiladas p on p.id = j.pieza_id"
         " join fabrica.competidores c on c.id = p.competidor_id"
-        " where j.perfil = %s and j.semana = %s"
+        " where j.perfil = %s and p.perfil = %s and c.perfil = %s and j.semana = %s"
         " order by j.puntuacion desc, p.publicado desc nulls last, p.id"
     )
-    parametros: tuple = (perfil, semana)
+    parametros: tuple = (perfil, perfil, perfil, semana)
     if maximo is not None:
         consulta += " limit %s"
         parametros += (maximo,)
@@ -79,6 +79,12 @@ def contar(perfil: str, semana: date) -> int:
             (perfil, semana),
         ).fetchone()
     return int(fila[0])
+
+
+def ahora_bd() -> datetime:
+    """Hora de la base: con ella se mide el gasto de una corrida sin depender del reloj local."""
+    with conexion() as con:
+        return con.execute("select now()").fetchone()[0]
 
 
 def gasto_desde(perfil: str, inicio: datetime) -> Decimal:

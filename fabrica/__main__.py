@@ -600,10 +600,6 @@ def ideas_descartar(idea_id: int) -> None:
     _decidir_idea(idea_id, "descartada")
 
 
-if __name__ == "__main__":
-    app()
-
-
 @radar_app.command("correr")
 def radar_correr(
     perfil: str = typer.Option(
@@ -625,3 +621,7 @@ def radar_correr(
         typer.echo(
             f"\nEl perfil {perfil} no tiene bot con chat vinculado: el resumen no se ha enviado."
         )
+
+
+if __name__ == "__main__":
+    app()
