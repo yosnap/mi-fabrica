@@ -8,6 +8,10 @@ from fabrica.orquestacion.eventos import perfil_de_run_id
 from fabrica.perfiles.ficha import activo as perfil_activo
 
 
+class ArticuloYaUsado(ValueError):
+    """Otra corrida convirtió ya el mismo artículo en una idea."""
+
+
 @dataclass(frozen=True)
 class PiezaRef:
     id: int
@@ -78,10 +82,22 @@ def guardar(
     senales: list[int] | None = None,
     consejo: str | None = None,
     articulo: tuple[str, str, str] | None = None,
+    forzado: bool = False,
 ) -> int:
-    """Guarda la idea propuesta. `articulo` es (url, título, texto) del artículo del que parte."""
+    """Guarda la idea propuesta. `articulo` es (url, título, texto) del artículo del que parte.
+
+    La idea y la marca de artículo usado van en una sola transacción: o quedan las dos o ninguna.
+    Si otro proceso ya usó el artículo y no se forzó, falla con ArticuloYaUsado sin guardar nada."""
     url, titulo_articulo, texto_articulo = articulo or (None, None, None)
-    with conexion() as con:
+    with conexion() as con, con.transaction():
+        if url:
+            marcado = con.execute(
+                "insert into fabrica.articulos_usados (perfil, url) values (%s, %s)"
+                " on conflict (perfil, url) do nothing returning url",
+                (perfil_activo(), url),
+            ).fetchone()
+            if marcado is None and not forzado:
+                raise ArticuloYaUsado(f"El artículo {url} ya se usó en otra corrida")
         fila = con.execute(
             "insert into fabrica.ideas"
             " (titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, senales, consejo, perfil,"
@@ -113,16 +129,6 @@ def articulos_usados() -> set[str]:
             "select url from fabrica.articulos_usados where perfil = %s", (perfil_activo(),)
         ).fetchall()
     return {f[0] for f in filas}
-
-
-def registrar_articulo(url: str) -> None:
-    """Marca el artículo como usado por el perfil activo. Repetirlo no cambia nada."""
-    with conexion() as con:
-        con.execute(
-            "insert into fabrica.articulos_usados (perfil, url) values (%s, %s)"
-            " on conflict (perfil, url) do nothing",
-            (perfil_activo(), url),
-        )
 
 
 def es_de_otro_perfil(idea_id: int) -> bool:

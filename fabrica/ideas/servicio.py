@@ -10,7 +10,7 @@ from fabrica.ideas import repositorio as repo
 from fabrica.ideas import temas
 from fabrica.ideas.catalogo import elementos
 from fabrica.ideas.generar import IdeaPropuesta, generar
-from fabrica.ideas.repositorio import PiezaRef
+from fabrica.ideas.repositorio import ArticuloYaUsado, PiezaRef
 from fabrica.llm.clientes import crear_cliente
 from fabrica.perfiles import ficha
 from fabrica.senales import repositorio as senales_repo
@@ -100,19 +100,22 @@ def generar_ideas(a: Settings, articulo_url: str | None = None) -> str:
     sin_enviar = 0
     for posicion, idea in enumerate(ideas, start=1):
         en_linea = "; ".join(linea[i].split(":")[0] for i in idea.temas)
-        idea_id = repo.guardar(
-            idea.titulo,
-            idea.gancho,
-            idea.por_que_funciona,
-            idea.encaje + (f" En la línea de CodeIA: {en_linea}." if en_linea else ""),
-            idea.oferta,
-            idea.puntuacion,
-            idea.piezas,
-            idea.senales,
-            idea.consejo,
-            (articulo.url, articulo.titulo, articulo.texto),
-        )
-        repo.registrar_articulo(articulo.url)
+        try:
+            idea_id = repo.guardar(
+                idea.titulo,
+                idea.gancho,
+                idea.por_que_funciona,
+                idea.encaje + (f" En la línea de la comunidad: {en_linea}." if en_linea else ""),
+                idea.oferta,
+                idea.puntuacion,
+                idea.piezas,
+                idea.senales,
+                idea.consejo,
+                (articulo.url, articulo.titulo, articulo.texto),
+                articulo_url is not None,
+            )
+        except ArticuloYaUsado as e:
+            return f"{e}; no se guarda ninguna idea"
         if bot is None:
             continue
         try:
