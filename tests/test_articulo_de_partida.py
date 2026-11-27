@@ -101,3 +101,14 @@ def test_textos_del_reel_con_y_sin_enlace():
     con = textos_reel("Título", ["instagram", "x"], URL)
     assert set(con) == {"instagram", "x"} and URL in con["x"] and con["x"].startswith("Título")
     assert URL not in textos_reel("Título", ["x"])["x"]
+
+
+def test_un_enlace_demasiado_largo_para_x_falla_con_un_mensaje_claro():
+    largo = "https://sitio.test/blog/" + "a" * 260
+    with pytest.raises(ValueError, match="URL más corta"):
+        _con_enlace(_textos(), largo)
+
+
+def test_con_enlace_no_revienta_si_el_texto_recortado_es_una_sola_palabra():
+    t = TextosRedes(instagram="i", facebook="f", linkedin="l", x="x" * 400)
+    assert _con_enlace(t, URL).x.endswith(URL) and len(_con_enlace(t, URL).x) <= 270

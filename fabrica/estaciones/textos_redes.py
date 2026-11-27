@@ -14,6 +14,7 @@ log = logging.getLogger("fabrica.textos_redes")
 
 LIMITES = {"instagram": 2000, "facebook": 900, "linkedin": 1400, "x": 270}
 HASHTAGS_MAX = 10
+HUECO_MINIMO = 20  # caracteres de texto que ha de quedar junto al enlace
 REDES = tuple(LIMITES)
 
 
@@ -54,8 +55,14 @@ def _con_enlace(t: TextosRedes, enlace: str | None) -> TextosRedes:
         if enlace not in texto:
             cola = f"\n{enlace}"
             hueco = LIMITES[red] - len(cola)
+            if hueco < HUECO_MINIMO:
+                raise ValueError(
+                    f"El enlace ({len(enlace)} caracteres) no deja sitio para texto en {red} "
+                    f"(máximo {LIMITES[red]}): usa una URL más corta"
+                )
             if len(texto) > hueco:
-                texto = texto[: hueco - 1].rsplit(None, 1)[0].rstrip() + "…"
+                partes = texto[: hueco - 1].rsplit(None, 1)
+                texto = (partes[0].rstrip() if partes else "") + "…"
             texto += cola
         nuevos[red] = texto
     return t.model_copy(update=nuevos)
