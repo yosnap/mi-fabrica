@@ -46,6 +46,7 @@ class Pieza:
     vistas: int | None = None
     likes: int | None = None
     comentarios: int | None = None
+    descripcion: str = ""
 
 
 @dataclass(frozen=True)

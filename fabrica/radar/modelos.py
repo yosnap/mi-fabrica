@@ -31,6 +31,8 @@ class PiezaPendiente:
     vistas: int | None
     likes: int | None
     comentarios: int | None
+    # Vacía en las piezas guardadas antes de leer las descripciones.
+    descripcion: str = ""
 
 
 @dataclass(frozen=True)

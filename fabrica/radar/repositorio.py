@@ -15,7 +15,8 @@ def pendientes(perfil: str, semana: date, desde: datetime) -> list[PiezaPendient
     """Piezas de competidores aprobados publicadas desde `desde` que no tienen juicio esa semana."""
     with conexion() as con:
         filas = con.execute(
-            "select p.id, c.nombre, p.titulo, p.url, p.publicado, p.vistas, p.likes, p.comentarios"
+            "select p.id, c.nombre, p.titulo, p.url, p.publicado, p.vistas, p.likes, p.comentarios,"
+            " coalesce(p.descripcion, '')"
             " from fabrica.piezas_vigiladas p join fabrica.competidores c on c.id = p.competidor_id"
             " where p.perfil = %s and c.perfil = %s and c.estado = 'aprobado' and p.plataforma = %s"
             " and p.publicado >= %s"

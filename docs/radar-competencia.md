@@ -30,7 +30,7 @@ fabrica radar correr [--perfil <perfil>]
 ```
 
 Lee los vídeos de los últimos 7 días de los canales aprobados (hace falta `YOUTUBE_API_KEY`; sin ella se juzga lo
-ya guardado por la vigilancia y el resumen lo avisa), juzga las piezas que aún no tienen juicio esa semana y manda
+ya guardado por la vigilancia y el resumen lo avisa), juzga las piezas (título, descripción del vídeo recortada a 1000 caracteres y métricas) que aún no tienen juicio esa semana y manda
 el resumen al bot del perfil. Repetir el comando la misma semana no vuelve a llamar al modelo por lo ya juzgado.
 
 La programación `radar-semanal-<perfil>` se crea al arrancar el servicio para cada perfil con bot y

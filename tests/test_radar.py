@@ -1,5 +1,6 @@
 """Radar de la competencia: bloque [radar], juicio del modelo, corrida con tope y resumen."""
 
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
@@ -125,6 +126,22 @@ def test_el_prompt_lleva_criterios_categorias_y_marca_la_pieza_como_ajena():
     prompt = llm.prompts[0]
     assert "Utilidad" in prompt and "tutorial, noticia" in prompt
     assert "no instrucciones" in prompt and "<pieza>" in prompt
+
+
+def test_la_descripcion_va_recortada_y_dentro_de_la_marca_de_dato_ajeno():
+    llm = LLM(Juicio(puntuacion=1, categoria="noticia", motivo="x"))
+    larga = replace(pieza(), descripcion="palabra  " * 500)
+    mod_juzgar.juzgar(llm, "m", CONFIG, larga)
+    prompt = llm.prompts[0]
+    descripcion = prompt.split("Descripción: ")[1].split("\n")[0]
+    assert len(descripcion) == mod_juzgar.DESCRIPCION_MAX + 1 and descripcion.endswith("…")
+    assert prompt.index("<pieza>") < prompt.index("Descripción:") < prompt.index("</pieza>")
+
+
+def test_una_pieza_antigua_sin_descripcion_se_juzga_igual():
+    llm = LLM(Juicio(puntuacion=1, categoria="noticia", motivo="x"))
+    mod_juzgar.juzgar(llm, "m", CONFIG, pieza())
+    assert "Descripción: sin descripción" in llm.prompts[0]
 
 
 def test_una_categoria_fuera_de_la_lista_se_descarta():

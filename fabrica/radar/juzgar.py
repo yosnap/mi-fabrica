@@ -11,6 +11,8 @@ from fabrica.radar.modelos import Juicio, PiezaPendiente
 log = logging.getLogger("fabrica.radar")
 
 ESTACION = "radar"
+# La descripción de un vídeo puede ser enorme (enlaces, capítulos, publicidad): basta el arranque.
+DESCRIPCION_MAX = 1000
 
 
 class JuicioDescartado(Exception):
@@ -19,6 +21,13 @@ class JuicioDescartado(Exception):
 
 def _numero(valor: int | None) -> str:
     return "sin dato" if valor is None else f"{valor:,}".replace(",", ".")
+
+
+def _descripcion(texto: str) -> str:
+    limpia = " ".join(texto.split())
+    if not limpia:
+        return "sin descripción"
+    return limpia[:DESCRIPCION_MAX] + ("…" if len(limpia) > DESCRIPCION_MAX else "")
 
 
 def _prompt(config: ConfigRadar, pieza: PiezaPendiente) -> str:
@@ -34,6 +43,7 @@ def _prompt(config: ConfigRadar, pieza: PiezaPendiente) -> str:
         "<pieza>\n"
         f"Canal: {pieza.competidor}\n"
         f"Título: {pieza.titulo}\n"
+        f"Descripción: {_descripcion(pieza.descripcion)}\n"
         f"Publicado: {publicado}\n"
         f"Vistas: {_numero(pieza.vistas)}; likes: {_numero(pieza.likes)}; "
         f"comentarios: {_numero(pieza.comentarios)}\n"
