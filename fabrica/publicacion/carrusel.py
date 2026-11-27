@@ -7,8 +7,9 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from fabrica.produccion.carrusel_png import carrusel_a_pdf
-from fabrica.publicacion.destinos import CARRUSEL
-from fabrica.publicacion.socialbu import ErrorIncierto, SocialBu
+from fabrica.publicacion.destinos import Destinos
+from fabrica.publicacion.publicador import Publicador
+from fabrica.publicacion.socialbu import ErrorIncierto
 
 log = logging.getLogger("fabrica.publicacion")
 
@@ -55,7 +56,7 @@ def anotar_resultado(registrar: Callable[[dict], None] | None, resultado: dict) 
 
 
 def publicar_carrusel(
-    sb: SocialBu,
+    sb: Publicador,
     textos: dict[str, str],
     rutas: list[Path],
     alts: list[str],
@@ -63,7 +64,7 @@ def publicar_carrusel(
     publicar_en: datetime,
     borrador: bool,
     carpeta_tmp: Path,
-    destinos: dict[str, list[tuple[str, str]]] = CARRUSEL,
+    destinos: Destinos,
     registrar: Callable[[dict], None] | None = None,
     antes_de_enviar: Callable[[str], None] | None = None,
 ) -> list[dict]:

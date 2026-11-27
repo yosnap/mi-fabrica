@@ -157,6 +157,14 @@ def test_ids_de_respuesta_en_los_formatos_posibles():
     assert ids_de_respuesta({"otra": "cosa"}) == []
 
 
+# Cuentas de la API falsa de arriba, una o dos por red.
+DESTINOS_CARRUSEL = {
+    "instagram": [("instagram.api", "codeia_academy")],
+    "facebook": [("facebook.page", "Codeia")],
+    "linkedin": [("linkedin.org", "Codeia"), ("linkedin.profile", "Paulo Guachizaca Salcedo")],
+    "x": [("twitter.profile", "CodeIA")],
+}
+
 TEXTOS = {
     "instagram": "ig #a",
     "facebook": "fb codeia.dev",
@@ -175,6 +183,7 @@ def _publicar(api: ApiFalsa, tmp_path: Path, textos=None, registrar=None) -> lis
         datetime(2026, 11, 5, 8, 0, tzinfo=UTC),
         True,
         tmp_path / "pub",
+        DESTINOS_CARRUSEL,
         registrar=registrar,
     )
 

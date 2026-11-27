@@ -3,6 +3,7 @@
 import logging
 
 from fabrica.calidad import hechos as calidad_hechos
+from fabrica.canales.bots import bot_para_avisos
 from fabrica.canales.telegram import ErrorTelegram, Telegram
 from fabrica.ideas import repositorio as repo
 from fabrica.ideas import temas
@@ -10,6 +11,7 @@ from fabrica.ideas.catalogo import elementos
 from fabrica.ideas.generar import IdeaPropuesta, generar
 from fabrica.ideas.repositorio import PiezaRef
 from fabrica.llm.clientes import crear_cliente
+from fabrica.perfiles import ficha
 from fabrica.senales import repositorio as senales_repo
 from fabrica.senales.modelos import SenalRef
 from fabrica.settings import Settings, modelo_para
@@ -54,9 +56,7 @@ def texto_idea(
 
 
 def _bot(a: Settings) -> Telegram | None:
-    if not a.telegram_bot_token or a.telegram_chat_id is None:
-        return None
-    return Telegram(a.telegram_bot_token, a.telegram_chat_id)
+    return bot_para_avisos(ficha.activo())
 
 
 def generar_ideas(a: Settings) -> str:

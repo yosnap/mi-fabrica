@@ -15,12 +15,13 @@ from fabrica.orquestacion.eventos import (
     DECISIONES,
     TEMA_APROBACION,
     mensaje_aprobacion,
+    perfil_de_run_id,
     run_id_para,
 )
 from fabrica.perfiles.ficha import PERFIL_POR_DEFECTO
 from fabrica.perfiles.ficha import activo as perfil_activo
 from fabrica.perfiles.ficha import cargar as cargar_ficha
-from fabrica.settings import FICHERO_USUARIO, cargar, proveedor_listo
+from fabrica.settings import cargar, proveedor_listo
 
 app = typer.Typer(help="Fábrica de contenido automática.")
 telegram_app = typer.Typer(help="Bot de Telegram para aprobar paquetes.")
@@ -124,49 +125,31 @@ def servir() -> None:
     """Proceso siempre vivo: programación nocturna, flujos y bot de Telegram."""
     from dbos import DBOS
 
-    from fabrica.canales.telegram import Telegram
+    from fabrica.canales.bots import bot_de
+    from fabrica.canales.oyentes import manejadores_de
     from fabrica.orquestacion.arranque import iniciar_dbos
     from fabrica.orquestacion.programacion import aplicar_programacion
+    from fabrica.perfiles.claves import perfiles_con_bot
 
     iniciar_dbos()
     aplicar_programacion()
     parar = threading.Event()
     a = cargar()
-    hilo_bot: threading.Thread | None = None
-    if a.telegram_bot_token and a.telegram_chat_id is not None:
-        bot = Telegram(a.telegram_bot_token, a.telegram_chat_id)
-
-        def reenviar(run_id: str, decision: str, nombre: str) -> None:
-            DBOS.send(run_id, mensaje_aprobacion(decision, nombre, "telegram"), TEMA_APROBACION)
-
-        def decidir_competidor(competidor_id: int, decision: str) -> bool:
-            from fabrica.vigilancia import repositorio as competencia
-
-            return competencia.decidir(competidor_id, decision)
-
-        def decidir_idea(idea_id: int, decision: str) -> bool:
-            from fabrica.ideas import repositorio as ideas
-
-            return ideas.decidir(idea_id, decision)
-
-        def registrar_motivo(texto: str, citado: str) -> str | None:
-            import re
-
-            from fabrica.estado import repositorio as estado
-
-            m = re.match(r"Rechazado (\S+)\. ¿Qué ha fallado\?", citado)
-            if m is None or not estado.guardar_motivo(m.group(1), texto):
-                return None
-            return f"Anotado para {m.group(1)}. Lo tendré en cuenta en los próximos guiones."
-
-        hilo_bot = threading.Thread(
+    hilos_bot: dict[str, threading.Thread] = {}
+    for perfil in perfiles_con_bot():
+        bot = bot_de(perfil)
+        if bot is None:
+            continue
+        reenviar, decidir_competidor, decidir_idea, registrar_motivo = manejadores_de(perfil)
+        hilo = threading.Thread(
             target=bot.escuchar,
             args=(reenviar, parar, decidir_competidor, decidir_idea, registrar_motivo),
             daemon=True,
         )
-        hilo_bot.start()
-        typer.echo("Bot de Telegram escuchando")
-    else:
+        hilo.start()
+        hilos_bot[perfil] = hilo
+        typer.echo(f"Bot de Telegram de {perfil} escuchando")
+    if not hilos_bot:
         typer.echo("Telegram sin configurar: aprueba con `fabrica aprobar <run_id>`")
     from fabrica.panel.servidor import arrancar_en_hilo, url
 
@@ -177,9 +160,12 @@ def servir() -> None:
         signal.signal(senal, lambda *_: parar.set())
     typer.echo("Fábrica en marcha")
     while not parar.wait(30):
-        if hilo_bot is not None and not hilo_bot.is_alive():
+        caidos = [p for p, h in hilos_bot.items() if not h.is_alive()]
+        if caidos:
             # Sin el bot nadie recibe los clics de aprobación: salir hace que launchd reinicie el servicio.
-            typer.echo("El hilo del bot de Telegram se ha parado; salgo para que me reinicien")
+            typer.echo(
+                f"El hilo del bot de {', '.join(caidos)} se ha parado; salgo para que me reinicien"
+            )
             DBOS.destroy()
             raise typer.Exit(1)
     if panel is not None:
@@ -287,9 +273,11 @@ def reel(
 
     Si escribe el texto de nuevo, lo construye sobre el consejo guardado de la corrida."""
     from fabrica.estado import repositorio as repo
+    from fabrica.perfiles import ficha
     from fabrica.produccion.reel import producir_reel
 
-    resultado = producir_reel(run_id, nueva_voz, consejo=repo.consejo_elegido(run_id))
+    with ficha.en_perfil(perfil_de_run_id(run_id)):
+        resultado = producir_reel(run_id, nueva_voz, consejo=repo.consejo_elegido(run_id))
     typer.echo(f"Reel: {resultado.ruta.resolve()} ({resultado.duracion:.1f} s)")
     typer.echo(f"Caracteres de voz gastados: {resultado.caracteres_voz}")
     for aviso in resultado.avisos:
@@ -303,9 +291,9 @@ def enviar(
 ) -> None:
     """Envía a SocialBu el carrusel y el reel de una corrida aprobada, tras revisarlos."""
     from fabrica.orquestacion.flujo import enviar_corrida
+    from fabrica.publicacion.destinos import SinDestinos
 
-    a = cargar()
-    destino = "borradores" if a.publicacion_modo != "programar" else "publicaciones programadas"
+    destino = "borradores"
     if not si and not typer.confirm(
         f"¿Has revisado el contenido de artefactos/{run_id}/ y quieres enviarlo a SocialBu "
         f"como {destino}?"
@@ -314,18 +302,26 @@ def enviar(
         raise typer.Exit(1)
     try:
         typer.echo(enviar_corrida(run_id))
-    except ValueError as e:
+    except (ValueError, SinDestinos) as e:
         raise typer.BadParameter(str(e)) from None
 
 
 @app.command("publicar-reel")
 def publicar_reel_cmd(run_id: str) -> None:
-    """Envía a SocialBu el reel ya generado de una corrida (borrador o programado según el modo)."""
+    """Envía a SocialBu el reel ya generado de una corrida (siempre como borrador)."""
+    from fabrica.perfiles import ficha
+
+    with ficha.en_perfil(perfil_de_run_id(run_id)):
+        _publicar_reel(run_id)
+
+
+def _publicar_reel(run_id: str) -> None:
     from datetime import UTC, datetime
 
     from fabrica.estado import repositorio as repo
     from fabrica.orquestacion.flujo import enviar_reel
     from fabrica.publicacion.carrusel import proxima_publicacion
+    from fabrica.publicacion.destinos import SinDestinos, destinos_de
     from fabrica.publicacion.reel import textos_reel
 
     artefactos = repo.artefactos_de(run_id, "reel")
@@ -338,7 +334,11 @@ def publicar_reel_cmd(run_id: str) -> None:
     if not typer.confirm(f"¿Has revisado el reel de {run_id} y quieres enviarlo a SocialBu?"):
         typer.echo("No se ha enviado nada.")
         raise typer.Exit(1)
-    for red, texto in textos_reel(artefactos[0][1]["titulo"]).items():
+    try:
+        redes = destinos_de(perfil_de_run_id(run_id), "reel")
+    except SinDestinos as e:
+        raise typer.BadParameter(str(e)) from None
+    for red, texto in textos_reel(artefactos[0][1]["titulo"], redes).items():
         repo.guardar_texto_publicacion(run_id, red, "reel", texto)
     a = cargar()
     publicar_en = proxima_publicacion(datetime.now(UTC), a.hora_publicacion, a.zona_horaria)
@@ -356,27 +356,32 @@ def publicar_reel_cmd(run_id: str) -> None:
 
 
 @telegram_app.command("vincular")
-def telegram_vincular() -> None:
-    """Espera un mensaje al bot, guarda su chat_id y confirma."""
-    from fabrica.canales.telegram import Telegram
+def telegram_vincular(
+    perfil: str = typer.Option(
+        None, "--perfil", help="Perfil cuyo bot se vincula (por defecto, el activo)."
+    ),
+) -> None:
+    """Espera un mensaje al bot del perfil, guarda su chat_id en el env del perfil y confirma."""
+    from fabrica.canales.bots import bot_de
+    from fabrica.perfiles import claves, ficha
 
-    a = cargar()
-    if not a.telegram_bot_token:
-        raise typer.BadParameter("Falta TELEGRAM_BOT_TOKEN en ~/.config/mi-fabrica/env")
-    typer.echo("Escribe cualquier mensaje a tu bot en Telegram (espero 2 minutos)...")
-    bot = Telegram(a.telegram_bot_token, None)
-    chat_id, nombre = bot.vincular()
-    # Quien escriba primero queda autorizado a aprobar: se confirma que es la persona esperada.
-    if not typer.confirm(f"Ha escrito {nombre or 'alguien'} (chat {chat_id}). ¿Es tu cuenta?"):
-        typer.echo("No se ha vinculado nada. Vuelve a ejecutarlo y escribe solo tú al bot.")
-        raise typer.Exit(1)
-    ruta = Path(FICHERO_USUARIO)
-    lineas = [l for l in ruta.read_text().splitlines() if not l.startswith("TELEGRAM_CHAT_ID=")]
-    ruta.write_text("\n".join([*lineas, f"TELEGRAM_CHAT_ID={chat_id}"]) + "\n")
-    ruta.chmod(0o600)
-    Telegram(a.telegram_bot_token, chat_id).enviar_texto(
-        f"Vinculado, {nombre}. La fábrica te avisará aquí."
-    )
+    perfil = perfil or perfil_activo()
+    try:
+        bot = bot_de(perfil, exigir_chat=False)
+        if bot is None:
+            raise typer.BadParameter(f"Falta TELEGRAM_BOT_TOKEN en {claves.ruta_env(perfil)}")
+        typer.echo("Escribe cualquier mensaje a tu bot en Telegram (espero 2 minutos)...")
+        chat_id, nombre = bot.vincular()
+        # Quien escriba primero queda autorizado a aprobar: se confirma que es la persona esperada.
+        if not typer.confirm(f"Ha escrito {nombre or 'alguien'} (chat {chat_id}). ¿Es tu cuenta?"):
+            typer.echo("No se ha vinculado nada. Vuelve a ejecutarlo y escribe solo tú al bot.")
+            raise typer.Exit(1)
+        claves.guardar_chat(perfil, chat_id)
+        confirmacion = bot_de(perfil, chat_id=chat_id)
+        if confirmacion is not None:
+            confirmacion.enviar_texto(f"Vinculado, {nombre}. La fábrica te avisará aquí.")
+    except (claves.ClavesInvalidas, ficha.FichaInvalida) as e:
+        raise typer.BadParameter(str(e)) from None
     typer.echo(f"Vinculado con {nombre}")
 
 

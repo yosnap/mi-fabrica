@@ -95,6 +95,13 @@ def guardar(
     return int(fila[0])
 
 
+def es_de_otro_perfil(idea_id: int) -> bool:
+    """True si el elemento existe y pertenece a un perfil distinto del activo."""
+    with conexion() as con:
+        fila = con.execute("select perfil from fabrica.ideas where id = %s", (idea_id,)).fetchone()
+    return fila is not None and fila[0] != perfil_activo()
+
+
 def decidir(idea_id: int, estado: str) -> bool:
     """Guarda o descarta una idea propuesta. False si no existe o ya estaba decidida."""
     if estado not in ("guardada", "descartada"):
@@ -102,8 +109,8 @@ def decidir(idea_id: int, estado: str) -> bool:
     with conexion() as con:
         cur = con.execute(
             "update fabrica.ideas set estado = %s, decidida_en = now()"
-            " where id = %s and estado = 'propuesta'",
-            (estado, idea_id),
+            " where id = %s and estado = 'propuesta' and perfil = %s",
+            (estado, idea_id, perfil_activo()),
         )
         return cur.rowcount == 1
 

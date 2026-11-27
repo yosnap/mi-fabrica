@@ -418,3 +418,18 @@ def test_el_texto_se_recorta_a_500_caracteres():
     bot = Telegram(TOKEN, CHAT, cliente({}, []))
     bot._procesar_texto(_mensaje("a" * 900), lambda t, c: recibidos.append(t))
     assert len(recibidos[0]) == 500
+
+
+def test_clic_en_un_boton_de_otro_perfil_responde_que_es_de_otro_perfil():
+    from fabrica.canales.telegram import RESPUESTA_AJENA, DecisionAjena
+
+    def ajeno(*a):
+        raise DecisionAjena("de otro perfil")
+
+    pet: list = []
+    bot = Telegram(TOKEN, CHAT, cliente({}, pet))
+    bot._procesar(_clic("cp:aprobado:9"), lambda *a: None, ajeno)
+    bot._procesar(_clic("id:guardada:4"), lambda *a: None, None, ajeno)
+    respuestas = [c["text"] for m, c in pet if m == "answerCallbackQuery"]
+    assert respuestas == [RESPUESTA_AJENA, RESPUESTA_AJENA]
+    assert "editMessageText" not in [m for m, _ in pet]

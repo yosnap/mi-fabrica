@@ -61,3 +61,14 @@ La fábrica corre como servicio de launchd (`com.sn4p.fabrica`) y se gestiona co
 
 - El coste de cada corrida se ve en `fabrica estado` y en el resumen de Telegram. Los precios por modelo están en `fabrica/llm/consumo.py` y hay que cotejarlos con la factura de OpenRouter.
 - No hay tope diario dentro de la fábrica. El límite de gasto se pone en OpenRouter, en la configuración de la clave (límite de crédito), para que ninguna corrida desbocada pueda gastar más de lo previsto.
+
+## Perfiles: bot, publicación y voz (desde la 0.18.0)
+
+- Cada perfil lee sus claves de `~/.config/mi-fabrica/perfiles/<perfil>/env` (permisos 600): token y chat de su
+  propio bot de Telegram, clave de SocialBu y voz de ElevenLabs. Ningún perfil recae en las claves de otro.
+- El servicio de publicación se elige con `servicio` en `destinos.toml` de la ficha. Hoy solo admite `socialbu`
+  (valor por defecto); un valor desconocido se rechaza. Los envíos siempre van como borrador.
+- Un perfil sin `destinos.toml` o sin clave del servicio produce y se aprueba igual, pero lo aprobado se queda en
+  `artefactos/<perfil>/` para subirlo a mano, y el aviso recomienda configurar un servicio.
+- La programación nocturna es `fabrica-nocturna-<perfil>`; los perfiles corren en serie y el fallo de uno no
+  frena a los demás.

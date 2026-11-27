@@ -9,7 +9,7 @@ from dbos import DBOS, SetWorkflowID
 
 from fabrica.estado import repositorio as repo
 from fabrica.llm.clientes import crear_cliente
-from fabrica.orquestacion.eventos import TEMA_APROBACION
+from fabrica.orquestacion.eventos import TEMA_APROBACION, perfil_de_run_id
 from fabrica.orquestacion.flujo import (
     CANCELACIONES,
     _aviso,
@@ -21,8 +21,9 @@ from fabrica.orquestacion.flujo import (
     marcar_estado,
     pedir_aprobacion,
 )
+from fabrica.perfiles import ficha
 from fabrica.publicacion.carrusel import proxima_publicacion
-from fabrica.publicacion.destinos import SHORT
+from fabrica.publicacion.destinos import destinos_de
 from fabrica.publicacion.etiquetado import linea_voz_ia
 from fabrica.settings import cargar, modelo_para
 from fabrica.shorts.guion import Short, redactar_shorts
@@ -88,7 +89,7 @@ def registrar_short(run_id: str) -> None:
 @DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=5)
 def guardar_textos_short(run_id: str, titulo: str) -> None:
     texto = f"{titulo}\n\n{linea_voz_ia()}"
-    for red in SHORT:
+    for red in destinos_de(perfil_de_run_id(run_id), FORMATO):
         repo.guardar_texto_publicacion(run_id, red, FORMATO, texto)
 
 
@@ -98,12 +99,17 @@ def publicar_short(run_id: str) -> dict | None:
     publicar_en = proxima_publicacion(
         datetime.now(UTC), ajustes.hora_publicacion, ajustes.zona_horaria
     )
-    return enviar_reel(run_id, ajustes, publicar_en, FORMATO, SHORT, borrador=True)
+    return enviar_reel(run_id, ajustes, publicar_en, FORMATO)
 
 
 @DBOS.workflow()
 def aprobar_short(run_id: str, titulo: str, ruta: str, duracion: float) -> str:
     """Espera tu decisión sobre un short ya producido; aprobarlo no envía nada a SocialBu."""
+    with ficha.en_perfil(perfil_de_run_id(run_id)):
+        return _aprobar_vigilado(run_id, titulo, ruta, duracion)
+
+
+def _aprobar_vigilado(run_id: str, titulo: str, ruta: str, duracion: float) -> str:
     try:
         return _aprobar(run_id, titulo, ruta, duracion)
     except CANCELACIONES:
