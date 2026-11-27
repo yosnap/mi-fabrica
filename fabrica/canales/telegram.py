@@ -45,8 +45,13 @@ class ErrorTelegram(RuntimeError):
     pass
 
 
+# Letra por decisión: con perfiles de 32 caracteres el `callback_data` solo cabe en 64 bytes así.
+CODIGOS_DECISION = {"aprobado": "a", "rechazado": "r", "aprobado_sin_video": "v"}
+DECISION_DE_CODIGO = {c: d for d, c in CODIGOS_DECISION.items()}
+
+
 def datos_callback(decision: str, run_id: str) -> str:
-    return f"{PREFIJO}:{decision}:{run_id}"
+    return f"{PREFIJO}:{CODIGOS_DECISION[decision]}:{run_id}"
 
 
 def datos_competidor(decision: str, competidor_id: int) -> str:
@@ -83,9 +88,13 @@ def leer_idea(datos: str) -> tuple[int, str] | None:
 def leer_callback(datos: str) -> tuple[str, str] | None:
     """Devuelve (run_id, decision) o None si no es un botón de la fábrica."""
     partes = datos.split(":", 2)
-    if len(partes) != 3 or partes[0] != PREFIJO or partes[1] not in DECISIONES:
+    if len(partes) != 3 or partes[0] != PREFIJO:
         return None
-    return partes[2], partes[1]
+    # El nombre completo es el formato de los botones enviados antes de los códigos cortos.
+    decision = DECISION_DE_CODIGO.get(partes[1], partes[1])
+    if decision not in DECISIONES:
+        return None
+    return partes[2], decision
 
 
 class Telegram:
