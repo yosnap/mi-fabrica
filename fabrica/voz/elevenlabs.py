@@ -72,9 +72,7 @@ def sintetizar(
 ) -> Voz:
     """Convierte el texto en voz y devuelve el mp3 con el tiempo de cada palabra."""
     if not ajustes.elevenlabs_api_key or not ajustes.elevenlabs_voice_id:
-        raise ErrorVoz(
-            "Faltan ELEVENLABS_API_KEY o ELEVENLABS_VOICE_ID en ~/.config/mi-fabrica/env"
-        )
+        raise ErrorVoz("Faltan ELEVENLABS_API_KEY o ELEVENLABS_VOICE_ID en el env del perfil")
     enviado = texto
     try:
         with httpx.Client(

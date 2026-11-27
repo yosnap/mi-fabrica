@@ -6,8 +6,8 @@ import pytest
 
 from fabrica.canales.telegram import ErrorTelegram
 from fabrica.orquestacion import flujo
-from fabrica.publicacion.destinos import REEL
 from fabrica.publicacion.reel import textos_reel
+from tests.conftest import REDES_REEL
 
 
 class Registro:
@@ -32,7 +32,7 @@ class Registro:
         self.devueltas = []
         poner(flujo, "devolver_idea", self.devueltas.append)
         poner(flujo, "enviar_video", self._video)
-        poner(flujo, "guardar_textos_reel", lambda r, t: textos_reel(t))
+        poner(flujo, "guardar_textos_reel", lambda r, t: textos_reel(t, REDES_REEL))
         poner(flujo, "linea_coste", lambda r: "Coste de la corrida: 0.1234 USD")
         poner(flujo, "descartar_publicaciones", self.descartadas.append)
         poner(flujo, "guardar_aprobacion", lambda *a: None)
@@ -175,10 +175,24 @@ def test_aprobar_no_envia_nada_y_dice_como_enviarlo_tras_revisar(monkeypatch):
     reg = Registro(monkeypatch, decision="aprobado")
     reg.produccion_normal(monkeypatch)
     _sin_envio(monkeypatch)
+    monkeypatch.setattr(flujo, "motivo_sin_servicio", lambda perfil: None)
     assert _corrida() == "aprobado"
     assert reg.estados[-1] == ("aprobada", True)
     assert "No se ha enviado nada" in reg.mensajes[-1]
     assert "fabrica enviar fabrica-2026-11-04" in reg.mensajes[-1]
+
+
+def test_aprobar_en_un_perfil_sin_servicio_lo_dice_y_recomienda_configurarlo(monkeypatch):
+    reg = Registro(monkeypatch, decision="aprobado")
+    reg.produccion_normal(monkeypatch)
+    _sin_envio(monkeypatch)
+    monkeypatch.setattr(flujo, "motivo_sin_servicio", lambda perfil: "sin destinos.toml")
+    assert _corrida() == "aprobado"
+    assert reg.estados[-1] == ("aprobada", True)
+    assert "no tiene servicio de publicación" in reg.mensajes[-1]
+    assert "artefactos/fabrica-2026-11-04/" in reg.mensajes[-1]
+    assert "configurar un servicio" in reg.mensajes[-1]
+    assert "fabrica enviar" not in reg.mensajes[-1]
 
 
 class EstadosFalsos:
@@ -302,7 +316,7 @@ def test_un_fallo_del_reel_no_tumba_el_carrusel_ya_enviado(monkeypatch):
     monkeypatch.setattr(flujo, "enviar_reel", lambda *a: 1 / 0)
     resultado = flujo.publicar.__wrapped__("r", "t")
     assert resultado["ok"] == ["x"]
-    assert set(resultado["reel"]["fallidas"]) == set(REEL)
+    assert set(resultado["reel"]["fallidas"]) == {"reel"}
     assert not flujo._publicacion_fallida(resultado)
 
 

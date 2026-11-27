@@ -6,6 +6,9 @@ Contiene `perfil.toml` (nombre, nicho, perfil de Hermes y texto de perfil) y los
 import os
 import re
 import tomllib
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -13,6 +16,12 @@ from pathlib import Path
 NOMBRE_VALIDO = re.compile(r"^[a-z0-9-]{1,32}$")
 PERFIL_POR_DEFECTO = "codeia"
 FICHEROS = ("perfil.toml", "hechos.md", "catalogo.md", "temas.md")
+# Ficheros de la ficha que pueden faltar: sin ellos el perfil produce, pero no publica.
+OPCIONALES = ("destinos.toml",)
+
+# Perfil de la corrida en curso: tiene prioridad sobre FABRICA_PERFIL, que solo es el de las
+# tareas manuales y de los comandos.
+_en_curso: ContextVar[str | None] = ContextVar("perfil_en_curso", default=None)
 
 
 class FichaInvalida(Exception):
@@ -32,8 +41,33 @@ def validar_nombre(nombre: str) -> str:
 
 
 def activo() -> str:
-    """Perfil activo: FABRICA_PERFIL, o codeia mientras sea el único perfil."""
+    """Perfil activo: el de la corrida en curso o, fuera de una, FABRICA_PERFIL (por defecto codeia)."""
+    en_curso = _en_curso.get()
+    if en_curso is not None:
+        return en_curso
     return validar_nombre(os.environ.get("FABRICA_PERFIL", PERFIL_POR_DEFECTO))
+
+
+@contextmanager
+def en_perfil(perfil: str) -> Iterator[None]:
+    """Dentro del bloque, `activo()` devuelve ese perfil (el de la corrida que se ejecuta)."""
+    token = _en_curso.set(validar_nombre(perfil))
+    try:
+        yield
+    finally:
+        _en_curso.reset(token)
+
+
+def perfiles_con_ficha() -> list[str]:
+    """Perfiles con carpeta y `perfil.toml` en la base de fichas, por orden alfabético."""
+    raiz = base()
+    if not raiz.is_dir():
+        return []
+    return sorted(
+        d.name
+        for d in raiz.iterdir()
+        if NOMBRE_VALIDO.match(d.name) and (d / "perfil.toml").is_file()
+    )
 
 
 def carpeta(nombre: str | None = None) -> Path:
@@ -45,7 +79,7 @@ def carpeta(nombre: str | None = None) -> Path:
 
 
 def fichero(nombre_fichero: str, perfil: str | None = None) -> Path:
-    if nombre_fichero not in FICHEROS:
+    if nombre_fichero not in (*FICHEROS, *OPCIONALES):
         raise FichaInvalida(f"Fichero de ficha no permitido: {nombre_fichero!r}")
     return carpeta(perfil) / nombre_fichero
 

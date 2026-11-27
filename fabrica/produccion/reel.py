@@ -10,7 +10,8 @@ from fabrica.estaciones.reel import TextoReel, redactar_reel
 from fabrica.estado import repositorio as repo
 from fabrica.llm.clientes import crear_cliente
 from fabrica.llm.consumo import atribuir
-from fabrica.orquestacion.eventos import carpeta_de_corrida
+from fabrica.orquestacion.eventos import carpeta_de_corrida, perfil_de_run_id
+from fabrica.perfiles.claves import ajustes_de
 from fabrica.produccion.carrusel_png import sha256
 from fabrica.produccion.reel_animado import montar_animado, musica_para
 from fabrica.produccion.reel_mp4 import COLA_S, duracion_de
@@ -89,7 +90,10 @@ def producir_reel(
                 hechos=calidad_hechos.elementos(),
                 consejo=consejo,
             )
-            hablada = sintetizar(para_voz(" ".join(f.strip() for f in texto.fragmentos)), ajustes)
+            hablada = sintetizar(
+                para_voz(" ".join(f.strip() for f in texto.fragmentos)),
+                ajustes_de(perfil_de_run_id(run_id)),
+            )
             voz = Voz(hablada.audio, restaurar(hablada.palabras), hablada.caracteres)
         gastados = voz.caracteres
     fragmentos = texto.fragmentos

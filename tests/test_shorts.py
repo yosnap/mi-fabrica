@@ -6,7 +6,7 @@ import pytest
 from fabrica.calidad.exigencia import ErrorCalidad
 from fabrica.orquestacion import shorts as flujo
 from fabrica.produccion.reel_ass import generar_ass
-from fabrica.publicacion.destinos import SHORT
+from fabrica.publicacion.destinos import destinos_de
 from fabrica.shorts.guion import Pantalla, Propuesta, Short, redactar_shorts, revisar_short
 from fabrica.shorts.pictogramas import NOMBRES, svg
 from fabrica.voz.elevenlabs import Palabra
@@ -101,7 +101,7 @@ def test_los_subtitulos_claros_usan_tinta_oscura_y_los_oscuros_blanco():
 
 
 def test_los_shorts_solo_van_a_youtube_y_tiktok():
-    assert set(SHORT) == {"youtube", "tiktok"}
+    assert set(destinos_de("prueba", "short")) == {"youtube", "tiktok"}
 
 
 def test_el_identificador_cabe_en_el_boton_de_telegram():
@@ -236,9 +236,9 @@ def test_los_shorts_siempre_se_envian_como_borrador_aunque_el_modo_sea_programar
         "cargar",
         lambda: SimpleNamespace(hora_publicacion="09:00", zona_horaria="Europe/Madrid"),
     )
-    monkeypatch.setattr(flujo, "enviar_reel", lambda *a, **k: vistos.update(k) or {"ok": []})
+    monkeypatch.setattr(flujo, "enviar_reel", lambda *a, **k: vistos.update(a=a) or {"ok": []})
     flujo.publicar_short.__wrapped__("short-x-1")
-    assert vistos["borrador"] is True
+    assert vistos["a"][0] == "short-x-1" and vistos["a"][3] == "short"
 
 
 def test_aprobar_un_short_no_envia_nada_a_socialbu(monkeypatch):

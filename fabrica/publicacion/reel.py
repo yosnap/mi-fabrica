@@ -1,31 +1,32 @@
 """Publica el reel en las cuentas de vídeo de SocialBu (borrador o programado)."""
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import datetime
 from pathlib import Path
 
 from fabrica.publicacion.carrusel import anotar_resultado, ids_de_respuesta
-from fabrica.publicacion.destinos import REEL
+from fabrica.publicacion.destinos import Destinos
 from fabrica.publicacion.etiquetado import linea_voz_ia
-from fabrica.publicacion.socialbu import ErrorIncierto, SocialBu
+from fabrica.publicacion.publicador import Publicador
+from fabrica.publicacion.socialbu import ErrorIncierto
 
 log = logging.getLogger("fabrica.publicacion")
 
 
-def textos_reel(titulo: str) -> dict[str, str]:
+def textos_reel(titulo: str, redes: Iterable[str]) -> dict[str, str]:
     """El mismo texto corto para cada red: el título del reel y la nota de voz generada con IA."""
     texto = f"{titulo}\n\n{linea_voz_ia()}"
-    return {red: texto for red in REEL}
+    return {red: texto for red in redes}
 
 
 def publicar_reel(
-    sb: SocialBu,
+    sb: Publicador,
     textos: dict[str, str],
     video: Path,
     publicar_en: datetime,
     borrador: bool,
-    destinos: dict[str, list[tuple[str, str]]] = REEL,
+    destinos: Destinos,
     registrar: Callable[[dict], None] | None = None,
     antes_de_enviar: Callable[[str], None] | None = None,
 ) -> list[dict]:

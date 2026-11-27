@@ -45,6 +45,13 @@ class ErrorTelegram(RuntimeError):
     pass
 
 
+class DecisionAjena(Exception):
+    """El botón es de otro perfil: no se reenvía ni se decide."""
+
+
+RESPUESTA_AJENA = "Este botón es de otro perfil"
+
+
 # Letra por decisión: con perfiles de 32 caracteres el `callback_data` solo cabe en 64 bytes así.
 CODIGOS_DECISION = {"aprobado": "a", "rechazado": "r", "aprobado_sin_video": "v"}
 DECISION_DE_CODIGO = {c: d for d, c in CODIGOS_DECISION.items()}
@@ -302,6 +309,9 @@ class Telegram:
         nombre = cb["from"].get("first_name", "tú")
         try:
             al_decidir(run_id, decision, nombre)
+        except DecisionAjena:
+            self._responder(cb["id"], RESPUESTA_AJENA)
+            return
         except Exception:
             log.exception("No se pudo reenviar la decisión de %s", run_id)
             self._responder(cb["id"], "Error al registrar la decisión")
@@ -357,6 +367,9 @@ class Telegram:
         elemento_id, decision = leido
         try:
             registrado = manejador(elemento_id, decision) if manejador else False
+        except DecisionAjena:
+            self._responder(cb["id"], RESPUESTA_AJENA)
+            return
         except Exception:
             log.exception("No se pudo registrar la decisión %s sobre %s", decision, elemento_id)
             self._responder(cb["id"], "Error al registrar la decisión")

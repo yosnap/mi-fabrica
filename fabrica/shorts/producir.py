@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from fabrica.estado import repositorio as repo
-from fabrica.orquestacion.eventos import carpeta_de_corrida
+from fabrica.orquestacion.eventos import carpeta_de_corrida, perfil_de_run_id
+from fabrica.perfiles.claves import ajustes_de
 from fabrica.produccion.carrusel_png import sha256
 from fabrica.produccion.reel_ass import generar_ass
 from fabrica.produccion.reel_mp4 import COLA_S, duracion_de, montar, tramos_diapositivas
@@ -62,7 +63,7 @@ def producir_short(run_id: str, short: Short, ajustes: Settings) -> ResultadoSho
     voz = _voz_guardada(carpeta)
     gastados = 0
     if voz is None:
-        hablada = sintetizar(para_voz(texto_hablado(short)), ajustes)
+        hablada = sintetizar(para_voz(texto_hablado(short)), ajustes_de(perfil_de_run_id(run_id)))
         voz = Voz(hablada.audio, restaurar(hablada.palabras), hablada.caracteres)
         _guardar_voz(carpeta, voz)
         gastados = voz.caracteres

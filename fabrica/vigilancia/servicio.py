@@ -5,8 +5,10 @@ from datetime import UTC, datetime
 from statistics import median
 
 from fabrica.busqueda.brave import BuscadorBrave
+from fabrica.canales.bots import bot_para_avisos
 from fabrica.canales.telegram import ErrorTelegram, Telegram
 from fabrica.llm.clientes import crear_cliente
+from fabrica.perfiles import ficha
 from fabrica.settings import Settings, modelo_para
 from fabrica.vigilancia.cuentas_web import CuentasWeb
 from fabrica.vigilancia.descubrir import Buscar, descubrir
@@ -21,9 +23,7 @@ log = logging.getLogger("fabrica.competencia")
 
 
 def _bot(a: Settings) -> Telegram | None:
-    if not a.telegram_bot_token or a.telegram_chat_id is None:
-        return None
-    return Telegram(a.telegram_bot_token, a.telegram_chat_id)
+    return bot_para_avisos(ficha.activo())
 
 
 def fuentes_busqueda(a: Settings) -> dict[str, Buscar]:
