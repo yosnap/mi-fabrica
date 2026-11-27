@@ -6,8 +6,8 @@ import pytest
 
 from fabrica.canales.telegram import ErrorTelegram
 from fabrica.orquestacion import flujo
-from fabrica.publicacion.destinos import REEL
 from fabrica.publicacion.reel import textos_reel
+from tests.conftest import REDES_REEL
 
 
 class Registro:
@@ -32,7 +32,7 @@ class Registro:
         self.devueltas = []
         poner(flujo, "devolver_idea", self.devueltas.append)
         poner(flujo, "enviar_video", self._video)
-        poner(flujo, "guardar_textos_reel", lambda r, t: textos_reel(t))
+        poner(flujo, "guardar_textos_reel", lambda r, t: textos_reel(t, REDES_REEL))
         poner(flujo, "linea_coste", lambda r: "Coste de la corrida: 0.1234 USD")
         poner(flujo, "descartar_publicaciones", self.descartadas.append)
         poner(flujo, "guardar_aprobacion", lambda *a: None)
@@ -302,7 +302,7 @@ def test_un_fallo_del_reel_no_tumba_el_carrusel_ya_enviado(monkeypatch):
     monkeypatch.setattr(flujo, "enviar_reel", lambda *a: 1 / 0)
     resultado = flujo.publicar.__wrapped__("r", "t")
     assert resultado["ok"] == ["x"]
-    assert set(resultado["reel"]["fallidas"]) == set(REEL)
+    assert set(resultado["reel"]["fallidas"]) == {"reel"}
     assert not flujo._publicacion_fallida(resultado)
 
 

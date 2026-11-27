@@ -1,8 +1,31 @@
+import tomllib
 from pathlib import Path
 
 """Ajustes comunes: los tests nunca leen ni escriben los ficheros reales del panel de Paulo."""
 
 import pytest
+
+DESTINOS_DE_PRUEBA = """
+[carrusel]
+instagram = [["instagram.api", "cuenta_ig"]]
+facebook = [["facebook.page", "Pagina"]]
+linkedin = [["linkedin.org", "Empresa"], ["linkedin.profile", "Persona"]]
+x = [["twitter.profile", "cuenta_x"]]
+
+[reel]
+instagram = [["instagram.api", "cuenta_ig"]]
+facebook = [["facebook.page", "Pagina"]]
+x = [["twitter.profile", "cuenta_x"]]
+youtube = [["google.youtube", "Canal"]]
+tiktok = [["tiktok.profile", "cuenta_tt"]]
+
+[short]
+youtube = [["google.youtube", "Canal"]]
+tiktok = [["tiktok.profile", "cuenta_tt"]]
+"""
+REDES_REEL = ("instagram", "facebook", "x", "youtube", "tiktok")
+_DATOS = tomllib.loads(DESTINOS_DE_PRUEBA)
+DESTINOS_REEL = {r: [tuple(c) for c in cs] for r, cs in _DATOS["reel"].items()}
 
 
 @pytest.fixture(autouse=True)
@@ -40,6 +63,10 @@ def _ficha_de_prueba(tmp_path_factory, monkeypatch):
     )
     for nombre in ("hechos.md", "temas.md"):
         (d / nombre).write_text("- dato de prueba\n", encoding="utf-8")
+    # Cuentas de ejemplo para publicar: las mismas redes que usa un perfil real.
+    (d / "destinos.toml").write_text(DESTINOS_DE_PRUEBA, encoding="utf-8")
+    (d / "env").write_text("SOCIALBU_API_KEY=k\n", encoding="utf-8")
+    (d / "env").chmod(0o600)
     # Algunas estaciones distinguen herramientas propias: se usa el catálogo de ejemplo del repo.
     catalogo = Path(__file__).parents[1] / "docs" / "catalogo-codeia.md"
     (d / "catalogo.md").write_text(catalogo.read_text(encoding="utf-8"), encoding="utf-8")

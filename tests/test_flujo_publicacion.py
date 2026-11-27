@@ -89,24 +89,24 @@ def entorno(tmp_path, monkeypatch):
 
 def test_un_timeout_al_crear_el_post_no_se_reenvia_en_el_reintento(entorno):
     SocialBuFalso.incierto_en = {"facebook"}
-    primero = flujo.publicar("r1", "Titulo")
+    primero = flujo.publicar("fabrica-prueba-2026-11-04", "Titulo")
     assert primero["ok"] == ["instagram", "linkedin", "x"]
     assert primero["inciertas"] == ["facebook"] and primero["fallidas"] == {}
     assert entorno.estado["facebook"] == "incierta"
 
     SocialBuFalso.incierto_en = set()
-    segundo = flujo.publicar("r1", "Titulo")  # el reintento del paso
+    segundo = flujo.publicar("fabrica-prueba-2026-11-04", "Titulo")  # el reintento del paso
     assert SocialBuFalso.posts.count("facebook") == 1
     assert segundo["ok"] == [] and segundo["inciertas"] == ["facebook"]
 
 
 def test_una_excepcion_entre_crear_el_post_y_anotarlo_no_duplica_ni_aborta_las_demas(entorno):
     entorno.falla_al_anotar = {"instagram"}
-    primero = flujo.publicar("r1", "Titulo")
+    primero = flujo.publicar("fabrica-prueba-2026-11-04", "Titulo")
     assert primero["ok"] == ["instagram", "facebook", "linkedin", "x"]
     assert entorno.estado["instagram"] == "enviando"  # quedó 'enviando': no consta cómo acabó
 
-    flujo.publicar("r1", "Titulo")
+    flujo.publicar("fabrica-prueba-2026-11-04", "Titulo")
     assert SocialBuFalso.posts.count("instagram") == 1
     assert len(SocialBuFalso.posts) == 4
 
@@ -119,10 +119,12 @@ def test_un_fallo_definitivo_sigue_siendo_reenviable(entorno, monkeypatch):
             raise ErrorSocialBu("POST /posts: 422 Texto demasiado largo")
 
     monkeypatch.setattr(flujo, "SocialBu", Rechaza)
-    res = flujo.publicar("r1", "Titulo")
+    res = flujo.publicar("fabrica-prueba-2026-11-04", "Titulo")
     assert res["ok"] == [] and set(res["fallidas"]) == {"instagram", "facebook", "linkedin", "x"}
     assert res["inciertas"] == []
-    assert set(entorno.publicaciones_pendientes("r1", "carrusel")) == set(res["fallidas"])
+    assert set(entorno.publicaciones_pendientes("fabrica-prueba-2026-11-04", "carrusel")) == set(
+        res["fallidas"]
+    )
 
 
 def test_la_fecha_de_publicacion_sale_en_utc():

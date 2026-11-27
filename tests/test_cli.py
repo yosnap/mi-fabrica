@@ -14,26 +14,40 @@ class BotFalso:
         pass
 
 
-def _preparar(monkeypatch, tmp_path):
-    env = tmp_path / "env"
-    env.write_text("TELEGRAM_BOT_TOKEN=x\n")
-    monkeypatch.setattr(cli, "FICHERO_USUARIO", env)
-    monkeypatch.setattr(cli, "cargar", lambda: type("A", (), {"telegram_bot_token": "x"})())
-    monkeypatch.setattr("fabrica.canales.telegram.Telegram", BotFalso)
+def _preparar(monkeypatch):
+    from fabrica.perfiles import claves, ficha
+
+    env = claves.ruta_env("prueba")
+    env.write_text("TELEGRAM_BOT_TOKEN=x\nSOCIALBU_API_KEY=k\n")
+    env.chmod(0o600)
+    monkeypatch.setattr("fabrica.canales.bots.Telegram", BotFalso)
+    assert ficha.activo() == "prueba"
     return env
 
 
-def test_vincular_pide_confirmar_quien_ha_escrito_y_no_guarda_si_se_rechaza(monkeypatch, tmp_path):
-    env = _preparar(monkeypatch, tmp_path)
+def test_vincular_pide_confirmar_quien_ha_escrito_y_no_guarda_si_se_rechaza(monkeypatch):
+    env = _preparar(monkeypatch)
     res = CliRunner().invoke(cli.app, ["telegram", "vincular"], input="n\n")
     assert res.exit_code == 1 and "Intruso" in res.output and "777" in res.output
     assert "TELEGRAM_CHAT_ID" not in env.read_text()
 
 
-def test_vincular_guarda_el_chat_cuando_se_confirma(monkeypatch, tmp_path):
-    env = _preparar(monkeypatch, tmp_path)
-    res = CliRunner().invoke(cli.app, ["telegram", "vincular"], input="y\n")
-    assert res.exit_code == 0 and "TELEGRAM_CHAT_ID=777" in env.read_text()
+def test_vincular_guarda_el_chat_en_el_env_del_perfil_con_permisos_600(monkeypatch):
+    env = _preparar(monkeypatch)
+    res = CliRunner().invoke(cli.app, ["telegram", "vincular", "--perfil", "prueba"], input="y\n")
+    texto = env.read_text()
+    assert res.exit_code == 0 and "TELEGRAM_CHAT_ID=777" in texto
+    assert "SOCIALBU_API_KEY=k" in texto and "TELEGRAM_BOT_TOKEN=x" in texto
+    assert oct(env.stat().st_mode & 0o777) == "0o600"
+
+
+def test_vincular_sin_token_en_el_perfil_falla_sin_recaer_en_otro(monkeypatch):
+    from fabrica.perfiles import claves
+
+    env = claves.ruta_env("prueba")
+    env.unlink()
+    res = CliRunner().invoke(cli.app, ["telegram", "vincular"])
+    assert res.exit_code != 0 and "TELEGRAM_BOT_TOKEN" in res.output
 
 
 def test_los_comandos_de_competencia_estan_antes_del_guard_de_python_m():

@@ -11,6 +11,7 @@ from dbos import DBOS
 from dbos._error import DBOSAwaitedWorkflowCancelledError, DBOSWorkflowCancelledError
 
 from fabrica.calidad import hechos as calidad_hechos
+from fabrica.canales.bots import bot_para_avisos
 from fabrica.canales.telegram import Telegram
 from fabrica.estaciones.carrusel import redactar_carrusel
 from fabrica.estaciones.competencia import con_estudio, estudiar
@@ -23,8 +24,8 @@ from fabrica.ideas import repositorio as ideas_repo
 from fabrica.ideas.angulo import desde_idea
 from fabrica.llm.clientes import crear_cliente
 from fabrica.llm.consumo import TopeDiarioSuperado, atribuir, formatear_usd, no_reintentar_tope
-from fabrica.orquestacion.eventos import TEMA_APROBACION, carpeta_de_corrida
-from fabrica.perfiles import instantanea
+from fabrica.orquestacion.eventos import TEMA_APROBACION, carpeta_de_corrida, perfil_de_run_id
+from fabrica.perfiles import ficha, instantanea
 from fabrica.produccion.carrusel_png import renderizar, sha256
 from fabrica.produccion.fotos import expresiones_disponibles, foto_para
 from fabrica.produccion.guia_pdf import renderizar as renderizar_guia
@@ -32,7 +33,7 @@ from fabrica.produccion.miniatura_png import ESTILOS
 from fabrica.produccion.miniatura_png import renderizar as renderizar_miniatura
 from fabrica.produccion.reel import producir_reel as montar_reel
 from fabrica.publicacion.carrusel import proxima_publicacion, publicar_carrusel
-from fabrica.publicacion.destinos import REEL
+from fabrica.publicacion.destinos import SinDestinos, clave_socialbu_de, destinos_de
 from fabrica.publicacion.reel import publicar_reel, textos_reel
 from fabrica.publicacion.socialbu import SocialBu
 from fabrica.settings import cargar, modelo_para
@@ -312,9 +313,13 @@ def _registrador(run_id: str, formato: str, borrador: bool, publicar_en: datetim
     return registrar
 
 
-def _resumen_envio(resultados: list[dict], en_vuelo: dict[str, str | None], modo: str) -> dict:
+# Todo envío a SocialBu va como borrador, para todos los perfiles: lo lanzas tú desde SocialBu.
+MODO_ENVIO = "borrador"
+
+
+def _resumen_envio(resultados: list[dict], en_vuelo: dict[str, str | None]) -> dict:
     return {
-        "modo": "borrador" if modo != "programar" else "programar",
+        "modo": MODO_ENVIO,
         "ok": [r["red"] for r in resultados if r["ok"]],
         "fallidas": {r["red"]: r["error"] for r in resultados if not r["ok"] and not r["incierta"]},
         "inciertas": [*en_vuelo, *(r["red"] for r in resultados if r.get("incierta"))],
@@ -322,15 +327,17 @@ def _resumen_envio(resultados: list[dict], en_vuelo: dict[str, str | None], modo
 
 
 def _enviar_carrusel(run_id: str, titulo: str, ajustes, publicar_en: datetime) -> dict:
-    modo = ajustes.publicacion_modo
     en_vuelo = list(repo.publicaciones_en_vuelo(run_id, "carrusel"))
     pendientes = repo.publicaciones_pendientes(run_id, "carrusel")
     if not pendientes:
-        return {"modo": modo, "ok": [], "fallidas": {}, "inciertas": en_vuelo}
+        return {"modo": MODO_ENVIO, "ok": [], "fallidas": {}, "inciertas": en_vuelo}
+    perfil = perfil_de_run_id(run_id)
+    destinos = destinos_de(perfil, "carrusel")
+    sb = SocialBu(clave_socialbu_de(perfil))
     artefactos = repo.artefactos_de(run_id, "carrusel")
-    borrador = modo != "programar"
+    borrador = True
     resultados = publicar_carrusel(
-        SocialBu(ajustes.socialbu_api_key),
+        sb,
         pendientes,
         [ajustes.artefactos_dir / ruta for ruta, _ in artefactos],
         [meta.get("alt", "") for _, meta in artefactos],
@@ -338,10 +345,11 @@ def _enviar_carrusel(run_id: str, titulo: str, ajustes, publicar_en: datetime) -
         publicar_en,
         borrador,
         carpeta_de_corrida(ajustes.artefactos_dir, run_id) / "publicacion",
+        destinos,
         registrar=_registrador(run_id, "carrusel", borrador, publicar_en),
         antes_de_enviar=lambda red: repo.marcar_publicacion(run_id, red, "carrusel", "enviando"),
     )
-    return _resumen_envio(resultados, en_vuelo, modo)
+    return _resumen_envio(resultados, en_vuelo)
 
 
 def enviar_reel(
@@ -349,33 +357,30 @@ def enviar_reel(
     ajustes,
     publicar_en: datetime,
     formato: str = "reel",
-    destinos: dict[str, list[tuple[str, str]]] = REEL,
-    borrador: bool | None = None,
 ) -> dict | None:
-    """Envía el vídeo (reel o short) a SocialBu si hay uno pendiente; None si no hay nada que enviar."""
+    """Envía el vídeo (reel o short) a SocialBu como borrador si hay uno pendiente; None si no hay nada."""
     pendientes = repo.publicaciones_pendientes(run_id, formato)
     en_vuelo = list(repo.publicaciones_en_vuelo(run_id, formato))
     if not pendientes and not en_vuelo:
         return None
-    modo = ajustes.publicacion_modo
     if not pendientes:
-        return {"modo": modo, "ok": [], "fallidas": {}, "inciertas": en_vuelo}
+        return {"modo": MODO_ENVIO, "ok": [], "fallidas": {}, "inciertas": en_vuelo}
     artefactos = repo.artefactos_de(run_id, formato)
     if not artefactos:
         raise RuntimeError(f"La corrida {run_id} tiene texto de {formato} pero no el vídeo")
-    if borrador is None:
-        borrador = modo != "programar"
+    perfil = perfil_de_run_id(run_id)
+    destinos = destinos_de(perfil, formato)
     resultados = publicar_reel(
-        SocialBu(ajustes.socialbu_api_key),
+        SocialBu(clave_socialbu_de(perfil)),
         pendientes,
         ajustes.artefactos_dir / artefactos[0][0],
         publicar_en,
-        borrador,
+        True,
         destinos,
-        registrar=_registrador(run_id, formato, borrador, publicar_en),
+        registrar=_registrador(run_id, formato, True, publicar_en),
         antes_de_enviar=lambda red: repo.marcar_publicacion(run_id, red, formato, "enviando"),
     )
-    return _resumen_envio(resultados, en_vuelo, modo)
+    return _resumen_envio(resultados, en_vuelo)
 
 
 @DBOS.step(
@@ -397,10 +402,10 @@ def publicar(run_id: str, titulo: str) -> dict:
     except Exception as e:  # el carrusel ya está en SocialBu: un fallo del reel no tumba la corrida
         log.exception("No se pudo enviar el reel")
         resultado["reel"] = {
-            "modo": ajustes.publicacion_modo,
+            "modo": MODO_ENVIO,
             "ok": [],
             "inciertas": {},
-            "fallidas": {red: f"{type(e).__name__}: {e}" for red in REEL},
+            "fallidas": {"reel": f"{type(e).__name__}: {e}"},
         }
     return resultado
 
@@ -435,10 +440,7 @@ def linea_coste(run_id: str) -> str:
 
 
 def _bot() -> Telegram | None:
-    ajustes = cargar()
-    if not ajustes.telegram_bot_token or ajustes.telegram_chat_id is None:
-        return None
-    return Telegram(ajustes.telegram_bot_token, ajustes.telegram_chat_id)
+    return bot_para_avisos(ficha.activo())
 
 
 @DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=5)
@@ -526,7 +528,13 @@ def _reel_no_fatal(run_id: str, consejo: str | None = None) -> dict | None:
 @DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=5)
 def guardar_textos_reel(run_id: str, titulo: str) -> dict:
     """Deja el texto del reel pendiente de aprobación en cada red de vídeo."""
-    textos = textos_reel(titulo)
+    try:
+        redes = destinos_de(perfil_de_run_id(run_id), "reel")
+    except SinDestinos as e:
+        # La corrida se produce igual; al enviar, SocialBu avisa de que el perfil no publica.
+        log.warning("Sin textos de reel por red: %s", e)
+        return {}
+    textos = textos_reel(titulo, redes)
     for red, texto in textos.items():
         repo.guardar_texto_publicacion(run_id, red, "reel", texto)
     return textos
@@ -597,6 +605,12 @@ def _mensaje_de_fallo(run_id: str, e: Exception) -> str:
 
 @DBOS.workflow()
 def corre_la_fabrica(run_id: str, fecha: str) -> str:
+    # Todo lo que lea el perfil activo (ficha, claves, base) usa el de esta corrida.
+    with ficha.en_perfil(perfil_de_run_id(run_id)):
+        return _corrida_vigilada(run_id, fecha)
+
+
+def _corrida_vigilada(run_id: str, fecha: str) -> str:
     try:
         return _corrida(run_id, fecha)
     except CANCELACIONES:
@@ -680,8 +694,8 @@ def _corrida(run_id: str, fecha: str) -> str:
             "No se envía a SocialBu hasta que lo revises y lo envíes tú.",
         )
     secciones = [f"{red.upper()}\n{texto}" for red, texto in textos.items()]
-    if reel:
-        textos_del_reel = guardar_textos_reel(run_id, reel["titulo"])
+    textos_del_reel = guardar_textos_reel(run_id, reel["titulo"]) if reel else {}
+    if textos_del_reel:
         secciones.append(
             f"REEL (Instagram, Facebook, X, YouTube y TikTok)\n{next(iter(textos_del_reel.values()))}"
         )
@@ -763,6 +777,11 @@ def enviar_corrida(run_id: str) -> str:
     Solo lo lanza Paulo, a mano, cuando ha revisado el contenido. Si algo falla a mitad, la corrida
     vuelve a su estado y se puede relanzar: las redes ya enviadas o dudosas no se repiten.
     """
+    with ficha.en_perfil(perfil_de_run_id(run_id)):
+        return _enviar_corrida(run_id)
+
+
+def _enviar_corrida(run_id: str) -> str:
     antes = repo.tomar_para_enviar(run_id, ESTADOS_PARA_ENVIAR)
     if antes is None:
         raise ValueError(

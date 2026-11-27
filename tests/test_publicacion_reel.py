@@ -2,9 +2,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from fabrica.orquestacion.flujo import _resumen_publicacion
-from fabrica.publicacion.destinos import REEL
 from fabrica.publicacion.etiquetado import linea_voz_ia
 from fabrica.publicacion.reel import publicar_reel, textos_reel
+from tests.conftest import DESTINOS_REEL as REEL
 
 CUANDO = datetime(2026, 11, 6, 8, 0, tzinfo=UTC)
 
@@ -34,7 +34,7 @@ class SocialBuFalso:
 
 
 def test_el_texto_del_reel_lleva_el_titulo_y_la_nota_de_voz_en_cada_red():
-    textos = textos_reel("¿Sabes lo que es un worktree?")
+    textos = textos_reel("¿Sabes lo que es un worktree?", REEL)
     assert set(textos) == set(REEL)
     assert all(t == f"¿Sabes lo que es un worktree?\n\n{linea_voz_ia()}" for t in textos.values())
 
@@ -43,7 +43,7 @@ def test_sube_el_video_una_vez_y_crea_un_borrador_por_red():
     sb = SocialBuFalso()
     anotado: list[dict] = []
     res = publicar_reel(
-        sb, textos_reel("T"), Path("reel.mp4"), CUANDO, True, registrar=anotado.append
+        sb, textos_reel("T", REEL), Path("reel.mp4"), CUANDO, True, REEL, registrar=anotado.append
     )
     assert sb.subidas == ["reel.mp4"]
     assert [r["red"] for r in res] == list(REEL) and all(r["ok"] for r in res)
@@ -54,14 +54,14 @@ def test_sube_el_video_una_vez_y_crea_un_borrador_por_red():
 def test_una_red_que_falla_no_impide_las_demas():
     cuenta_x = str(len("twitter.profile"))
     sb = SocialBuFalso(falla_en=cuenta_x)
-    res = publicar_reel(sb, textos_reel("T"), Path("reel.mp4"), CUANDO, True)
+    res = publicar_reel(sb, textos_reel("T", REEL), Path("reel.mp4"), CUANDO, True, REEL)
     assert {r["red"]: r["ok"] for r in res} == {red: red != "x" for red in REEL}
     assert {"youtube", "tiktok"} <= set(REEL)
 
 
 def test_las_redes_ya_enviadas_no_se_repiten():
     sb = SocialBuFalso()
-    res = publicar_reel(sb, {"x": "solo X"}, Path("reel.mp4"), CUANDO, True)
+    res = publicar_reel(sb, {"x": "solo X"}, Path("reel.mp4"), CUANDO, True, REEL)
     assert [r["red"] for r in res] == ["x"] and len(sb.posts) == 1
 
 

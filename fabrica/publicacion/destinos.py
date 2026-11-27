@@ -1,20 +1,65 @@
-"""A qué cuentas de SocialBu publica la fábrica. Se identifican por (tipo, nombre), no por id."""
+"""A qué cuentas de SocialBu publica cada perfil: `destinos.toml` de su ficha.
 
-# red -> cuentas, por formato de pieza. Decididas por Paulo; para añadir una cuenta basta una línea.
-CARRUSEL: dict[str, list[tuple[str, str]]] = {
-    "instagram": [("instagram.api", "codeia_academy")],
-    "facebook": [("facebook.page", "Codeia")],
-    "linkedin": [("linkedin.org", "Codeia"), ("linkedin.profile", "Paulo Guachizaca Salcedo")],
-    "x": [("twitter.profile", "CodeIA")],
-}
-# El reel va como borrador a las redes de vídeo corto. YouTube y TikTok aceptan el vídeo sin opciones
-# extra (ensayo real). Los borradores se revisan en SocialBu antes de lanzarlos.
-REEL: dict[str, list[tuple[str, str]]] = {
-    "instagram": CARRUSEL["instagram"],
-    "facebook": CARRUSEL["facebook"],
-    "x": CARRUSEL["x"],
-    "youtube": [("google.youtube", "CodeIA")],
-    "tiktok": [("tiktok.profile", "Paulo Guachizaca")],
-}
-# Los shorts explicativos del vídeo largo van solo a YouTube Shorts y TikTok, también en borrador.
-SHORT: dict[str, list[tuple[str, str]]] = {red: REEL[red] for red in ("youtube", "tiktok")}
+Las cuentas se identifican por (tipo, nombre), no por id. El fichero tiene una tabla por formato
+(`carrusel`, `reel`, `short`) y, dentro, una lista de cuentas por red:
+
+    [carrusel]
+    instagram = [["instagram.api", "mi_cuenta"]]
+
+Sin fichero, incompleto o sin la clave de SocialBu del perfil, ese perfil no publica: nunca recae
+en las cuentas ni en la clave de otro perfil."""
+
+import tomllib
+
+from fabrica.perfiles import ficha
+from fabrica.perfiles.claves import ajustes_de
+
+FORMATOS = ("carrusel", "reel", "short")
+NOMBRE_FICHERO = "destinos.toml"
+
+Destinos = dict[str, list[tuple[str, str]]]
+
+
+class SinDestinos(Exception):
+    """El perfil no tiene destinos válidos o clave de SocialBu: no se publica nada."""
+
+
+def _cuentas(red: object, bruto: object, formato: str, perfil: str) -> list[tuple[str, str]]:
+    cuentas = bruto if isinstance(bruto, list) else []
+    validas = [
+        (c[0], c[1])
+        for c in cuentas
+        if isinstance(c, list) and len(c) == 2 and all(isinstance(x, str) and x for x in c)
+    ]
+    if not validas or len(validas) != len(cuentas):
+        raise SinDestinos(
+            f"{NOMBRE_FICHERO} de {perfil}: [{formato}] {red} necesita cuentas [tipo, nombre]"
+        )
+    return validas
+
+
+def destinos_de(perfil: str, formato: str) -> Destinos:
+    """Redes y cuentas del formato (`carrusel`, `reel` o `short`) para el perfil."""
+    if formato not in FORMATOS:
+        raise ValueError(f"Formato desconocido: {formato!r}")
+    ruta = ficha.fichero(NOMBRE_FICHERO, perfil)
+    if not ruta.is_file():
+        raise SinDestinos(f"El perfil {perfil} no tiene {NOMBRE_FICHERO}: no publica en SocialBu")
+    try:
+        datos = tomllib.loads(ruta.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as e:
+        raise SinDestinos(f"{NOMBRE_FICHERO} de {perfil} no es válido: {e}") from None
+    faltan = [f for f in FORMATOS if not isinstance(datos.get(f), dict) or not datos[f]]
+    if faltan:
+        raise SinDestinos(
+            f"{NOMBRE_FICHERO} de {perfil} está incompleto: faltan {', '.join(faltan)}"
+        )
+    return {red: _cuentas(red, cuentas, formato, perfil) for red, cuentas in datos[formato].items()}
+
+
+def clave_socialbu_de(perfil: str) -> str:
+    """Clave de SocialBu del perfil; sin ella no se publica."""
+    clave = ajustes_de(perfil).socialbu_api_key
+    if not clave:
+        raise SinDestinos(f"El perfil {perfil} no tiene SOCIALBU_API_KEY en su env: no publica")
+    return clave
