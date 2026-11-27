@@ -1,0 +1,1 @@
+- [Suite completa satura el pool de BD](feedback-suite-completa-satura-pool.md) — en revisiones, solo los tests de la rama; la suite completa la ejecuta quien integra

@@ -1,4 +1,4 @@
-"""De qué se habla en CodeIA: los temas que marcan la línea de las ideas."""
+"""De qué se habla en la comunidad del perfil: los temas que marcan la línea de las ideas."""
 
 from pathlib import Path
 

@@ -12,6 +12,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from urllib.parse import urlparse
 
 NOMBRE_VALIDO = re.compile(r"^[a-z0-9-]{1,32}$")
 PERFIL_POR_DEFECTO = "codeia"
@@ -92,6 +93,8 @@ class Ficha:
     hermes: str
     # Gasto máximo diario en modelos (USD). None: sin tope.
     tope_diario_usd: Decimal | None = None
+    # Web pública del perfil (https://…): de su blog salen las ideas. Vacía si no tiene.
+    web: str = ""
 
 
 def _tope(datos: dict, ruta: Path) -> Decimal | None:
@@ -111,6 +114,16 @@ def _tope(datos: dict, ruta: Path) -> Decimal | None:
     return tope
 
 
+def _web(datos: dict, ruta: Path) -> str:
+    bruto = datos.get("web", "")
+    if not isinstance(bruto, str):
+        raise FichaInvalida(f"web de {ruta} debe ser un texto, no {bruto!r}")
+    web = bruto.strip().rstrip("/")
+    if web and urlparse(web).scheme not in ("http", "https"):
+        raise FichaInvalida(f"web de {ruta} debe empezar por http:// o https://, no {bruto!r}")
+    return web
+
+
 def cargar(perfil: str | None = None) -> Ficha:
     ruta = fichero("perfil.toml", perfil)
     if not ruta.is_file():
@@ -122,5 +135,10 @@ def cargar(perfil: str | None = None) -> Ficha:
     if faltan:
         raise FichaInvalida(f"A la ficha {ruta} le faltan: {', '.join(faltan)}")
     return Ficha(
-        datos["nombre"], datos["nicho"], datos["perfil"], datos["hermes"], _tope(datos, ruta)
+        datos["nombre"],
+        datos["nicho"],
+        datos["perfil"],
+        datos["hermes"],
+        _tope(datos, ruta),
+        _web(datos, ruta),
     )

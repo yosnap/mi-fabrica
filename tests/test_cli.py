@@ -79,8 +79,8 @@ def test_ideas_listar_guardar_y_descartar(monkeypatch):
     assert mal.exit_code == 1 and "ya estaba decidida" in mal.output
 
 
-def test_ideas_generar_avisa_si_falta_catalogo_o_piezas(monkeypatch):
-    def falla(a):
+def test_ideas_generar_avisa_si_falta_catalogo_o_articulo(monkeypatch):
+    def falla(a, articulo=None):
         raise ValueError("El catálogo está vacío")
 
     monkeypatch.setattr("fabrica.ideas.servicio.generar_ideas", falla)

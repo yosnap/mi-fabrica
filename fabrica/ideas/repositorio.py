@@ -8,6 +8,10 @@ from fabrica.orquestacion.eventos import perfil_de_run_id
 from fabrica.perfiles.ficha import activo as perfil_activo
 
 
+class ArticuloYaUsado(ValueError):
+    """Otra corrida convirtió ya el mismo artículo en una idea."""
+
+
 @dataclass(frozen=True)
 class PiezaRef:
     id: int
@@ -31,6 +35,10 @@ class IdeaGuardada:
     piezas: list[int]
     estado: str
     consejo: str | None = None  # las ideas anteriores al consejo no lo tienen
+    # Artículo del blog del que parte la idea; las ideas anteriores no lo tienen.
+    articulo_url: str | None = None
+    articulo_titulo: str | None = None
+    articulo_texto: str | None = None
 
 
 def piezas_candidatas(dias: int = 60, limite: int = 40) -> list[PiezaRef]:
@@ -73,12 +81,28 @@ def guardar(
     piezas: list[int],
     senales: list[int] | None = None,
     consejo: str | None = None,
+    articulo: tuple[str, str, str] | None = None,
+    forzado: bool = False,
 ) -> int:
-    with conexion() as con:
+    """Guarda la idea propuesta. `articulo` es (url, título, texto) del artículo del que parte.
+
+    La idea y la marca de artículo usado van en una sola transacción: o quedan las dos o ninguna.
+    Si otro proceso ya usó el artículo y no se forzó, falla con ArticuloYaUsado sin guardar nada."""
+    url, titulo_articulo, texto_articulo = articulo or (None, None, None)
+    with conexion() as con, con.transaction():
+        if url:
+            marcado = con.execute(
+                "insert into fabrica.articulos_usados (perfil, url) values (%s, %s)"
+                " on conflict (perfil, url) do nothing returning url",
+                (perfil_activo(), url),
+            ).fetchone()
+            if marcado is None and not forzado:
+                raise ArticuloYaUsado(f"El artículo {url} ya se usó en otra corrida")
         fila = con.execute(
             "insert into fabrica.ideas"
-            " (titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, senales, consejo, perfil)"
-            " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id",
+            " (titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, senales, consejo, perfil,"
+            " articulo_url, articulo_titulo, articulo_texto)"
+            " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id",
             (
                 titulo,
                 gancho,
@@ -90,9 +114,21 @@ def guardar(
                 senales or [],
                 consejo,
                 perfil_activo(),
+                url,
+                titulo_articulo,
+                texto_articulo,
             ),
         ).fetchone()
     return int(fila[0])
+
+
+def articulos_usados() -> set[str]:
+    """URLs de los artículos que el perfil activo ya ha convertido en ideas."""
+    with conexion() as con:
+        filas = con.execute(
+            "select url from fabrica.articulos_usados where perfil = %s", (perfil_activo(),)
+        ).fetchall()
+    return {f[0] for f in filas}
 
 
 def es_de_otro_perfil(idea_id: int) -> bool:
@@ -102,34 +138,51 @@ def es_de_otro_perfil(idea_id: int) -> bool:
     return fila is not None and fila[0] != perfil_activo()
 
 
+def _liberar_articulo(con, perfil: str, url: str | None) -> None:
+    """El artículo de una idea descartada vuelve a estar disponible para su perfil."""
+    if url:
+        con.execute(
+            "delete from fabrica.articulos_usados where perfil = %s and url = %s", (perfil, url)
+        )
+
+
 def decidir(idea_id: int, estado: str) -> bool:
-    """Guarda o descarta una idea propuesta. False si no existe o ya estaba decidida."""
+    """Guarda o descarta una idea propuesta. False si no existe o ya estaba decidida.
+
+    Al descartar, su artículo se libera en la misma transacción."""
     if estado not in ("guardada", "descartada"):
         raise ValueError(f"estado no válido: {estado}")
-    with conexion() as con:
-        cur = con.execute(
+    with conexion() as con, con.transaction():
+        fila = con.execute(
             "update fabrica.ideas set estado = %s, decidida_en = now()"
-            " where id = %s and estado = 'propuesta' and perfil = %s",
+            " where id = %s and estado = 'propuesta' and perfil = %s returning perfil, articulo_url",
             (estado, idea_id, perfil_activo()),
-        )
-        return cur.rowcount == 1
+        ).fetchone()
+        if fila and estado == "descartada":
+            _liberar_articulo(con, fila[0], fila[1])
+        return fila is not None
 
 
 def retirar(idea_id: int) -> bool:
-    """Descarta una idea ya guardada (aún sin producir). False si no existe o no está guardada."""
-    with conexion() as con:
-        cur = con.execute(
+    """Descarta una idea ya guardada (aún sin producir) y libera su artículo.
+
+    False si no existe o no está guardada."""
+    with conexion() as con, con.transaction():
+        fila = con.execute(
             "update fabrica.ideas set estado = 'descartada', decidida_en = now()"
-            " where id = %s and estado = 'guardada'",
+            " where id = %s and estado = 'guardada' returning perfil, articulo_url",
             (idea_id,),
-        )
-        return cur.rowcount == 1
+        ).fetchone()
+        if fila:
+            _liberar_articulo(con, fila[0], fila[1])
+        return fila is not None
 
 
 def por_estado(estado: str) -> list[IdeaGuardada]:
     with conexion() as con:
         filas = con.execute(
-            "select id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, estado, consejo"
+            "select id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, estado, consejo,"
+            " articulo_url, articulo_titulo, articulo_texto"
             " from fabrica.ideas where perfil = %s and estado = %s order by puntuacion desc, id desc",
             (perfil_activo(), estado),
         ).fetchall()
@@ -142,7 +195,8 @@ def tomar_para_produccion(run_id: str) -> IdeaGuardada | None:
     Las ideas con consejo van antes que las antiguas sin él, aunque puntúen menos."""
     with conexion() as con:
         previa = con.execute(
-            "select id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, estado, consejo"
+            "select id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, estado, consejo,"
+            " articulo_url, articulo_titulo, articulo_texto"
             " from fabrica.ideas where run_id = %s and estado = 'producida'",
             (run_id,),
         ).fetchone()
@@ -156,10 +210,15 @@ def tomar_para_produccion(run_id: str) -> IdeaGuardada | None:
               order by (consejo is null), puntuacion desc, id limit 1 for update skip locked
             )
             returning id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, estado,
-              consejo
+              consejo, articulo_url, articulo_titulo, articulo_texto
             """,
             (run_id, perfil_de_run_id(run_id)),
         ).fetchone()
+        if fila and fila[10]:
+            con.execute(
+                "update fabrica.articulos_usados set run_id = %s where perfil = %s and url = %s",
+                (run_id, perfil_de_run_id(run_id), fila[10]),
+            )
     return IdeaGuardada(*fila) if fila else None
 
 

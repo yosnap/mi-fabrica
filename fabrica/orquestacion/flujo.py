@@ -69,6 +69,12 @@ def marcar_estado(run_id: str, estado: str, terminado: bool = False) -> None:
     repo.actualizar_estado(run_id, estado, terminado)
 
 
+def _hechos_con_articulo(articulo: dict | None) -> list[str]:
+    """Hechos del perfil más lo que su artículo de partida cuenta en primera persona."""
+    extra = calidad_hechos.del_articulo(articulo["texto"]) if articulo else []
+    return [*calidad_hechos.elementos(), *extra]
+
+
 @DBOS.step()
 def elegir_idea(run_id: str) -> dict | None:
     """Reserva la mejor idea guardada de Paulo como tema del día. None si no queda ninguna."""
@@ -128,7 +134,7 @@ def escribir_guion(run_id: str, angulo: dict) -> dict:
             modelo_para("razonamiento", ajustes),
             modelo_para("texto", ajustes),
             angulo,
-            hechos=calidad_hechos.elementos(),
+            hechos=_hechos_con_articulo(angulo.get("articulo")),
             motivos=repo.motivos_de_rechazo(),
         )
     id_enfoque = repo.guardar_enfoques(
@@ -178,14 +184,16 @@ def producir_carrusel(run_id: str) -> dict:
     ajustes = cargar()
     _limpiar(ajustes, run_id, "carrusel", "carrusel")
     _limpiar(ajustes, run_id, "carrusel_reel", "carrusel_reel")
+    articulo = repo.articulo_elegido(run_id)
     _, llm = crear_cliente(ajustes)
     with atribuir(run_id, "carrusel"):
         carrusel = redactar_carrusel(
             llm,
             modelo_para("texto", ajustes),
             repo.teleprompter_final(run_id),
-            hechos=calidad_hechos.elementos(),
+            hechos=_hechos_con_articulo(articulo),
             modelo_revision=modelo_para("razonamiento", ajustes),
+            articulo=articulo,
         )
     carpeta = carpeta_de_corrida(ajustes.artefactos_dir, run_id) / "carrusel"
     rutas = renderizar(carrusel, carpeta)
@@ -287,9 +295,12 @@ def producir_guia(run_id: str, titulo: str, fuentes: list[str]) -> dict:
 def producir_textos(run_id: str, titulo: str, pie: str, diapositivas: list[str]) -> dict:
     """Escribe el texto de cada red social y lo deja pendiente de aprobación."""
     ajustes = cargar()
+    enlace = (repo.articulo_elegido(run_id) or {}).get("url")
     _, llm = crear_cliente(ajustes)
     with atribuir(run_id, "textos_redes"):
-        textos = redactar_textos(llm, modelo_para("texto", ajustes), titulo, pie, diapositivas)
+        textos = redactar_textos(
+            llm, modelo_para("texto", ajustes), titulo, pie, diapositivas, enlace
+        )
     por_red = textos.model_dump()
     for red, texto in por_red.items():
         repo.guardar_texto_publicacion(run_id, red, "carrusel", texto)
@@ -543,7 +554,7 @@ def guardar_textos_reel(run_id: str, titulo: str) -> dict:
         # La corrida se produce igual; al enviar, SocialBu avisa de que el perfil no publica.
         log.warning("Sin textos de reel por red: %s", e)
         return {}
-    textos = textos_reel(titulo, redes)
+    textos = textos_reel(titulo, redes, (repo.articulo_elegido(run_id) or {}).get("url"))
     for red, texto in textos.items():
         repo.guardar_texto_publicacion(run_id, red, "reel", texto)
     return textos
