@@ -10,9 +10,15 @@ from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from fabrica.orquestacion.eventos import DECISIONES, TEMA_APROBACION, mensaje_aprobacion
+from fabrica.orquestacion.eventos import (
+    DECISIONES,
+    TEMA_APROBACION,
+    mensaje_aprobacion,
+    perfil_de_run_id,
+)
 from fabrica.panel import consultas
 from fabrica.panel.lectura import Lecturas
+from fabrica.panel.perfil import autor_de
 from fabrica.settings import Settings
 
 log = logging.getLogger("fabrica.panel")
@@ -44,6 +50,7 @@ AVISOS = {
         ),
     ),
     "noadmite": ("error", "Esa corrida no admite esa decisión."),
+    "ajena": ("error", "Esa corrida es de otro perfil: no se puede decidir desde aquí."),
     "error": (
         "error",
         "No se pudo enviar o comprobar la decisión. Inténtalo de nuevo en un momento.",
@@ -81,13 +88,15 @@ def _flujo_activo(run_id: str) -> bool:
     return estado.status == "PENDING" and estado.app_version == VERSION_FLUJO
 
 
-def _enviar(run_id: str, decision: str) -> None:
-    """Una sola decisión por corrida: decidir dos veces (doble clic, o a la vez por Telegram) no duplica."""
+def _enviar(run_id: str, decision: str, perfil: str) -> None:
+    """Una sola decisión por corrida: decidir dos veces (doble clic, o a la vez por Telegram) no duplica.
+
+    La decisión va firmada con el autor del perfil (`autor_panel` de su ficha)."""
     from dbos import DBOS
 
     DBOS.send(
         run_id,
-        mensaje_aprobacion(decision, "paulo", "panel"),
+        mensaje_aprobacion(decision, autor_de(perfil), "panel"),
         TEMA_APROBACION,
         idempotency_key=f"panel-{run_id}",
     )
@@ -109,16 +118,16 @@ def decisiones_admitidas(run_id: str, datos: dict) -> tuple[str, ...]:
 class OperacionesCorridas:
     """Lo que el panel lee y puede hacer con las corridas; los tests lo sustituyen sin tocar la base."""
 
-    lista: Callable[[int], tuple[list[dict], int]] = consultas.corridas
-    detalle: Callable[[str], dict | None] = consultas.corrida
-    estado: Callable[[str], str | None] = consultas.estado_de
-    archivo: Callable[[str, int], tuple[str, str] | None] = consultas.archivo
-    publicaciones: Callable[[str | None, int], tuple[list[dict], int, dict[str, int]]] = (
+    lista: Callable[[str, int], tuple[list[dict], int]] = consultas.corridas
+    detalle: Callable[[str, str], dict | None] = consultas.corrida
+    estado: Callable[[str, str], str | None] = consultas.estado_de
+    archivo: Callable[[str, str, int], tuple[str, str] | None] = consultas.archivo
+    publicaciones: Callable[[str, str | None, int], tuple[list[dict], int, dict[str, int]]] = (
         consultas.publicaciones
     )
-    piezas: Callable[[int], tuple[list[dict], int]] = consultas.piezas
+    piezas: Callable[[str, int], tuple[list[dict], int]] = consultas.piezas
     flujo_activo: Callable[[str], bool] = _flujo_activo
-    enviar: Callable[[str, str], None] = _enviar
+    enviar: Callable[[str, str, str], None] = _enviar
     lecturas: Lecturas = field(default_factory=Lecturas)
 
 
@@ -148,10 +157,10 @@ def crear_router(
         return plantillas.TemplateResponse(request, nombre, {"pagina": activa, **contexto})
 
     @r.get("/corridas", response_class=HTMLResponse)
-    def lista(request: Request):
+    def lista(request: Request, perfil: str):
         n = _pagina(request.query_params.get("pagina"))
         try:
-            filas, total = leer(("corridas", n), lambda: op.lista(n))
+            filas, total = leer((perfil, "corridas", n), lambda: op.lista(perfil, n))
             error = None
         except Exception as e:  # noqa: BLE001
             log.warning("El panel no pudo leer las corridas: %s", e)
@@ -162,17 +171,18 @@ def crear_router(
             "corridas",
             filas=filas,
             error=error,
+            aviso=AVISOS.get(request.query_params.get("aviso", "")),
             n=n,
             total=total,
             por_pagina=consultas.POR_PAGINA,
         )
 
     @r.get("/corridas/{run_id}", response_class=HTMLResponse)
-    def detalle(request: Request, run_id: str):
+    def detalle(request: Request, perfil: str, run_id: str):
         if not RUN_ID.match(run_id):
             return HTMLResponse("No existe esa corrida.", status_code=404)
         try:
-            datos = leer(("corrida", run_id), lambda: op.detalle(run_id))
+            datos = leer((perfil, "corrida", run_id), lambda: op.detalle(perfil, run_id))
         except Exception as e:  # noqa: BLE001
             log.warning("El panel no pudo leer la corrida %s: %s", run_id, e)
             return pagina(
@@ -201,11 +211,11 @@ def crear_router(
         )
 
     @r.get("/corridas/{run_id}/archivos/{archivo_id}")
-    def descargar(run_id: str, archivo_id: str):
+    def descargar(perfil: str, run_id: str, archivo_id: str):
         if not RUN_ID.match(run_id) or not archivo_id.isdigit():
             return Response("No existe.", status_code=404)
         try:
-            fila = op.archivo(run_id, int(archivo_id))
+            fila = op.archivo(perfil, run_id, int(archivo_id))
         except Exception:  # noqa: BLE001
             return Response("No se ha podido leer.", status_code=503)
         ruta = _ruta_segura(ajustes().artefactos_dir, fila[1]) if fila else None
@@ -219,14 +229,14 @@ def crear_router(
         return FileResponse(ruta, media_type=tipo)
 
     @r.get("/corridas/{run_id}/decision/{decision}", response_class=HTMLResponse)
-    def confirmar(request: Request, run_id: str, decision: str):
+    def confirmar(request: Request, perfil: str, run_id: str, decision: str):
         if decision not in DECISIONES or not RUN_ID.match(run_id):
             return HTMLResponse("No existe esa acción.", status_code=404)
         try:
-            datos = leer(("corrida", run_id), lambda: op.detalle(run_id))
+            datos = leer((perfil, "corrida", run_id), lambda: op.detalle(perfil, run_id))
         except Exception as e:  # noqa: BLE001
             log.warning("El panel no pudo leer la corrida %s: %s", run_id, e)
-            return RedirectResponse(f"/corridas/{run_id}?aviso=error", status_code=303)
+            return RedirectResponse(f"/p/{perfil}/corridas/{run_id}?aviso=error", status_code=303)
         if datos is None or decision not in decisiones_admitidas(run_id, datos):
             return HTMLResponse("Esa corrida no admite esa acción.", status_code=404)
         return pagina(
@@ -242,22 +252,28 @@ def crear_router(
         )
 
     @r.post("/corridas/{run_id}/decision/{decision}")
-    def decidir(run_id: str, decision: str) -> Response:
+    def decidir(perfil: str, run_id: str, decision: str) -> Response:
         if decision not in DECISIONES or not RUN_ID.match(run_id):
             return Response("No existe esa acción.", status_code=404)
 
         def volver(codigo: str) -> RedirectResponse:
-            return RedirectResponse(f"/corridas/{run_id}?aviso={codigo}", status_code=303)
+            return RedirectResponse(
+                f"/p/{perfil}/corridas/{run_id}?aviso={codigo}", status_code=303
+            )
 
+        # Una corrida de otro perfil no se decide desde este: ni se consulta ni se envía nada al flujo.
+        # Los shorts no llevan el perfil en el nombre; de ellos responde el filtro por perfil de `estado`.
+        if not run_id.startswith("short-") and perfil_de_run_id(run_id) != perfil:
+            return RedirectResponse(f"/p/{perfil}/corridas?aviso=ajena", status_code=303)
         try:
-            if op.estado(run_id) != ESTADO_ESPERA:
+            if op.estado(perfil, run_id) != ESTADO_ESPERA:
                 return volver("noespera")
-            datos = leer(("corrida", run_id), lambda: op.detalle(run_id))
+            datos = leer((perfil, "corrida", run_id), lambda: op.detalle(perfil, run_id))
             if datos is None or decision not in decisiones_admitidas(run_id, datos):
                 return volver("noadmite")
             if not op.flujo_activo(run_id):
                 return volver("sinflujo")
-            op.enviar(run_id, decision)
+            op.enviar(run_id, decision, perfil)
         except Exception:
             log.exception("No se pudo enviar la decisión de %s", run_id)
             return volver("error")
@@ -265,12 +281,14 @@ def crear_router(
         return volver("enviada")
 
     @r.get("/publicaciones", response_class=HTMLResponse)
-    def publicaciones(request: Request):
+    def publicaciones(request: Request, perfil: str):
         estado = request.query_params.get("estado")
         estado = estado if estado in ESTADOS_PUBLICACION else None
         n = _pagina(request.query_params.get("pagina"))
         try:
-            filas, total, por_estado = leer(("pub", estado, n), lambda: op.publicaciones(estado, n))
+            filas, total, por_estado = leer(
+                (perfil, "pub", estado, n), lambda: op.publicaciones(perfil, estado, n)
+            )
             error = None
         except Exception as e:  # noqa: BLE001
             log.warning("El panel no pudo leer las publicaciones: %s", e)
@@ -290,10 +308,10 @@ def crear_router(
         )
 
     @r.get("/piezas", response_class=HTMLResponse)
-    def piezas(request: Request):
+    def piezas(request: Request, perfil: str):
         n = _pagina(request.query_params.get("pagina"))
         try:
-            filas, total = leer(("piezas", n), lambda: op.piezas(n))
+            filas, total = leer((perfil, "piezas", n), lambda: op.piezas(perfil, n))
             error = None
         except Exception as e:  # noqa: BLE001
             log.warning("El panel no pudo leer las piezas: %s", e)

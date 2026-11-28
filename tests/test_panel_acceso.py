@@ -8,6 +8,7 @@ from fabrica.panel import acceso as modulo
 from fabrica.panel.acceso import Acceso, ClaveInvalida, Limitador, guardar_clave
 from fabrica.panel.app import crear_app
 from fabrica.panel.competidores import Operaciones
+from fabrica.panel.portada import Portada
 from fabrica.settings import Settings
 
 CLAVE = "una-contraseña-larga-12"
@@ -156,9 +157,12 @@ def app_con_login(fichero, ops=None):
     acceso = Acceso(exigido=True, fichero=fichero)
     app = crear_app(
         ajustes=lambda: Settings(),
-        estado=lambda a: {"version": "x"},
+        estado=lambda a, p: {"version": "x"},
         competidores=ops,
         acceso=acceso,
+        portada=Portada(
+            fuentes={b: lambda p, a, t: None for b in ("pendiente", "salud", "gasto", "radar")}
+        ),
     )
     return TestClient(app, base_url="http://127.0.0.1:8742", follow_redirects=False), acceso
 
@@ -273,5 +277,5 @@ def test_la_pagina_de_entrada_no_enseña_el_menu_y_dentro_si_hay_salir(fichero):
     c, _ = app_con_login(fichero)
     assert "Principal" not in c.get("/entrar").text
     c.post("/entrar", content="clave=" + CLAVE.replace("ñ", "%C3%B1"), headers=FORM)
-    dentro = c.get("/").text
-    assert 'action="/salir"' in dentro and "Ajustes" in dentro
+    dentro = c.get("/p/prueba/").text
+    assert 'action="/salir"' in dentro and "Ajustes" in dentro and "Por aprobar" in dentro

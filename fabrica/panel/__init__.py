@@ -1,1 +1,1 @@
-"""Panel visual de administración: una página local, solo para Paulo, con la marca de CodeIA."""
+"""Panel visual de administración: una web local para ver, aprobar y ajustar el trabajo de cada perfil."""

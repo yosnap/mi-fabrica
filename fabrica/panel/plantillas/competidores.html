@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block titulo %}Competidores{% endblock %}
 {% macro filas(lista, acciones, titulo) %}
-  <table>
+  <div class="tabla"><table>
     <caption class="solo-lectores">{{ titulo }}</caption>
     <thead><tr><th scope="col">Cuenta</th><th scope="col">Red</th><th scope="col">Por qué</th><th scope="col">Piezas</th><th scope="col">Acciones</th></tr></thead>
     <tbody>
@@ -10,36 +10,36 @@
         <th scope="row"><a href="{{ c.url }}" rel="noreferrer noopener" target="_blank">{{ c.nombre }}<span class="solo-lectores"> (se abre en otra pestaña)</span></a></th>
         <td>{{ c.plataforma }}</td>
         <td>{{ c.motivo }}{% if c.nombre in flojas %}<br><span class="etiqueta etiqueta-falta">Flojea</span> {{ flojas[c.nombre] }}{% endif %}</td>
-        <td>{% if c.piezas %}{{ c.piezas }}{% if c.media %} · {{ "{:,.0f}".format(c.media).replace(",", ".") }} vistas de media{% endif %}{% else %}—{% endif %}</td>
+        <td>{% if c.piezas %}{{ c.piezas }}{% if c.media %} · {{ c.media|numero }} vistas de media{% endif %}{% else %}Aún sin piezas guardadas{% endif %}</td>
         <td class="acciones">
           {% for accion, texto, peligro in acciones %}
             {% if accion == "aprobar" %}
-            <form method="post" action="/competidores/{{ c.id }}/aprobar"><button type="submit" class="boton">{{ texto }}<span class="solo-lectores"> {{ c.nombre }}</span></button></form>
+            <form method="post" action="{{ b }}/competidores/{{ c.id }}/aprobar"><button type="submit" class="boton">{{ texto }}<span class="solo-lectores"> {{ c.nombre }}</span></button></form>
             {% else %}
-            <a class="boton boton-{{ 'peligro' if peligro else 'suave' }}" href="/competidores/{{ c.id }}/confirmar/{{ accion }}">{{ texto }}<span class="solo-lectores"> {{ c.nombre }}</span></a>
+            <a class="boton boton-{{ 'peligro' if peligro else 'suave' }}" href="{{ b }}/competidores/{{ c.id }}/confirmar/{{ accion }}">{{ texto }}<span class="solo-lectores"> {{ c.nombre }}</span></a>
             {% endif %}
           {% endfor %}
         </td>
       </tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
 {% endmacro %}
 {% block contenido %}
 <h1>Competidores</h1>
 
-{% if aviso %}<p class="aviso aviso-{{ aviso[0] }}" role="status">{{ aviso[1] }}</p>{% endif %}
+{% if aviso %}<p class="aviso aviso-{{ aviso[0] }}">{{ aviso[1] }}</p>{% endif %}
 {% if error %}<p class="aviso aviso-error" role="alert">{{ error }}</p>{% endif %}
 
 <section class="barra-acciones" aria-label="Acciones generales">
-  <form method="post" action="/competidores/revisar">
+  <form method="post" action="{{ b }}/competidores/revisar">
     <button type="submit" class="boton" {% if en_curso %}disabled{% endif %}>Revisar ahora</button>
   </form>
   <p class="nota">Busca cuentas nuevas en la web y en los enlaces de YouTube, y avisa de las que flojean. Las nuevas aparecen abajo, por decidir.</p>
 </section>
 
-{% if en_curso %}<p class="aviso aviso-ok" role="status">En marcha: {{ en_curso }}. Puede tardar unos minutos: <a href="/competidores">actualizar la página</a> para ver el resultado.</p>
-{% elif ultimo %}<section aria-labelledby="t-ultimo"><h2 id="t-ultimo">Última revisión ({{ ultimo.terminada.strftime("%Y-%m-%d %H:%M") }})</h2><pre class="resultado {{ 'resultado-error' if ultimo.fallo }}">{{ ultimo.texto }}</pre></section>{% endif %}
+{% if en_curso %}<p class="aviso aviso-ok">En marcha: {{ en_curso }}. Puede tardar unos minutos: <a href="{{ b }}/competidores">actualizar la página</a> para ver el resultado.</p>
+{% elif ultimo %}<section aria-labelledby="t-ultimo"><h2 id="t-ultimo">Última revisión ({{ ultimo.terminada|fecha(true) }})</h2><pre class="resultado {{ 'resultado-error' if ultimo.fallo }}">{{ ultimo.texto }}</pre></section>{% endif %}
 
 <section aria-labelledby="t-propuestos">
   <h2 id="t-propuestos">Por decidir ({{ grupos.propuesto|length }})</h2>
@@ -55,7 +55,7 @@
 
 <section aria-labelledby="t-anadir">
   <h2 id="t-anadir">Añadir una cuenta</h2>
-  <form method="post" action="/competidores/anadir" class="formulario">
+  <form method="post" action="{{ b }}/competidores/anadir" class="formulario">
     <label for="plataforma">Red</label>
     <select id="plataforma" name="plataforma" required>
       {% for clave, nombre in plataformas.items() %}<option value="{{ clave }}">{{ nombre }}</option>{% endfor %}

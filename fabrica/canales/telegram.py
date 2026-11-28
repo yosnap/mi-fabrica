@@ -3,6 +3,7 @@
 Usa la API HTTP directamente con httpx. Los errores nunca incluyen la URL, porque lleva el token.
 """
 
+import hashlib
 import json
 import logging
 import threading
@@ -39,6 +40,11 @@ RESUMEN = {
 
 RESUMEN_COMPETIDOR = {"aprobado": "Se vigilará", "descartado": "Descartado"}
 RESUMEN_IDEA = {"guardada": "Guardada", "descartada": "Descartada"}
+
+
+# Última vez que cada bot completó un sondeo (reloj monotónico del proceso). El panel corre en el mismo
+# proceso que la escucha y lo lee para saber si el bot está vivo; la clave es un resumen del token, no el token.
+_LATIDOS: dict[str, float] = {}
 
 
 class ErrorTelegram(RuntimeError):
@@ -107,8 +113,14 @@ def leer_callback(datos: str) -> tuple[str, str] | None:
 class Telegram:
     def __init__(self, token: str, chat_id: int | None, cliente: httpx.Client | None = None):
         self._base = f"{API}/bot{token}"
+        self._clave_latido = hashlib.sha256(token.encode()).hexdigest()[:16]
         self._chat_id = chat_id
         self._http = cliente or httpx.Client(timeout=70)
+
+    def segundos_desde_latido(self) -> float | None:
+        """Segundos desde que este bot completó un sondeo; None si no ha escuchado en este proceso."""
+        anotado = _LATIDOS.get(self._clave_latido)
+        return None if anotado is None else max(time.monotonic() - anotado, 0.0)
 
     def _llamar(self, metodo: str, **datos: Any) -> Any:
         try:
@@ -268,6 +280,7 @@ class Telegram:
                     timeout=50,
                     allowed_updates=["callback_query", "message"],
                 )
+                _LATIDOS[self._clave_latido] = time.monotonic()
                 for u in novedades:
                     offset = u["update_id"] + 1
                     self._procesar(u.get("callback_query"), al_decidir, al_competidor, al_idea)

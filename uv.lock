@@ -759,11 +759,12 @@ wheels = [
 
 [[package]]
 name = "mi-fabrica"
-version = "0.19.0"
+version = "0.22.0"
 source = { editable = "." }
 dependencies = [
     { name = "anthropic" },
     { name = "claude-agent-sdk" },
+    { name = "croniter" },
     { name = "dbos" },
     { name = "fastapi" },
     { name = "httpx" },
@@ -790,6 +791,7 @@ dev = [
 requires-dist = [
     { name = "anthropic", specifier = ">=2.4,<3" },
     { name = "claude-agent-sdk", specifier = ">=0.2.181" },
+    { name = "croniter", specifier = ">=6.2,<7" },
     { name = "dbos", specifier = "==3.4.*" },
     { name = "fastapi", specifier = ">=0.162.2" },
     { name = "httpx", specifier = ">=0.27" },

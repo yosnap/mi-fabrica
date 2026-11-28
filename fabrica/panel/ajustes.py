@@ -97,7 +97,7 @@ def guardar(clave: str, valor: Any, por: str = "panel") -> tuple[Any, Any]:
     return anterior, valor
 
 
-def vista(a: Settings) -> dict:
+def vista(a: Settings, perfil: str) -> dict:
     """Todo lo de la página de ajustes. Las claves solo aparecen como definidas o no, nunca su valor."""
     propios = settings.ajustes_del_panel()
     interruptores = [
@@ -115,8 +115,11 @@ def vista(a: Settings) -> dict:
         proveedor, listo = proveedor_activo(a)[0], proveedor_listo(a)
     except ValueError:
         proveedor, listo = a.llm_proveedor or "sin elegir", False
+    from fabrica.panel.datos import bot_de_perfil
+
     return {
         "interruptores": interruptores,
+        "bot": bot_de_perfil(perfil),
         "datos": [
             ("Zona horaria", a.zona_horaria),
             ("Corrida nocturna (cron)", a.cron_nocturno),
@@ -131,7 +134,6 @@ def vista(a: Settings) -> dict:
         "claves": [
             ("Base de datos", bool(a.database_url)),
             (f"Modelos ({proveedor})", listo),
-            ("Bot de Telegram", bool(a.telegram_bot_token and a.telegram_chat_id is not None)),
             ("YouTube", bool(a.youtube_api_key)),
             ("Búsqueda web (Brave)", bool(a.brave_api_key)),
             ("SocialBu", bool(a.socialbu_api_key)),
@@ -151,7 +153,7 @@ def _aplicar_programacion() -> None:
 class OperacionesAjustes:
     """Lo que el panel lee y cambia; los tests lo sustituyen sin tocar ficheros ni DBOS."""
 
-    leer: Callable[[], dict] = lambda: vista(cargar())
+    leer: Callable[[str], dict] = lambda perfil: vista(cargar(), perfil)
     guardar: Callable[[str, Any], tuple[Any, Any]] = guardar
     actual: Callable[[str], Any] = lambda clave: getattr(cargar(), clave)
     aplicar_programacion: Callable[[], None] = _aplicar_programacion
@@ -186,13 +188,13 @@ def crear_router(plantillas: Jinja2Templates, op: OperacionesAjustes) -> APIRout
     def pagina(request: Request, nombre: str, **contexto):
         return plantillas.TemplateResponse(request, nombre, {"pagina": "ajustes", **contexto})
 
-    def volver(codigo: str) -> RedirectResponse:
-        return RedirectResponse(f"/ajustes?aviso={codigo}", status_code=303)
+    def volver(perfil: str, codigo: str) -> RedirectResponse:
+        return RedirectResponse(f"/p/{perfil}/ajustes?aviso={codigo}", status_code=303)
 
     @r.get("/ajustes", response_class=HTMLResponse)
-    def lista(request: Request):
+    def lista(request: Request, perfil: str):
         try:
-            datos = op.leer()
+            datos = op.leer(perfil)
             error = None
         except Exception as e:  # noqa: BLE001
             log.warning("El panel no pudo leer los ajustes: %s", e)
@@ -206,11 +208,11 @@ def crear_router(plantillas: Jinja2Templates, op: OperacionesAjustes) -> APIRout
         )
 
     @r.get("/ajustes/{clave}/confirmar", response_class=HTMLResponse)
-    def confirmar(request: Request, clave: str):
+    def confirmar(request: Request, perfil: str, clave: str):
         valor = _valor(request.query_params.get("valor"))
         permitidos = INTERRUPTORES.get(clave)
         if permitidos is None or not any(valor == v and type(valor) is type(v) for v in permitidos):
-            return volver("invalido")
+            return volver(perfil, "invalido")
         return pagina(
             request,
             "confirmar_ajuste.html",
@@ -222,27 +224,27 @@ def crear_router(plantillas: Jinja2Templates, op: OperacionesAjustes) -> APIRout
         )
 
     @r.post("/ajustes/{clave}")
-    async def cambiar(request: Request, clave: str) -> RedirectResponse:
+    async def cambiar(request: Request, perfil: str, clave: str) -> RedirectResponse:
         from urllib.parse import parse_qs
 
         datos = parse_qs((await request.body()).decode("utf-8", "replace"))
         valor = _valor((datos.get("valor") or [""])[0])
         permitidos = INTERRUPTORES.get(clave)
         if permitidos is None or not any(valor == v and type(valor) is type(v) for v in permitidos):
-            return volver("invalido")
+            return volver(perfil, "invalido")
         try:
             if await run_in_threadpool(op.actual, clave) == valor:
-                return volver("igual")
+                return volver(perfil, "igual")
             await run_in_threadpool(op.guardar, clave, valor)
         except Exception:
             log.exception("No se pudo guardar el ajuste %s", clave)
-            return volver("error")
+            return volver(perfil, "error")
         if clave == "corrida_nocturna_activa":
             try:
                 await run_in_threadpool(op.aplicar_programacion)
             except Exception:
                 log.exception("Guardado, pero no se pudo aplicar la programación nocturna")
-                return volver("sinaplicar")
-        return volver("hecho")
+                return volver(perfil, "sinaplicar")
+        return volver(perfil, "hecho")
 
     return r
