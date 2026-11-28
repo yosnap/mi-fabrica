@@ -11,11 +11,13 @@ Reglas que se comprueban en código, no solo en el prompt:
 
 import logging
 import re
+from collections.abc import Sequence
 
 from pydantic import BaseModel, Field
 
 from fabrica.calidad.hechos import PRIMERA_PERSONA, frases
 from fabrica.fuentes.blog import Articulo
+from fabrica.fuentes.cerebro import NotaCerebro, bloque_notas
 from fabrica.ideas.catalogo import NO_DESCARGABLE, ofertable
 from fabrica.ideas.repositorio import PiezaRef
 from fabrica.llm.clientes import ClienteLLM
@@ -138,6 +140,7 @@ def _prompt(
     temas: list[str] | None = None,
     hechos: list[str] | None = None,
     piezas: list[PiezaRef] | None = None,
+    notas_cerebro: Sequence[NotaCerebro] | None = None,
 ) -> str:
     autor = ficha.cargar().nombre
     material = "\n".join(
@@ -209,21 +212,26 @@ def _prompt(
         "y la oferta es entonces otro elemento del catálogo. "
     )
     evitar = "\n".join(f"- {_limpio(t)}" for t in recientes) or "(ninguna todavía)"
+    conocimiento = bloque_notas(notas_cerebro or ())
+    extra_respaldo = " o en las notas del cerebro" if notas_cerebro else ""
     return (
         f"{PERFIL}\n\nNicho: {NICHO}.\n\n"
-        f"{_bloque_articulo(articulo)}{inspiracion}"
+        f"{_bloque_articulo(articulo)}{conocimiento}{inspiracion}"
         f"{publico}{linea}{stack}"
         f"Esto es TODO lo que {autor} ofrece. No existe nada más:\n<catalogo>\n{oferta}\n</catalogo>\n\n"
         f"Propón entre 3 y {MAX_IDEAS} ideas de contenido para {autor}, todas a partir del artículo. "
         "Cada idea cuenta el artículo como un caso práctico: qué es, qué hace, cómo se configura, "
-        "qué se gana con ello y cuándo usarlo. Lo que se afirma sale del artículo, nunca de tu "
-        "memoria. "
+        "qué se gana con ello y cuándo usarlo. Lo que se afirma sale del artículo"
+        + extra_respaldo
+        + ", nunca de tu memoria. "
         + exigencia
         + consejo
         + "`oferta` es un único elemento del catálogo copiado tal cual y sirve "
         f"para atraer gente a la comunidad. No atribuyas a {autor} experiencias ni opiniones que no "
         "consten: una frase en primera persona («lo hemos probado», «nuestro equipo») solo vale "
-        "si consta tal cual en el artículo o en los hechos de arriba; cópiala sin cambiarla. Si "
+        "si consta tal cual en el artículo"
+        + extra_respaldo
+        + " o en los hechos de arriba; cópiala sin cambiarla. Si "
         "no consta, escribe en tercera persona o impersonal. No repitas estas ideas ya propuestas:\n"
         + evitar
     )
@@ -239,10 +247,11 @@ def generar(
     temas: list[str] | None = None,
     hechos: list[str] | None = None,
     piezas: list[PiezaRef] | None = None,
+    notas_cerebro: Sequence[NotaCerebro] | None = None,
 ) -> list[IdeaPropuesta]:
     """Ideas válidas, de mayor a menor puntuación. Lanza ValueError si falta material de partida.
 
-    `piezas` (competencia) es opcional: solo inspira el gancho o el formato."""
+    `piezas` (competencia) y `notas_cerebro` (vault del perfil) son opcionales."""
     if not catalogo:
         raise ValueError("El catálogo está vacío: rellena docs/catalogo-codeia.md")
     if not any(ofertable(c) for c in catalogo):
@@ -250,12 +259,18 @@ def generar(
     ids = {p.id for p in piezas or []}
     ids_senales = {s.id for s in senales or []}
     propuesta = llm.estructurado(
-        _prompt(articulo, catalogo, recientes, senales, temas, hechos, piezas),
+        _prompt(articulo, catalogo, recientes, senales, temas, hechos, piezas, notas_cerebro),
         Propuesta,
         modelo,
         4096,
     )
-    respaldo = [articulo.texto, articulo.titulo, *(hechos or [])]
+    respaldo = [
+        articulo.texto,
+        articulo.titulo,
+        *(hechos or []),
+        *(n.texto for n in notas_cerebro or ()),
+        *(n.titulo for n in notas_cerebro or ()),
+    ]
     validas: list[IdeaPropuesta] = []
     for idea in propuesta.ideas:
         citadas = sorted({i for i in idea.piezas if i in ids})

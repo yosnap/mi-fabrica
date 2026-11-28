@@ -5,7 +5,7 @@ import logging
 from fabrica.calidad import hechos as calidad_hechos
 from fabrica.canales.bots import bot_para_avisos
 from fabrica.canales.telegram import ErrorTelegram, Telegram
-from fabrica.fuentes import blog
+from fabrica.fuentes import blog, cerebro
 from fabrica.ideas import repositorio as repo
 from fabrica.ideas import temas
 from fabrica.ideas.catalogo import elementos
@@ -69,8 +69,12 @@ def generar_ideas(a: Settings, articulo_url: str | None = None) -> str:
 
     Parte del artículo más reciente que el perfil no ha usado, o del indicado en `articulo_url`.
     Si no hay web, ni artículos, ni el artículo se lee, falla (ValueError) antes de llamar a un modelo."""
+    perfil_actual = ficha.cargar()
     with blog.crear_cliente() as http:
-        articulo = blog.elegir(ficha.cargar().web, repo.articulos_usados(), http, articulo_url)
+        articulo = blog.elegir(perfil_actual.web, repo.articulos_usados(), http, articulo_url)
+    consulta_cerebro = cerebro.consultar(
+        articulo.titulo, getattr(perfil_actual, "cerebro", None), a
+    )
     piezas = repo.piezas_candidatas()
     _, llm = crear_cliente(a)
     senales = senales_repo.recientes()
@@ -85,11 +89,13 @@ def generar_ideas(a: Settings, articulo_url: str | None = None) -> str:
         linea,
         calidad_hechos.elementos(),
         piezas,
+        notas_cerebro=consulta_cerebro.notas,
     )
+    nota_cerebro = f" ({consulta_cerebro.aviso})" if consulta_cerebro.aviso else ""
     if not ideas:
         return (
             f"El modelo no propuso ninguna idea que cumpla las reglas (artículo {articulo.url}, "
-            "catálogo y primera persona); el artículo sigue sin usar"
+            f"catálogo y primera persona); el artículo sigue sin usar{nota_cerebro}"
         )
     # Se piden varios enfoques, pero solo se guarda el mejor: `generar` los devuelve ordenados por
     # la puntuación del modelo y los demás se descartan.
@@ -129,6 +135,8 @@ def generar_ideas(a: Settings, articulo_url: str | None = None) -> str:
     resumen = f"{len(ideas)} ideas propuestas"
     if sin_enviar:
         resumen += f"; {sin_enviar} sin enviar a Telegram (`fabrica ideas listar`)"
+    if nota_cerebro:
+        resumen += nota_cerebro
     return resumen
 
 
