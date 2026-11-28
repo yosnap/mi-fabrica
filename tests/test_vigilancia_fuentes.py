@@ -93,6 +93,20 @@ def test_youtube_piezas_recientes_usan_la_lista_de_subidas():
         7,
     )
     assert p.publicado is not None and p.publicado.year == 2026
+    assert p.descripcion == ""  # un vídeo sin descripción en la respuesta no rompe
+
+
+def test_youtube_piezas_recientes_traen_la_descripcion():
+    def manejar(req: httpx.Request) -> httpx.Response:
+        if req.url.path.endswith("/playlistItems"):
+            return httpx.Response(200, json={"items": [{"contentDetails": {"videoId": "v1"}}]})
+        snippet = {"title": "T", "publishedAt": "2026-11-01T10:00:00Z", "description": "Qué hay"}
+        return httpx.Response(
+            200, json={"items": [{"id": "v1", "snippet": snippet, "statistics": {}}]}
+        )
+
+    [p] = YouTube("k", http(manejar)).piezas_recientes("UCabc")
+    assert p.descripcion == "Qué hay"
 
 
 def test_youtube_rechaza_un_identificador_que_no_es_de_canal():

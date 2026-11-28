@@ -7,9 +7,11 @@ from zoneinfo import ZoneInfo
 
 from dbos import DBOS, ScheduleInput, SetWorkflowID
 
+from fabrica.canales.bots import bot_para_avisos
 from fabrica.orquestacion.competencia import descubrir_competencia, vigilar_competencia
 from fabrica.orquestacion.eventos import COLA, run_id_para
 from fabrica.orquestacion.flujo import corre_la_fabrica
+from fabrica.orquestacion.radar import radar_semanal
 from fabrica.orquestacion.shorts import COLA_SHORTS
 from fabrica.orquestacion.video_largo import COLA_VIDEO, buscar_videos
 from fabrica.perfiles import ficha
@@ -72,6 +74,10 @@ def aplicar_programacion() -> None:
         aplicar_nocturna()
     except Exception:
         log.exception("No se pudo ajustar la programación nocturna al arrancar")
+    try:
+        aplicar_radar()
+    except Exception:
+        log.exception("No se pudo ajustar la programación del radar al arrancar")
 
 
 PREFIJO_NOCTURNA = "fabrica-nocturna-"
@@ -127,3 +133,80 @@ def aplicar_nocturna() -> None:
             fallos.append(perfil)
     if fallos:
         raise RuntimeError(f"Programación nocturna sin ajustar en: {', '.join(fallos)}")
+
+
+PREFIJO_RADAR = "radar-semanal-"
+
+
+def nombre_radar(perfil: str) -> str:
+    return f"{PREFIJO_RADAR}{ficha.validar_nombre(perfil)}"
+
+
+def _cron_radar(perfil: str) -> str | None:
+    """Cron del radar del perfil si lo tiene activo; None si no hay bloque o está apagado.
+
+    Lanza `FichaInvalida` si la ficha o su bloque `[radar]` están mal escritos."""
+    config = ficha.cargar(perfil).radar
+    return config.cron if config is not None and config.activo else None
+
+
+def _avisar_ficha_invalida(perfil: str, error: Exception) -> None:
+    """Un `perfil.toml` roto no quita la programación del radar: se conserva y se avisa."""
+    log.error(
+        "La ficha de %s no es válida: se conserva la programación de su radar: %s", perfil, error
+    )
+    try:
+        bot = bot_para_avisos(perfil)
+        if bot is not None:
+            bot.enviar_texto(
+                f"La ficha de {perfil} no es válida y el radar sigue con la programación anterior: {error}"
+            )
+    except Exception:
+        log.exception("No se pudo avisar al bot de %s de su ficha inválida", perfil)
+
+
+def aplicar_radar() -> None:
+    """Deja la programación semanal del radar de cada perfil con bot y `[radar] activo = true`.
+
+    Se borran las `radar-semanal-<perfil>` que ya no correspondan (perfil sin bot, borrado o con el
+    radar apagado). Como en la nocturna, si alguna no se pudo ajustar se lanza un error al final."""
+    ajustes = cargar()
+    deseadas: dict[str, tuple[str, str]] = {}
+    conservadas: set[str] = set()
+    for perfil in perfiles_con_bot():
+        try:
+            cron = _cron_radar(perfil)
+        except ficha.FichaInvalida as e:
+            conservadas.add(nombre_radar(perfil))
+            _avisar_ficha_invalida(perfil, e)
+            continue
+        if cron is not None:
+            deseadas[nombre_radar(perfil)] = (perfil, cron)
+    existentes = {s.schedule_name for s in DBOS.list_schedules(schedule_name_prefix=PREFIJO_RADAR)}
+    existentes.update(nombre_radar(p) for p in ficha.perfiles_con_ficha())
+    fallos: list[str] = []
+    for nombre in sorted(existentes - deseadas.keys() - conservadas):
+        try:
+            DBOS.delete_schedule(nombre)
+        except Exception:
+            log.exception("No se pudo quitar la programación %s", nombre)
+            fallos.append(nombre)
+    for nombre, (perfil, cron) in deseadas.items():
+        try:
+            DBOS.apply_schedules(
+                [
+                    {
+                        "schedule_name": nombre,
+                        "workflow_fn": radar_semanal,
+                        "schedule": cron,
+                        "cron_timezone": ajustes.zona_horaria,
+                        "context": perfil,
+                        "automatic_backfill": False,
+                    }
+                ]
+            )
+        except Exception:
+            log.exception("No se pudo ajustar la programación del radar de %s", perfil)
+            fallos.append(perfil)
+    if fallos:
+        raise RuntimeError(f"Radar sin programar en: {', '.join(fallos)}")

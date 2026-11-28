@@ -94,10 +94,11 @@ def guardar_piezas(competidor_id: int, piezas: list[Pieza]) -> int:
         for p in piezas:
             con.execute(
                 "insert into fabrica.piezas_vigiladas (competidor_id, plataforma, id_externo, url,"
-                " titulo, publicado, vistas, likes, comentarios, perfil)"
-                " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                " titulo, publicado, vistas, likes, comentarios, perfil, descripcion)"
+                " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
                 " on conflict (perfil, plataforma, id_externo) do update set vistas = excluded.vistas,"
                 " likes = excluded.likes, comentarios = excluded.comentarios, titulo = excluded.titulo,"
+                " descripcion = coalesce(nullif(excluded.descripcion, ''), fabrica.piezas_vigiladas.descripcion),"
                 " capturado_en = now()",
                 (
                     competidor_id,
@@ -110,6 +111,7 @@ def guardar_piezas(competidor_id: int, piezas: list[Pieza]) -> int:
                     p.likes,
                     p.comentarios,
                     perfil,
+                    p.descripcion or None,
                 ),
             )
     return len(piezas)
