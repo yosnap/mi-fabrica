@@ -5,24 +5,24 @@
 <h1>Publicaciones</h1>
 {% if error %}<p class="aviso aviso-error" role="alert">{{ error }}</p>{% endif %}
 <nav class="filtros" aria-label="Filtrar por estado">
-  <a class="boton {{ '' if not estado else 'boton-suave' }}" href="/publicaciones" {% if not estado %}aria-current="true"{% endif %}>Todas</a>
-  {% for e in estados %}{% if por_estado.get(e) %}<a class="boton {{ '' if estado == e else 'boton-suave' }}" href="/publicaciones?estado={{ e }}" {% if estado == e %}aria-current="true"{% endif %}>{{ e.replace("_", " ") }} ({{ por_estado[e] }})</a>{% endif %}{% endfor %}
+  <a class="boton {{ '' if not estado else 'boton-suave' }}" href="{{ b }}/publicaciones" {% if not estado %}aria-current="true"{% endif %}>Todas</a>
+  {% for e in estados %}{% if por_estado.get(e) %}<a class="boton {{ '' if estado == e else 'boton-suave' }}" href="{{ b }}/publicaciones?estado={{ e }}" {% if estado == e %}aria-current="true"{% endif %}>{{ e|estado }} ({{ por_estado[e] }})</a>{% endif %}{% endfor %}
 </nav>
 {% if filas %}
-<table>
+<div class="tabla"><table>
   <caption class="solo-lectores">Publicaciones</caption>
   <thead><tr><th scope="col">Red</th><th scope="col">Formato</th><th scope="col">Estado</th><th scope="col">Texto</th><th scope="col">Corrida</th></tr></thead>
   <tbody>
   {% for p in filas %}
     <tr>
       <th scope="row">{{ p.red }}</th><td>{{ p.formato }}</td>
-      <td><span class="etiqueta etiqueta-{{ p.estado }}">{{ p.estado.replace("_", " ") }}</span></td>
+      <td><span class="etiqueta etiqueta-{{ p.estado }}">{{ p.estado|icono }} {{ p.estado|estado }}</span></td>
       <td>{{ p.texto }}{% if p.error %}<br><span class="nota">Error: {{ p.error }}</span>{% endif %}</td>
-      <td><a href="/corridas/{{ p.run_id }}">{{ p.run_id }}</a></td>
+      <td><a href="{{ b }}/corridas/{{ p.run_id }}">{{ p.run_id }}</a></td>
     </tr>
   {% endfor %}
   </tbody>
-</table>
-{{ paginas("/publicaciones", n, total, por_pagina, ("&estado=" ~ estado) if estado else "") }}
+</table></div>
+{{ paginas(b ~ "/publicaciones", n, total, por_pagina, ("&estado=" ~ estado) if estado else "") }}
 {% elif not error %}<p class="nota">No hay publicaciones.</p>{% endif %}
 {% endblock %}

@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block titulo %}Radar{% endblock %}
+{% block contenido %}
+<h1>Radar de la competencia</h1>
+<p class="nota">Las piezas que vigilas, puntuadas esta semana por su encaje con tu público.</p>
+{% set en_pagina = true %}
+{% include "parciales/radar.html" %}
+{% endblock %}

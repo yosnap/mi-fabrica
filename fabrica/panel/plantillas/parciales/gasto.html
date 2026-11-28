@@ -1,0 +1,29 @@
+{% macro tope(total, limite, pct, rotulo) %}
+<div class="gasto-fila">
+  <p><strong>{{ rotulo }}</strong> <span class="cifra">{{ total|usd }}</span></p>
+  {% if limite is not none and pct is not none %}
+  <progress max="100" value="{{ [pct, 100]|min }}" aria-label="{{ rotulo }}: {{ pct }} % del tope">{{ pct }} %</progress>
+  <p class="nota">{{ pct }} % del tope de {{ limite|usd }}</p>
+  {% else %}<p class="nota">Sin tope definido en la ficha del perfil.</p>{% endif %}
+</div>
+{% endmacro %}
+<section class="tarjeta bloque-gasto" aria-labelledby="t-gasto">
+  <h2 id="t-gasto">Gasto</h2>
+  {% if gasto is none %}
+  <p class="aviso aviso-error">No disponible: no se ha podido leer el gasto.</p>
+  {% else %}
+  {{ tope(gasto.total_hoy, gasto.tope_hoy, gasto.pct_hoy, "Hoy") }}
+  {{ tope(gasto.total_semana, gasto.tope_semana, gasto.pct_semana, "Esta semana") }}
+  {% if gasto.semana %}
+  <div class="tabla"><table class="gasto-tabla">
+    <caption class="solo-lectores">Gasto por estación, hoy y en la semana</caption>
+    <thead><tr><th scope="col">Estación</th><th scope="col" class="num">Hoy</th><th scope="col" class="num">Semana</th></tr></thead>
+    <tbody>
+      {% for estacion, total in gasto.semana.items() %}
+      <tr><th scope="row">{{ estacion }}</th><td class="num">{{ gasto.hoy.get(estacion, 0)|usd }}</td><td class="num">{{ total|usd }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="vacio">Todavía no hay gasto registrado esta semana.</p>{% endif %}
+  {% endif %}
+</section>

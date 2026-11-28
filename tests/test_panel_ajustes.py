@@ -106,7 +106,7 @@ def test_la_vista_nunca_incluye_valores_secretos():
         anthropic_api_key="CLAVE-LLM",
         kie_api_key="CLAVE-KIE",
     )
-    texto = str(ajustes.vista(a))
+    texto = str(ajustes.vista(a, "prueba"))
     for secreto in (
         "SECRETO-DB",
         "TOKEN-SECRETO",
@@ -120,7 +120,7 @@ def test_la_vista_nunca_incluye_valores_secretos():
         "postgresql://",
     ):
         assert secreto not in texto
-    assert all(ok for _, ok in ajustes.vista(a)["claves"][:1])
+    assert all(ok for _, ok in ajustes.vista(a, "prueba")["claves"][:1])
 
 
 class Falsa:
@@ -147,7 +147,7 @@ class Falsa:
                 raise RuntimeError("DBOS no lanzado")
 
         return OperacionesAjustes(
-            leer=lambda: ajustes.vista(Settings(**self.estado)),
+            leer=lambda perfil: ajustes.vista(Settings(**self.estado), perfil),
             guardar=guardar,
             actual=lambda clave: self.estado[clave],
             aplicar_programacion=aplicar,
@@ -156,7 +156,7 @@ class Falsa:
     def cliente(self) -> TestClient:
         app = crear_app(
             ajustes=lambda: Settings(),
-            estado=lambda a: {"version": "x"},
+            estado=lambda a, p: {"version": "x"},
             operaciones_ajustes=self.op(),
         )
         return TestClient(app, base_url="http://127.0.0.1:8742", follow_redirects=False)
@@ -168,7 +168,7 @@ def f():
 
 
 def test_la_pagina_muestra_interruptores_datos_claves_e_historial(f):
-    r = f.cliente().get("/ajustes")
+    r = f.cliente().get("/p/prueba/ajustes")
     assert r.status_code == 200
     for texto in (
         "Corrida nocturna",
@@ -179,7 +179,7 @@ def test_la_pagina_muestra_interruptores_datos_claves_e_historial(f):
         "Todavía no has cambiado nada",
     ):
         assert texto in r.text
-    assert "/ajustes/corrida_nocturna_activa/confirmar?valor=on" in r.text
+    assert "/p/prueba/ajustes/corrida_nocturna_activa/confirmar?valor=on" in r.text
     assert "confirmar?valor=programar" in r.text and "confirmar?valor=borrador" not in r.text
 
 
@@ -192,7 +192,7 @@ def test_la_confirmacion_explica_que_pasa_y_no_cambia_nada(f):
         ("shorts_automaticos", "on", "generará shorts"),
         ("producir_aunque_no_pase", "on", "se producirá igualmente"),
     ):
-        r = c.get(f"/ajustes/{clave}/confirmar?valor={valor}")
+        r = c.get(f"/p/prueba/ajustes/{clave}/confirmar?valor={valor}")
         assert r.status_code == 200 and frase in r.text, (clave, valor)
     assert f.guardados == [] and f.aplicadas == 0
 
@@ -200,12 +200,12 @@ def test_la_confirmacion_explica_que_pasa_y_no_cambia_nada(f):
 @pytest.mark.parametrize(
     "ruta",
     [
-        "/ajustes/database_url/confirmar?valor=on",
-        "/ajustes/telegram_bot_token/confirmar?valor=on",
-        "/ajustes/publicacion_modo/confirmar?valor=on",  # valor que no corresponde al ajuste
-        "/ajustes/shorts_automaticos/confirmar?valor=programar",
-        "/ajustes/shorts_automaticos/confirmar?valor=",
-        "/ajustes/shorts_automaticos/confirmar",
+        "/p/prueba/ajustes/database_url/confirmar?valor=on",
+        "/p/prueba/ajustes/telegram_bot_token/confirmar?valor=on",
+        "/p/prueba/ajustes/publicacion_modo/confirmar?valor=on",  # valor que no corresponde al ajuste
+        "/p/prueba/ajustes/shorts_automaticos/confirmar?valor=programar",
+        "/p/prueba/ajustes/shorts_automaticos/confirmar?valor=",
+        "/p/prueba/ajustes/shorts_automaticos/confirmar",
     ],
 )
 def test_la_confirmacion_rechaza_lo_que_no_se_puede_cambiar(f, ruta):
@@ -215,20 +215,20 @@ def test_la_confirmacion_rechaza_lo_que_no_se_puede_cambiar(f, ruta):
 
 def test_cambiar_un_interruptor_lo_guarda_y_solo_la_nocturna_toca_la_programacion(f):
     c = f.cliente()
-    r = c.post("/ajustes/shorts_automaticos", content="valor=on", headers=FORM)
+    r = c.post("/p/prueba/ajustes/shorts_automaticos", content="valor=on", headers=FORM)
     assert (
-        r.headers["location"] == "/ajustes?aviso=hecho"
+        r.headers["location"] == "/p/prueba/ajustes?aviso=hecho"
         and f.guardados == [("shorts_automaticos", True)]
         and f.aplicadas == 0
     )
-    r = c.post("/ajustes/publicacion_modo", content="valor=programar", headers=FORM)
+    r = c.post("/p/prueba/ajustes/publicacion_modo", content="valor=programar", headers=FORM)
     assert f.guardados[-1] == ("publicacion_modo", "programar") and f.aplicadas == 0
-    r = c.post("/ajustes/corrida_nocturna_activa", content="valor=on", headers=FORM)
+    r = c.post("/p/prueba/ajustes/corrida_nocturna_activa", content="valor=on", headers=FORM)
     assert r.headers["location"].endswith("hecho") and f.aplicadas == 1
 
 
 def test_poner_lo_que_ya_estaba_no_escribe_nada(f):
-    r = f.cliente().post("/ajustes/shorts_automaticos", content="valor=off", headers=FORM)
+    r = f.cliente().post("/p/prueba/ajustes/shorts_automaticos", content="valor=off", headers=FORM)
     assert r.headers["location"].endswith("igual") and f.guardados == []
 
 
@@ -244,26 +244,28 @@ def test_poner_lo_que_ya_estaba_no_escribe_nada(f):
     ],
 )
 def test_no_se_puede_cambiar_lo_que_no_es_un_interruptor(f, clave, cuerpo):
-    r = f.cliente().post(f"/ajustes/{clave}", content=cuerpo, headers=FORM)
+    r = f.cliente().post(f"/p/prueba/ajustes/{clave}", content=cuerpo, headers=FORM)
     assert r.headers["location"].endswith("invalido") and f.guardados == [] and f.aplicadas == 0
 
 
 def test_si_no_se_puede_aplicar_la_programacion_avisa_pero_queda_guardado(f):
     f.falla_aplicar = True
-    r = f.cliente().post("/ajustes/corrida_nocturna_activa", content="valor=on", headers=FORM)
+    r = f.cliente().post(
+        "/p/prueba/ajustes/corrida_nocturna_activa", content="valor=on", headers=FORM
+    )
     assert r.headers["location"].endswith("sinaplicar") and f.guardados == [
         ("corrida_nocturna_activa", True)
     ]
-    assert "al reiniciar" in f.cliente().get("/ajustes?aviso=sinaplicar").text
+    assert "al reiniciar" in f.cliente().get("/p/prueba/ajustes?aviso=sinaplicar").text
 
 
 def test_un_fallo_al_guardar_no_da_500(f):
     op = f.op()
     op.guardar = lambda c, v: (_ for _ in ()).throw(OSError("disco lleno"))
-    app = crear_app(ajustes=lambda: Settings(), estado=lambda a: {}, operaciones_ajustes=op)
+    app = crear_app(ajustes=lambda: Settings(), estado=lambda a, p: {}, operaciones_ajustes=op)
     c = TestClient(app, base_url="http://127.0.0.1:8742", follow_redirects=False)
     assert (
-        c.post("/ajustes/shorts_automaticos", content="valor=on", headers=FORM)
+        c.post("/p/prueba/ajustes/shorts_automaticos", content="valor=on", headers=FORM)
         .headers["location"]
         .endswith("error")
     )
@@ -274,7 +276,7 @@ def test_los_cambios_rechazan_envios_de_otras_webs(f):
     for cabeceras in ({"sec-fetch-site": "cross-site"}, {"origin": "https://malvado.example"}):
         assert (
             c.post(
-                "/ajustes/corrida_nocturna_activa",
+                "/p/prueba/ajustes/corrida_nocturna_activa",
                 content="valor=on",
                 headers={**FORM, **cabeceras},
             ).status_code
@@ -288,24 +290,24 @@ def test_de_principio_a_fin_con_el_fichero_real_y_la_programacion_simulada(f, mo
     monkeypatch.setattr(ajustes, "_aplicar_programacion", lambda: llamadas.append(1))
     app = crear_app(
         ajustes=lambda: Settings(),
-        estado=lambda a: {},
+        estado=lambda a, p: {},
         operaciones_ajustes=OperacionesAjustes(aplicar_programacion=lambda: llamadas.append(1)),
     )
     c = TestClient(app, base_url="http://127.0.0.1:8742", follow_redirects=False)
     assert (
-        c.post("/ajustes/corrida_nocturna_activa", content="valor=on", headers=FORM)
+        c.post("/p/prueba/ajustes/corrida_nocturna_activa", content="valor=on", headers=FORM)
         .headers["location"]
         .endswith("hecho")
     )
     assert cargar().corrida_nocturna_activa is True and llamadas == [1]
-    pagina = c.get("/ajustes").text
+    pagina = c.get("/p/prueba/ajustes").text
     assert (
         "Activado" in pagina
         and "elegido en el panel" in pagina
         and "corrida_nocturna_activa" in pagina
     )
     assert (
-        c.post("/ajustes/corrida_nocturna_activa", content="valor=off", headers=FORM)
+        c.post("/p/prueba/ajustes/corrida_nocturna_activa", content="valor=off", headers=FORM)
         .headers["location"]
         .endswith("hecho")
     )

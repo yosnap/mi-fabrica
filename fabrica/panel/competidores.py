@@ -10,6 +10,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
+from fabrica.panel import consultas
 from fabrica.panel.lectura import Lecturas
 from fabrica.panel.tareas import Tareas
 from fabrica.settings import Settings
@@ -31,34 +32,40 @@ AVISOS = {
 PLATAFORMAS = {"x": "X", "instagram": "Instagram"}
 
 
-def _real_detalle() -> list[dict]:
+def _real_decidir(perfil: str, competidor_id: int, estado: str) -> bool:
+    from fabrica.perfiles.ficha import en_perfil
     from fabrica.vigilancia import repositorio
 
-    return repositorio.detalle()
+    with en_perfil(perfil):
+        return repositorio.decidir(competidor_id, estado)
 
 
-def _real_decidir(competidor_id: int, estado: str) -> bool:
+def _real_dejar(perfil: str, competidor_id: int) -> bool:
+    from fabrica.perfiles.ficha import en_perfil
     from fabrica.vigilancia import repositorio
 
-    return repositorio.decidir(competidor_id, estado)
+    with en_perfil(perfil):
+        # `dejar` no filtra por perfil: un competidor de otro perfil no se toca.
+        if repositorio.es_de_otro_perfil(competidor_id):
+            return False
+        return repositorio.dejar(competidor_id)
 
 
-def _real_dejar(competidor_id: int) -> bool:
-    from fabrica.vigilancia import repositorio
-
-    return repositorio.dejar(competidor_id)
-
-
-def _real_anadir(plataforma: str, usuario: str) -> str:
+def _real_anadir(perfil: str, plataforma: str, usuario: str) -> str:
+    from fabrica.perfiles.ficha import en_perfil
     from fabrica.vigilancia.servicio import anadir_cuenta
 
-    return anadir_cuenta(plataforma, usuario)
+    with en_perfil(perfil):
+        return anadir_cuenta(plataforma, usuario)
 
 
-def _real_revisar(a: Settings) -> str:
+def _real_revisar(perfil: str, a: Settings) -> str:
+    from fabrica.perfiles.ficha import en_perfil
     from fabrica.vigilancia.servicio import revisar_competidores
 
-    return revisar_competidores(a)
+    # Se ejecuta en el hilo de la tarea: el perfil se fija aquí, no en quien la lanza.
+    with en_perfil(perfil):
+        return revisar_competidores(a)
 
 
 def _real_flojas(filas: list[dict]) -> dict[str, str]:
@@ -76,22 +83,26 @@ def _real_flojas(filas: list[dict]) -> dict[str, str]:
 class Operaciones:
     """Lo que el panel puede hacer con los competidores; los tests lo sustituyen sin tocar la base."""
 
-    detalle: Callable[[], list[dict]] = _real_detalle
-    decidir: Callable[[int, str], bool] = _real_decidir
-    dejar: Callable[[int], bool] = _real_dejar
-    anadir: Callable[[str, str], str] = _real_anadir
-    revisar: Callable[[Settings], str] = _real_revisar
+    detalle: Callable[[str], list[dict]] = consultas.competidores
+    decidir: Callable[[str, int, str], bool] = _real_decidir
+    dejar: Callable[[str, int], bool] = _real_dejar
+    anadir: Callable[[str, str, str], str] = _real_anadir
+    revisar: Callable[[str, Settings], str] = _real_revisar
     flojas: Callable[[list[dict]], dict[str, str]] = _real_flojas
-    tareas: Tareas = field(default_factory=Tareas)
+    tareas: dict[str, Tareas] = field(default_factory=dict)
     lecturas: Lecturas = field(default_factory=Lecturas)
+
+    def tareas_de(self, perfil: str) -> Tareas:
+        """Cada perfil tiene sus tareas: la revisión de uno no bloquea ni enseña su resultado a otro."""
+        return self.tareas.setdefault(perfil, Tareas())
 
 
 def _aviso(codigo: str | None) -> tuple[str, str] | None:
     return AVISOS.get(codigo or "")
 
 
-def _volver(codigo: str) -> RedirectResponse:
-    return RedirectResponse(f"/competidores?aviso={codigo}", status_code=303)
+def _volver(perfil: str, codigo: str) -> RedirectResponse:
+    return RedirectResponse(f"/p/{perfil}/competidores?aviso={codigo}", status_code=303)
 
 
 def crear_router(
@@ -100,9 +111,9 @@ def crear_router(
     r = APIRouter()
 
     @r.get("/competidores", response_class=HTMLResponse)
-    def lista(request: Request, aviso: str | None = None):
+    def lista(request: Request, perfil: str, aviso: str | None = None):
         try:
-            filas = op.lecturas.obtener("competidores", op.detalle)
+            filas = op.lecturas.obtener((perfil, "competidores"), lambda: op.detalle(perfil))
             flojas = op.flojas(filas)
             error = None
         except Exception as e:  # noqa: BLE001 - sin base la página avisa en vez de dar un 500
@@ -121,21 +132,23 @@ def crear_router(
                 "flojas": flojas,
                 "error": error,
                 "aviso": _aviso(aviso),
-                "en_curso": op.tareas.en_curso,
-                "ultimo": op.tareas.ultimo,
+                "en_curso": op.tareas_de(perfil).en_curso,
+                "ultimo": op.tareas_de(perfil).ultimo,
                 "plataformas": PLATAFORMAS,
             },
         )
 
     @r.get("/competidores/{competidor_id}/confirmar/{accion}", response_class=HTMLResponse)
-    def confirmar(request: Request, competidor_id: int, accion: str):
+    def confirmar(request: Request, perfil: str, competidor_id: int, accion: str):
         if accion not in CON_CONFIRMACION:
             return HTMLResponse("No existe esa acción.", status_code=404)
         try:
             competidor = next(
                 (
                     f
-                    for f in op.lecturas.obtener("competidores", op.detalle)
+                    for f in op.lecturas.obtener(
+                        (perfil, "competidores"), lambda: op.detalle(perfil)
+                    )
                     if f["id"] == competidor_id
                 ),
                 None,
@@ -143,7 +156,7 @@ def crear_router(
         except Exception:  # noqa: BLE001
             competidor = None
         if competidor is None:
-            return _volver("nohecho")
+            return _volver(perfil, "nohecho")
         return plantillas.TemplateResponse(
             request,
             "confirmar.html",
@@ -151,46 +164,48 @@ def crear_router(
         )
 
     @r.post("/competidores/revisar")
-    def revisar() -> RedirectResponse:
+    def revisar(perfil: str) -> RedirectResponse:
         a = ajustes()
-        lanzada = op.tareas.lanzar("revisión de competidores", lambda: op.revisar(a))
-        return _volver("revision" if lanzada else "ocupado")
+        lanzada = op.tareas_de(perfil).lanzar(
+            "revisión de competidores", lambda: op.revisar(perfil, a)
+        )
+        return _volver(perfil, "revision" if lanzada else "ocupado")
 
     @r.post("/competidores/anadir")
-    async def anadir(request: Request) -> RedirectResponse:
+    async def anadir(request: Request, perfil: str) -> RedirectResponse:
         datos = parse_qs((await request.body()).decode("utf-8", "replace"))
         plataforma = (datos.get("plataforma") or [""])[0]
         usuario = (datos.get("usuario") or [""])[0]
         if plataforma not in PLATAFORMAS or not usuario.strip():
-            return _volver("invalido")
+            return _volver(perfil, "invalido")
         from fabrica.vigilancia.modelos import ErrorFuente
         from fabrica.vigilancia.servicio import CuentaYaExiste
 
         try:
-            op.anadir(plataforma, usuario)
+            op.anadir(perfil, plataforma, usuario)
         except CuentaYaExiste:
-            return _volver("yaexiste")
+            return _volver(perfil, "yaexiste")
         except ErrorFuente:
-            return _volver("invalido")
+            return _volver(perfil, "invalido")
         except Exception:
             log.exception("No se pudo añadir la cuenta")
-            return _volver("error")
+            return _volver(perfil, "error")
         op.lecturas.invalidar()
-        return _volver("anadido")
+        return _volver(perfil, "anadido")
 
     @r.post("/competidores/{competidor_id}/{accion}")
-    def accionar(competidor_id: int, accion: str) -> RedirectResponse:
+    def accionar(perfil: str, competidor_id: int, accion: str) -> RedirectResponse:
         if accion not in ACCIONES:
-            return _volver("nohecho")
+            return _volver(perfil, "nohecho")
         try:
             if accion == "dejar":
-                hecho = op.dejar(competidor_id)
+                hecho = op.dejar(perfil, competidor_id)
             else:
-                hecho = op.decidir(competidor_id, ACCIONES[accion])  # type: ignore[arg-type]
+                hecho = op.decidir(perfil, competidor_id, ACCIONES[accion])  # type: ignore[arg-type]
         except Exception:
             log.exception("No se pudo cambiar el competidor %s", competidor_id)
             hecho = False
         op.lecturas.invalidar()
-        return _volver("hecho" if hecho else "nohecho")
+        return _volver(perfil, "hecho" if hecho else "nohecho")
 
     return r

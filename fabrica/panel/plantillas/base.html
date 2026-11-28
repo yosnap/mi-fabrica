@@ -1,34 +1,79 @@
 <!doctype html>
-<html lang="es">
+<html lang="es"{% if tema %} data-tema="{{ tema }}"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block titulo %}Panel{% endblock %} · Fábrica CodeIA</title>
+  <title>{% block titulo %}Panel{% endblock %}{% if marca_perfil %} · {{ marca_perfil.nombre }}{% endif %}</title>
   <link rel="stylesheet" href="/estaticos/panel.css">
+  {% if perfil %}<link rel="stylesheet" href="{{ b }}/marca.css">{% endif %}
   {% block cabecera_extra %}{% endblock %}
 </head>
 <body>
+  {% set grupo_de = {
+    "inicio": "inicio", "por_aprobar": "por_aprobar", "ajustes": "ajustes",
+    "corridas": "produccion", "publicaciones": "produccion",
+    "radar": "mercado", "competidores": "mercado", "piezas": "mercado", "ideas": "mercado", "senales": "mercado"
+  } %}
+  {% set grupo_nav = grupo_de.get(pagina, "") %}
+  {% set esta_url = request.url.path ~ (("?" ~ request.url.query) if request.url.query else "") %}
   <a class="saltar" href="#contenido">Saltar al contenido</a>
   <header class="cabecera">
-    <img src="/estaticos/logo-codeia.png" alt="" width="40" height="40">
-    <p class="marca">Fábrica CodeIA</p>
-    {% if request.state.sesion %}<nav aria-label="Principal">
+    <div class="cabecera-fila">
+      {% if marca_perfil and marca_perfil.logo %}<img src="{{ b }}/logo" alt="" width="40" height="40">{% endif %}
+      <p class="marca">{{ marca_perfil.nombre if marca_perfil else "Fábrica" }}</p>
+      {% if request.state.sesion %}
+      <div class="herramientas">
+        {% if perfiles|length > 1 %}
+        <form method="get" action="/perfil" class="selector-perfil">
+          <label for="selector-perfil">Perfil</label>
+          <select id="selector-perfil" name="perfil">
+            {% for p in perfiles %}<option value="{{ p }}"{% if p == perfil %} selected{% endif %}>{{ p }}</option>{% endfor %}
+          </select>
+          <button type="submit" class="boton boton-suave">Cambiar</button>
+        </form>
+        {% endif %}
+        <nav class="tema" aria-label="Tema">
+          <a href="/tema?valor=auto&amp;volver={{ esta_url|urlencode }}"{% if not tema %} aria-current="true"{% endif %}>Auto</a>
+          <a href="/tema?valor=claro&amp;volver={{ esta_url|urlencode }}"{% if tema == "claro" %} aria-current="true"{% endif %}>Claro</a>
+          <a href="/tema?valor=oscuro&amp;volver={{ esta_url|urlencode }}"{% if tema == "oscuro" %} aria-current="true"{% endif %}>Oscuro</a>
+        </nav>
+        {% if request.state.exigido %}<form method="post" action="/salir" class="salir"><button type="submit" class="boton boton-suave">Salir</button></form>{% endif %}
+      </div>
+      {% endif %}
+    </div>
+    {% if request.state.sesion and perfil %}
+    <nav class="principal" aria-label="Principal">
       <ul>
-        <li><a href="/" {% if pagina == "inicio" %}aria-current="page"{% endif %}>Estado</a></li>
-        <li><a href="/corridas" {% if pagina == "corridas" %}aria-current="page"{% endif %}>Corridas</a></li>
-        <li><a href="/publicaciones" {% if pagina == "publicaciones" %}aria-current="page"{% endif %}>Publicaciones</a></li>
-        <li><a href="/competidores" {% if pagina == "competidores" %}aria-current="page"{% endif %}>Competidores</a></li>
-        <li><a href="/piezas" {% if pagina == "piezas" %}aria-current="page"{% endif %}>Piezas</a></li>
-        <li><a href="/ideas" {% if pagina == "ideas" %}aria-current="page"{% endif %}>Ideas</a></li>
-        <li><a href="/senales" {% if pagina == "senales" %}aria-current="page"{% endif %}>Señales</a></li>
-        <li><a href="/ajustes" {% if pagina == "ajustes" %}aria-current="page"{% endif %}>Ajustes</a></li>
+        <li><a href="{{ b }}/"{% if grupo_nav == "inicio" %} aria-current="page"{% endif %}>Inicio</a></li>
+        <li><a href="{{ b }}/por-aprobar"{% if grupo_nav == "por_aprobar" %} aria-current="page"{% endif %}>Por aprobar</a></li>
+        <li><a href="{{ b }}/corridas"{% if grupo_nav == "produccion" %} aria-current="page"{% endif %}>Producción</a></li>
+        <li><a href="{{ b }}/radar"{% if grupo_nav == "mercado" %} aria-current="page"{% endif %}>Mercado</a></li>
+        <li><a href="{{ b }}/ajustes"{% if grupo_nav == "ajustes" %} aria-current="page"{% endif %}>Ajustes</a></li>
       </ul>
     </nav>
-    {% if request.state.exigido %}<form method="post" action="/salir" class="salir"><button type="submit" class="boton boton-suave">Salir</button></form>{% endif %}{% endif %}
+    {% endif %}
   </header>
+  {% if request.state.sesion and perfil and grupo_nav in ("produccion", "mercado") %}
+  <div class="subnav">
+    <nav aria-label="{{ 'Producción' if grupo_nav == 'produccion' else 'Mercado' }}">
+      <ul>
+        {% if grupo_nav == "produccion" %}
+        <li><a href="{{ b }}/corridas"{% if pagina == "corridas" %} aria-current="page"{% endif %}>Corridas</a></li>
+        <li><a href="{{ b }}/publicaciones"{% if pagina == "publicaciones" %} aria-current="page"{% endif %}>Publicaciones</a></li>
+        {% else %}
+        <li><a href="{{ b }}/radar"{% if pagina == "radar" %} aria-current="page"{% endif %}>Radar</a></li>
+        <li><a href="{{ b }}/competidores"{% if pagina == "competidores" %} aria-current="page"{% endif %}>Competidores</a></li>
+        <li><a href="{{ b }}/piezas"{% if pagina == "piezas" %} aria-current="page"{% endif %}>Piezas</a></li>
+        <li><a href="{{ b }}/ideas"{% if pagina == "ideas" %} aria-current="page"{% endif %}>Ideas</a></li>
+        <li><a href="{{ b }}/senales"{% if pagina == "senales" %} aria-current="page"{% endif %}>Señales</a></li>
+        {% endif %}
+      </ul>
+    </nav>
+  </div>
+  {% endif %}
   <main id="contenido" tabindex="-1">
     {% block contenido %}{% endblock %}
   </main>
-  <footer class="pie">Solo en este ordenador{% if datos is defined %} · versión {{ datos.version }}{% endif %}</footer>
+  <footer class="pie">Solo en este ordenador{% if datos is defined and datos %} · versión {{ datos.version }}{% endif %}</footer>
 </body>
 </html>

@@ -42,13 +42,13 @@ def servidor(tmp_path):
         puerto = s.getsockname()[1]
     decididos = []
     ops = Operaciones(
-        detalle=lambda: FILAS,
-        decidir=lambda i, e: decididos.append((i, e)) or True,
+        detalle=lambda pf: FILAS,
+        decidir=lambda pf, i, e: decididos.append((i, e)) or True,
         flojas=lambda f: {},
     )
     app = crear_app(
         ajustes=lambda: Settings(),
-        estado=lambda a: {"version": "x"},
+        estado=lambda a, p: {"version": "x"},
         competidores=ops,
         acceso=Acceso(exigido=True, fichero=fichero),
     )
@@ -70,7 +70,7 @@ def test_entrar_aprobar_y_salir_con_un_navegador_real(servidor):
     with sync_playwright() as p:
         navegador = p.chromium.launch()
         pagina = navegador.new_page()
-        pagina.goto(base + "/competidores")
+        pagina.goto(base + "/p/prueba/competidores")
         assert pagina.url.endswith("/entrar")  # sin sesión no se ve nada
 
         pagina.fill("#clave", "contraseña-equivocada")
@@ -83,13 +83,13 @@ def test_entrar_aprobar_y_salir_con_un_navegador_real(servidor):
             pagina.url == base + "/"
         )  # el formulario de entrada llega al servidor desde el navegador
 
-        pagina.goto(base + "/competidores")
+        pagina.goto(base + "/p/prueba/competidores")
         pagina.click("button:has-text('Aprobar')")
         assert decididos == [(7, "aprobado")]  # el POST del botón también pasa el filtro de origen
-        assert pagina.url.startswith(base + "/competidores?aviso=hecho")
+        assert pagina.url.startswith(base + "/p/prueba/competidores?aviso=hecho")
 
         pagina.click("button:has-text('Salir')")
         assert pagina.url.endswith("/entrar")
-        pagina.goto(base + "/competidores")
+        pagina.goto(base + "/p/prueba/competidores")
         assert pagina.url.endswith("/entrar")
         navegador.close()
