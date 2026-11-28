@@ -5,7 +5,7 @@
 <p class="nota"><a href="{{ b }}/corridas">Volver a todas las corridas</a></p>
 <h1>{{ c.angulo.titulo if c.angulo else c.id }}</h1>
 <p class="nota">{{ c.id }} · <span class="etiqueta etiqueta-{{ c.estado }}">{{ c.estado|icono }} {{ c.estado|estado }}</span> · inicio {{ c.inicio|fecha(true) }}{% if c.fin %} · fin {{ c.fin|fecha(true) }}{% endif %}</p>
-{% if aviso %}<p class="aviso aviso-{{ aviso[0] }}" role="status">{{ aviso[1] }}</p>{% endif %}
+{% if aviso %}<p class="aviso aviso-{{ aviso[0] }}">{{ aviso[1] }}</p>{% endif %}
 
 {% if esperando %}
 <section class="barra-acciones" aria-label="Decisión">

@@ -1,7 +1,7 @@
 <section class="tarjeta bloque-pendiente" aria-labelledby="t-pendiente">
   <h2 id="t-pendiente">Por aprobar</h2>
   {% if pendiente is none %}
-  <p class="aviso aviso-error" role="status">No disponible: no se ha podido leer lo pendiente.</p>
+  <p class="aviso aviso-error">No disponible: no se ha podido leer lo pendiente.</p>
   {% elif not pendiente.corridas and not pendiente.ideas %}
   <p class="vacio">No hay nada esperando tu decisión.</p>
   {% else %}

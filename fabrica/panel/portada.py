@@ -17,6 +17,7 @@ Solo lee: nada se escribe en la base ni fuera del repositorio.
 
 import logging
 from collections.abc import Callable
+from contextvars import ContextVar
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -30,6 +31,8 @@ BLOQUES = ("pendiente", "salud", "gasto", "radar")
 MAX_PENDIENTES = 5
 ESTADO_ESPERA = "esperando_aprobacion"
 Fuente = Callable[[str, Settings, datetime], Any]
+# Mientras una portada se lee con la base caída, `_salud` no la consulta (solo `ultima` depende de ella).
+_base_caida: ContextVar[bool] = ContextVar("base_caida", default=False)
 
 
 def inicio_de_hoy(ahora: datetime) -> datetime:
@@ -83,9 +86,9 @@ def _pendiente(perfil: str, a: Settings, ahora: datetime, maximo: int = MAX_PEND
 
 def proxima_ejecucion(cron: str, zona: str, ahora: datetime) -> datetime | None:
     """Próxima vez que salta un cron en esa zona; `None` si no se puede calcular."""
-    try:
-        from croniter import croniter  # dependencia de dbos: solo sirve para mostrar la fecha
+    from croniter import croniter  # un fallo de importación debe verse, no degradar en silencio
 
+    try:
         return croniter(cron, ahora.astimezone(ZoneInfo(zona))).get_next(datetime)
     except Exception as e:  # noqa: BLE001
         log.warning("El panel no pudo calcular la próxima ejecución de %r: %s", cron, e)
@@ -118,12 +121,17 @@ def _salud(perfil: str, a: Settings, ahora: datetime) -> dict:
     from fabrica.estado.repositorio import conexion
     from fabrica.panel.datos import bot_de_perfil
 
-    with conexion() as con:
-        fila = con.execute(
-            "select run_id, estado, iniciado from fabrica.runs where perfil = %s"
-            " order by iniciado desc limit 1",
-            (perfil,),
-        ).fetchone()
+    fila = None
+    if not _base_caida.get():
+        try:
+            with conexion() as con:
+                fila = con.execute(
+                    "select run_id, estado, iniciado from fabrica.runs where perfil = %s"
+                    " order by iniciado desc limit 1",
+                    (perfil,),
+                ).fetchone()
+        except Exception as e:  # noqa: BLE001 - sin base el bot y las programaciones se siguen viendo
+            log.warning("El panel no pudo leer la última corrida de %s: %s", perfil, e)
     try:
         proximas = _proximas(perfil, ahora)
     except Exception as e:  # noqa: BLE001 - sin programaciones el resto de la salud se sigue viendo
@@ -209,28 +217,63 @@ FUENTES: dict[str, Fuente] = {
 }
 
 
+def probar_base() -> None:
+    """Una conexión mínima: falla (tras los reintentos de `conexion`) si la base no responde."""
+    from fabrica.estado.repositorio import conexion
+
+    with conexion() as con:
+        con.execute("select 1")
+
+
 class Portada:
-    """Lee los cuatro bloques con caché corta por bloque: uno lento o caído no frena a los otros."""
+    """Lee los cuatro bloques con caché corta por bloque: uno lento o caído no frena a los otros.
+
+    Antes de leer los bloques que usan la base se comprueba una sola vez que está viva; si no lo está,
+    esos bloques degradan al instante en vez de reintentar la conexión cada uno.
+    """
 
     def __init__(
         self,
         fuentes: dict[str, Fuente] | None = None,
         reloj: Callable[[], datetime] | None = None,
+        base: Callable[[], None] = probar_base,
     ) -> None:
         self.fuentes = {**FUENTES, **(fuentes or {})}
         self._reloj = reloj
+        self._base = base
         self._lecturas = {b: Lecturas() for b in BLOQUES}
+        self._estado_base = Lecturas()
 
     def invalidar(self) -> None:
         for lectura in self._lecturas.values():
             lectura.invalidar()
+        self._estado_base.invalidar()
+
+    def _base_viva(self, perfil: str) -> bool:
+        try:
+            self._estado_base.obtener((perfil, "base"), self._base)
+        except Exception as e:  # noqa: BLE001
+            log.warning("El panel no pudo conectar con la base: %s", e)
+            return False
+        return True
 
     def resumen(self, perfil: str, a: Settings) -> dict[str, Any]:
         ahora = self._reloj() if self._reloj else datetime.now(UTC)
         ahora = ahora.astimezone(ZoneInfo(a.zona_horaria))
         salida: dict[str, Any] = {}
+        base_viva: bool | None = None  # se comprueba la primera vez que un bloque la necesita
         for bloque in BLOQUES:
             fuente = self.fuentes[bloque]
+            usa_base = (
+                fuente is FUENTES[bloque]
+            )  # una fuente sustituida no pasa por la base del panel
+            if usa_base and base_viva is None:
+                base_viva = self._base_viva(perfil)
+            caida = usa_base and base_viva is False
+            if caida and bloque != "salud":
+                salida[bloque] = None
+                continue
+            token = _base_caida.set(caida)
             try:
                 salida[bloque] = self._lecturas[bloque].obtener(
                     (perfil, bloque), lambda f=fuente: f(perfil, a, ahora)
@@ -238,4 +281,6 @@ class Portada:
             except Exception as e:  # noqa: BLE001 - un bloque roto no debe dejar la portada en blanco
                 log.warning("El panel no pudo leer el bloque %s de %s: %s", bloque, perfil, e)
                 salida[bloque] = None
+            finally:
+                _base_caida.reset(token)
         return salida

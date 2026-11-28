@@ -343,13 +343,14 @@ def test_lecturas_guarda_un_rato_y_frena_tras_un_fallo():
         raise RuntimeError("lenta")
 
     with pytest.raises(RuntimeError):
-        lecturas.obtener("b", rota)
+        lecturas.obtener(("p", "b"), rota)
     n = len(llamadas)
-    with pytest.raises(RuntimeError):  # otra clave: falla al momento, sin volver a la base
-        lecturas.obtener("c", leer)
+    with pytest.raises(RuntimeError):  # otra clave del mismo perfil: falla al momento
+        lecturas.obtener(("p", "c"), leer)
     assert len(llamadas) == n
+    assert lecturas.obtener(("q", "c"), leer) == "dato"  # otro perfil no se frena
     reloj[0] += VIDA_FALLO + 1
-    assert lecturas.obtener("c", leer) == "dato"
+    assert lecturas.obtener(("p", "c"), leer) == "dato"
 
 
 def test_un_short_solo_admite_aprobar_o_rechazar(f):
@@ -520,3 +521,16 @@ def test_la_decision_va_firmada_con_el_autor_de_la_ficha(monkeypatch):
     monkeypatch.setattr("fabrica.panel.corridas.autor_de", lambda perfil: "Ana")
     _enviar(RUN, "aprobado", "prueba")
     assert capturado["m"]["por"] == "Ana"
+
+
+def test_un_short_de_otro_perfil_no_se_decide_ni_se_envia(f):
+    ajeno = "short-2026-11-09-7"
+    consultadas = []
+
+    def estado(p, r):  # el filtro por perfil de la consulta no devuelve nada para un short ajeno
+        consultadas.append((p, r))
+
+    c = f.cliente(estado=estado)
+    r = c.post(f"/p/prueba/corridas/{ajeno}/decision/aprobado")
+    assert r.status_code == 303 and r.headers["location"].endswith("?aviso=noespera")
+    assert consultadas == [("prueba", ajeno)] and f.enviadas == []

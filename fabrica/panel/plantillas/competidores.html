@@ -28,7 +28,7 @@
 {% block contenido %}
 <h1>Competidores</h1>
 
-{% if aviso %}<p class="aviso aviso-{{ aviso[0] }}" role="status">{{ aviso[1] }}</p>{% endif %}
+{% if aviso %}<p class="aviso aviso-{{ aviso[0] }}">{{ aviso[1] }}</p>{% endif %}
 {% if error %}<p class="aviso aviso-error" role="alert">{{ error }}</p>{% endif %}
 
 <section class="barra-acciones" aria-label="Acciones generales">
@@ -38,7 +38,7 @@
   <p class="nota">Busca cuentas nuevas en la web y en los enlaces de YouTube, y avisa de las que flojean. Las nuevas aparecen abajo, por decidir.</p>
 </section>
 
-{% if en_curso %}<p class="aviso aviso-ok" role="status">En marcha: {{ en_curso }}. Puede tardar unos minutos: <a href="{{ b }}/competidores">actualizar la página</a> para ver el resultado.</p>
+{% if en_curso %}<p class="aviso aviso-ok">En marcha: {{ en_curso }}. Puede tardar unos minutos: <a href="{{ b }}/competidores">actualizar la página</a> para ver el resultado.</p>
 {% elif ultimo %}<section aria-labelledby="t-ultimo"><h2 id="t-ultimo">Última revisión ({{ ultimo.terminada|fecha(true) }})</h2><pre class="resultado {{ 'resultado-error' if ultimo.fallo }}">{{ ultimo.texto }}</pre></section>{% endif %}
 
 <section aria-labelledby="t-propuestos">

@@ -10,7 +10,7 @@
 <section class="tarjeta bloque-gasto" aria-labelledby="t-gasto">
   <h2 id="t-gasto">Gasto</h2>
   {% if gasto is none %}
-  <p class="aviso aviso-error" role="status">No disponible: no se ha podido leer el gasto.</p>
+  <p class="aviso aviso-error">No disponible: no se ha podido leer el gasto.</p>
   {% else %}
   {{ tope(gasto.total_hoy, gasto.tope_hoy, gasto.pct_hoy, "Hoy") }}
   {{ tope(gasto.total_semana, gasto.tope_semana, gasto.pct_semana, "Esta semana") }}

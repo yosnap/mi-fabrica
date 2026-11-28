@@ -48,7 +48,7 @@ def _ficha_de(perfil: str) -> ficha.Ficha | None:
 def _ruta_logo(perfil: str, f: ficha.Ficha | None) -> Path | None:
     if f is None or f.marca is None or not f.marca.logo:
         return None
-    carpeta = ficha.carpeta(perfil)
+    carpeta = ficha.carpeta(perfil).resolve()
     ruta = (carpeta / f.marca.logo).resolve()
     return ruta if ruta.parent == carpeta and ruta.is_file() else None
 

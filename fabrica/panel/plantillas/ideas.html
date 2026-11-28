@@ -4,7 +4,7 @@
 {% block contenido %}
 <h1>Ideas de contenido</h1>
 <p class="nota">Salen de lo que publica la competencia y de las señales del mercado. La fábrica produce primero la guardada con mejor puntuación.</p>
-{% if aviso %}<p class="aviso aviso-{{ aviso[0] }}" role="status">{{ aviso[1] }}</p>{% endif %}
+{% if aviso %}<p class="aviso aviso-{{ aviso[0] }}">{{ aviso[1] }}</p>{% endif %}
 {% if error %}<p class="aviso aviso-error" role="alert">{{ error }}</p>{% endif %}
 <nav class="filtros" aria-label="Filtrar por estado">
   <a class="boton {{ '' if not estado else 'boton-suave' }}" href="{{ b }}/ideas" {% if not estado %}aria-current="true"{% endif %}>Todas</a>

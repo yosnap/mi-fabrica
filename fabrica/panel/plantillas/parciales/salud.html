@@ -1,7 +1,7 @@
 <section class="tarjeta bloque-salud" aria-labelledby="t-salud">
   <h2 id="t-salud">Salud</h2>
   {% if salud is none %}
-  <p class="aviso aviso-error" role="status">No disponible: no se ha podido leer la salud del servicio.</p>
+  <p class="aviso aviso-error">No disponible: no se ha podido leer la salud del servicio.</p>
   {% else %}
   <dl>
     <div><dt>Servicio</dt><dd>{{ "En marcha" if salud.servicio else "Parado" }}</dd></div>

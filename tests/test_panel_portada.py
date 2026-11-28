@@ -274,3 +274,48 @@ def test_la_hora_del_resumen_se_convierte_a_la_zona_de_los_ajustes():
         reloj=lambda: datetime(2026, 11, 26, 23, 30, tzinfo=UTC),
     ).resumen("prueba", Settings())
     assert vistas[0].tzinfo == MADRID and vistas[0].day == 27
+
+
+def test_con_la_base_caida_se_comprueba_una_vez_y_los_bloques_de_base_degradan_al_instante(
+    monkeypatch,
+):
+    sondeos, lecturas = [], []
+
+    def base():
+        sondeos.append(1)
+        raise OSError("base caída")
+
+    def fuente(nombre):
+        def leer(p, a, t):
+            lecturas.append(nombre)
+            return {"bloque": nombre}
+
+        return leer
+
+    for b in ("pendiente", "gasto", "radar"):
+        monkeypatch.setitem(portada.FUENTES, b, fuente(b))
+    monkeypatch.setitem(portada.FUENTES, "salud", fuente("salud"))
+    pagina = Portada(reloj=lambda: JUEVES, base=base)
+    r = pagina.resumen("prueba", Settings())
+    assert r["pendiente"] is None and r["gasto"] is None and r["radar"] is None
+    assert len(sondeos) == 1 and "pendiente" not in lecturas
+    pagina.resumen("prueba", Settings())
+    assert len(sondeos) == 1  # el freno evita volver a probar al momento
+
+
+def test_la_salud_sin_base_conserva_bot_y_programaciones(monkeypatch):
+    @contextmanager
+    def caida():
+        raise OSError("base caída")
+        yield
+
+    monkeypatch.setattr("fabrica.estado.repositorio.conexion", caida)
+    monkeypatch.setattr(
+        portada, "_proximas", lambda perfil, ahora: [{"nombre": "x", "cuando": JUEVES}]
+    )
+    monkeypatch.setattr(
+        "fabrica.panel.datos.bot_de_perfil",
+        lambda perfil: {"estado": "escuchando", "texto": "Escuchando", "segundos": 1},
+    )
+    s = portada._salud("prueba", Settings(), JUEVES)
+    assert s["ultima"] is None and s["bot"]["estado"] == "escuchando" and s["proximas"]

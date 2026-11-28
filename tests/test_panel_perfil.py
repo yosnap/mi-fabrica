@@ -112,6 +112,20 @@ def test_la_marca_del_perfil_sale_de_su_ficha(monkeypatch, tmp_path):
     )
 
 
+def test_el_logo_sigue_enlaces_dentro_de_la_ficha_pero_no_sale_de_ella(monkeypatch, tmp_path):
+    segundo_perfil(monkeypatch, tmp_path, '[marca]\ncolor = "#1a6b3c"\nlogo = "logo.png"\n')
+    carpeta = ficha.base() / "otro"
+    (carpeta / "real.png").write_bytes(b"\x89PNG")
+    (carpeta / "logo.png").symlink_to(carpeta / "real.png")
+    c = cliente()
+    assert c.get("/p/otro/logo").content == b"\x89PNG"
+    (carpeta / "logo.png").unlink()
+    fuera = tmp_path / "fuera.png"
+    fuera.write_bytes(b"\x89PNG")
+    (carpeta / "logo.png").symlink_to(fuera)
+    assert c.get("/p/otro/logo").status_code == 404
+
+
 def test_el_logo_no_sale_de_la_carpeta_de_la_ficha():
     assert cliente().get("/p/prueba/logo").status_code == 404
 

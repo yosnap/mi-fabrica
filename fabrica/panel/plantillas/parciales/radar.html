@@ -1,7 +1,7 @@
 <section class="tarjeta bloque-radar" aria-labelledby="t-radar">
   <h2 id="t-radar">Radar de la semana</h2>
   {% if radar is none %}
-  <p class="aviso aviso-error" role="status">No disponible: no se ha podido leer el radar.</p>
+  <p class="aviso aviso-error">No disponible: no se ha podido leer el radar.</p>
   {% elif radar.vacio %}
   <p class="vacio">El radar de la semana del {{ radar.semana|fecha }} aún no ha puntuado ninguna pieza.</p>
   {% else %}

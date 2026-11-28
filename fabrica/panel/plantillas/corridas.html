@@ -4,7 +4,7 @@
 {% block contenido %}
 <h1>Corridas</h1>
 {% if error %}<p class="aviso aviso-error" role="alert">{{ error }}</p>{% endif %}
-{% if aviso %}<p class="aviso aviso-{{ aviso[0] }}" role="status">{{ aviso[1] }}</p>{% endif %}
+{% if aviso %}<p class="aviso aviso-{{ aviso[0] }}">{{ aviso[1] }}</p>{% endif %}
 {% if filas %}
 <div class="tabla"><table>
   <caption class="solo-lectores">Corridas de la más nueva a la más antigua</caption>
