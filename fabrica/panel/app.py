@@ -5,17 +5,20 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.exceptions import HTTPException as ErrorHttp
 
-from fabrica import marca
 from fabrica.panel import ajustes as panel_ajustes
-from fabrica.panel import corridas, mercado, sesion
+from fabrica.panel import corridas, formato, mercado, sesion
 from fabrica.panel.acceso import Acceso
 from fabrica.panel.competidores import Operaciones, crear_router
 from fabrica.panel.datos import resumen_estado
+from fabrica.panel.perfil import PREFIJO, contexto_plantilla, perfil_valido
+from fabrica.panel.perfil import crear_router as router_marca
+from fabrica.perfiles import ficha
 from fabrica.settings import Settings, cargar
 
 AQUI = Path(__file__).parent
@@ -62,9 +65,19 @@ def _publica(ruta: str) -> bool:
     return ruta in ("/entrar", "/salud") or ruta.startswith("/estaticos/")
 
 
+TEMAS = ("claro", "oscuro", "auto")
+
+
+def _volver_seguro(valor: str | None) -> str:
+    """Solo se vuelve a una ruta del propio panel: empieza por «/» y no por «//» ni lleva «\\»."""
+    if valor and valor.startswith("/") and not valor.startswith("//") and "\\" not in valor:
+        return valor
+    return "/"
+
+
 def crear_app(
     ajustes: Callable[[], Settings] = cargar,
-    estado: Callable[[Settings], dict[str, Any]] = resumen_estado,
+    estado: Callable[[Settings, str], dict[str, Any]] = resumen_estado,
     competidores: Operaciones | None = None,
     operaciones_corridas: corridas.OperacionesCorridas | None = None,
     operaciones_mercado: mercado.OperacionesMercado | None = None,
@@ -73,7 +86,17 @@ def crear_app(
 ) -> FastAPI:
     acceso = acceso or Acceso()
     app = FastAPI(title="Panel de la fábrica", docs_url=None, redoc_url=None, openapi_url=None)
-    plantillas = Jinja2Templates(directory=AQUI / "plantillas")
+    plantillas = Jinja2Templates(
+        directory=AQUI / "plantillas", context_processors=[contexto_plantilla]
+    )
+    plantillas.env.filters.update(
+        usd=formato.usd,
+        estado=formato.estado,
+        icono=formato.icono,
+        tipo=formato.tipo,
+        numero=formato.numero,
+        fecha=formato.fecha,
+    )
     app.mount("/estaticos", StaticFiles(directory=AQUI / "estaticos"), name="estaticos")
 
     @app.middleware("http")
@@ -94,28 +117,63 @@ def crear_app(
             respuesta.headers[nombre] = valor
         return respuesta
 
+    @app.exception_handler(ErrorHttp)
+    async def error_http(request: Request, e: ErrorHttp):
+        if e.status_code == 404 and "text/html" in request.headers.get("accept", ""):
+            return plantillas.TemplateResponse(
+                request, "no_encontrado.html", {"pagina": "", "detalle": e.detail}, status_code=404
+            )
+        return PlainTextResponse(str(e.detail), status_code=e.status_code)
+
     app.include_router(sesion.crear_router(plantillas, acceso))
-    app.include_router(
+
+    del_perfil = APIRouter()
+    del_perfil.include_router(router_marca())
+    del_perfil.include_router(
         panel_ajustes.crear_router(
             plantillas, operaciones_ajustes or panel_ajustes.OperacionesAjustes()
         )
     )
-    app.include_router(crear_router(plantillas, ajustes, competidores or Operaciones()))
-    app.include_router(
+    del_perfil.include_router(crear_router(plantillas, ajustes, competidores or Operaciones()))
+    del_perfil.include_router(
         corridas.crear_router(
             plantillas, ajustes, operaciones_corridas or corridas.OperacionesCorridas()
         )
     )
-
-    app.include_router(
+    del_perfil.include_router(
         mercado.crear_router(plantillas, operaciones_mercado or mercado.OperacionesMercado())
     )
 
-    @app.get("/", response_class=HTMLResponse)
-    def inicio(request: Request):
+    @del_perfil.get("/", response_class=HTMLResponse)
+    def inicio(request: Request, perfil: str):
         return plantillas.TemplateResponse(
-            request, "inicio.html", {"datos": estado(ajustes()), "marca": marca, "pagina": "inicio"}
+            request, "inicio.html", {"datos": estado(ajustes(), perfil), "pagina": "inicio"}
         )
+
+    app.include_router(
+        del_perfil, prefix=f"{PREFIJO}/{{perfil}}", dependencies=[Depends(perfil_valido)]
+    )
+
+    @app.get("/", response_class=HTMLResponse)
+    def selector(request: Request):
+        return plantillas.TemplateResponse(
+            request, "selector.html", {"pagina": "", "perfiles_ficha": ficha.perfiles_con_ficha()}
+        )
+
+    @app.get("/perfil")
+    def cambiar_perfil(perfil: str = ""):
+        if perfil not in ficha.perfiles_con_ficha():
+            raise HTTPException(status_code=404, detail="No existe ese perfil.")
+        return RedirectResponse(f"{PREFIJO}/{perfil}/", status_code=303)
+
+    @app.get("/tema")
+    def tema(valor: str = "auto", volver: str | None = None):
+        respuesta = RedirectResponse(_volver_seguro(volver), status_code=303)
+        if valor in ("claro", "oscuro"):
+            respuesta.set_cookie("tema", valor, max_age=365 * 86400, samesite="lax", path="/")
+        else:
+            respuesta.delete_cookie("tema", path="/")
+        return respuesta
 
     @app.get("/salud", response_class=PlainTextResponse)
     def salud() -> str:

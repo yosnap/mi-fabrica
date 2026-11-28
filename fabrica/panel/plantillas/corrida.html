@@ -2,14 +2,14 @@
 {% block titulo %}Corrida{% endblock %}
 {% block contenido %}
 {% if error %}<h1>Corrida</h1><p class="aviso aviso-error" role="alert">{{ error }}</p>{% else %}
-<p class="nota"><a href="/corridas">← Todas las corridas</a></p>
+<p class="nota"><a href="{{ b }}/corridas">← Todas las corridas</a></p>
 <h1>{{ c.angulo.titulo if c.angulo else c.id }}</h1>
 <p class="nota">{{ c.id }} · <span class="etiqueta etiqueta-{{ c.estado }}">{{ c.estado.replace("_", " ") }}</span> · inicio {{ c.inicio.strftime("%Y-%m-%d %H:%M") }}{% if c.fin %} · fin {{ c.fin.strftime("%Y-%m-%d %H:%M") }}{% endif %}</p>
 {% if aviso %}<p class="aviso aviso-{{ aviso[0] }}" role="status">{{ aviso[1] }}</p>{% endif %}
 
 {% if esperando %}
 <section class="barra-acciones" aria-label="Decisión">
-  {% for d in decisiones %}<a class="boton {{ 'boton-peligro' if d == 'rechazado' else ('boton-suave' if d == 'aprobado_sin_video') }}" href="/corridas/{{ c.id }}/decision/{{ d }}">{{ etiquetas[d] }}</a>{% endfor %}
+  {% for d in decisiones %}<a class="boton {{ 'boton-peligro' if d == 'rechazado' else ('boton-suave' if d == 'aprobado_sin_video') }}" href="{{ b }}/corridas/{{ c.id }}/decision/{{ d }}">{{ etiquetas[d] }}</a>{% endfor %}
   <p class="nota">Esta corrida espera tu decisión. Publicación en modo «{{ modo }}».</p>
 </section>
 {% endif %}
@@ -33,13 +33,13 @@
 {% set videos = c.archivos|selectattr("tipo", "in", ["reel", "short"])|list %}
 {% set otros = c.archivos|rejectattr("tipo", "in", ["carrusel", "carrusel_reel", "miniatura_A", "miniatura_B", "reel", "short"])|list %}
 {% if videos %}<section aria-labelledby="t-video"><h2 id="t-video">Vídeo</h2>
-  {% for f in videos %}<figure><video controls preload="none" width="320" src="/corridas/{{ c.id }}/archivos/{{ f.id }}"><a href="/corridas/{{ c.id }}/archivos/{{ f.id }}">Descargar {{ f.tipo }}</a></video><figcaption class="nota">{{ f.tipo }} · {{ f.ruta.rsplit("/", 1)[-1] }}</figcaption></figure>{% endfor %}
+  {% for f in videos %}<figure><video controls preload="none" width="320" src="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}"><a href="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}">Descargar {{ f.tipo }}</a></video><figcaption class="nota">{{ f.tipo }} · {{ f.ruta.rsplit("/", 1)[-1] }}</figcaption></figure>{% endfor %}
 </section>{% endif %}
 {% if imagenes %}<section aria-labelledby="t-img"><h2 id="t-img">Imágenes ({{ imagenes|length }})</h2>
-  <ul class="galeria">{% for f in imagenes %}<li><a href="/corridas/{{ c.id }}/archivos/{{ f.id }}"><img loading="lazy" width="180" src="/corridas/{{ c.id }}/archivos/{{ f.id }}" alt="{{ f.tipo.replace('_', ' ') }}: {{ f.ruta.rsplit('/', 1)[-1] }}"></a></li>{% endfor %}</ul>
+  <ul class="galeria">{% for f in imagenes %}<li><a href="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}"><img loading="lazy" width="180" src="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}" alt="{{ f.tipo.replace('_', ' ') }}: {{ f.ruta.rsplit('/', 1)[-1] }}"></a></li>{% endfor %}</ul>
 </section>{% endif %}
 {% if otros %}<section aria-labelledby="t-otros"><h2 id="t-otros">Otros ficheros</h2>
-  <ul>{% for f in otros %}<li><a href="/corridas/{{ c.id }}/archivos/{{ f.id }}">{{ f.tipo }} · {{ f.ruta.rsplit("/", 1)[-1] }}</a></li>{% endfor %}</ul>
+  <ul>{% for f in otros %}<li><a href="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}">{{ f.tipo }} · {{ f.ruta.rsplit("/", 1)[-1] }}</a></li>{% endfor %}</ul>
 </section>{% endif %}
 
 {% if c.publicaciones %}

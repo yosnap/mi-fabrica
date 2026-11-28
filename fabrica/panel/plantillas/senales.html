@@ -6,8 +6,8 @@
 <p class="nota">Lo que pregunta, pide y le cuesta a tu público, recogido de YouTube y de la web. Por defecto no se muestra el ruido.</p>
 {% if error %}<p class="aviso aviso-error" role="alert">{{ error }}</p>{% endif %}
 <nav class="filtros" aria-label="Filtrar por tipo">
-  <a class="boton {{ '' if not tipo else 'boton-suave' }}" href="/senales" {% if not tipo %}aria-current="true"{% endif %}>Todas menos ruido</a>
-  {% for t in tipos %}{% if por_tipo.get(t) %}<a class="boton {{ '' if tipo == t else 'boton-suave' }}" href="/senales?tipo={{ t }}" {% if tipo == t %}aria-current="true"{% endif %}>{{ t }} ({{ por_tipo[t] }})</a>{% endif %}{% endfor %}
+  <a class="boton {{ '' if not tipo else 'boton-suave' }}" href="{{ b }}/senales" {% if not tipo %}aria-current="true"{% endif %}>Todas menos ruido</a>
+  {% for t in tipos %}{% if por_tipo.get(t) %}<a class="boton {{ '' if tipo == t else 'boton-suave' }}" href="{{ b }}/senales?tipo={{ t }}" {% if tipo == t %}aria-current="true"{% endif %}>{{ t }} ({{ por_tipo[t] }})</a>{% endif %}{% endfor %}
 </nav>
 {% if filas %}
 <table>
@@ -24,6 +24,6 @@
   {% endfor %}
   </tbody>
 </table>
-{{ paginas("/senales", n, total, por_pagina, ("&tipo=" ~ tipo) if tipo else "") }}
+{{ paginas(b ~ "/senales", n, total, por_pagina, ("&tipo=" ~ tipo) if tipo else "") }}
 {% elif not error %}<p class="nota">No hay señales de ese tipo.</p>{% endif %}
 {% endblock %}

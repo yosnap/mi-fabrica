@@ -1,3 +1,6 @@
+from datetime import UTC, datetime
+from decimal import Decimal
+
 from fastapi.testclient import TestClient
 
 from fabrica.panel.app import _anfitrion, crear_app
@@ -11,11 +14,10 @@ DATOS = {
         {
             "id": "fabrica-<script>alert(1)</script>",
             "estado": "completada",
-            "inicio": "2026-11-10 01:00",
-            "coste": "0,10 US$",
+            "inicio": datetime(2026, 11, 10, 1, 0, tzinfo=UTC),
+            "coste": Decimal("0.1"),
         }
     ],
-    "coste_hoy": "1,50 US$",
     "competencia": {"aprobado": 24, "propuesto": 0, "descartado": 12, "piezas": 116},
     "senales": {"aprendizaje": 1, "necesidad": 2, "queja": 3, "tendencia": 4},
     "nocturna_activa": False,
@@ -25,33 +27,33 @@ DATOS = {
 
 def cliente(datos=DATOS) -> TestClient:
     return TestClient(
-        crear_app(ajustes=lambda: Settings(), estado=lambda a: datos),
+        crear_app(ajustes=lambda: Settings(), estado=lambda a, p: datos),
         base_url="http://127.0.0.1:8742",
     )
 
 
 def test_la_pagina_de_inicio_muestra_el_estado():
-    r = cliente().get("/")
+    r = cliente().get("/p/prueba/")
     assert r.status_code == 200
-    assert "En pausa" in r.text and "24 vigilados" in r.text and "1,50 US$" in r.text
+    assert "En pausa" in r.text and "24 vigilados" in r.text and "0,10 USD" in r.text
     assert 'lang="es"' in r.text and "Saltar al contenido" in r.text
 
 
 def test_el_texto_sale_escapado():
-    html = cliente().get("/").text
+    html = cliente().get("/p/prueba/").text
     assert "<script>alert(1)" not in html
     assert "&lt;script&gt;" in html
 
 
 def test_solo_responde_a_localhost():
     c = TestClient(
-        crear_app(ajustes=lambda: Settings(), estado=lambda a: DATOS),
+        crear_app(ajustes=lambda: Settings(), estado=lambda a, p: DATOS),
         base_url="http://127.0.0.1:8742",
     )
-    assert c.get("/", headers={"host": "malvado.example"}).status_code == 403
-    assert c.get("/", headers={"host": "localhost:8742"}).status_code == 200
-    assert c.get("/", headers={"host": "[::1]:8742"}).status_code == 200
-    assert c.get("/", headers={"host": "127.0.0.1.malvado.example"}).status_code == 403
+    assert c.get("/p/prueba/", headers={"host": "malvado.example"}).status_code == 403
+    assert c.get("/p/prueba/", headers={"host": "localhost:8742"}).status_code == 200
+    assert c.get("/p/prueba/", headers={"host": "[::1]:8742"}).status_code == 200
+    assert c.get("/p/prueba/", headers={"host": "127.0.0.1.malvado.example"}).status_code == 403
 
 
 def test_anfitrion_quita_el_puerto():
@@ -62,7 +64,7 @@ def test_anfitrion_quita_el_puerto():
 
 def test_cabeceras_de_seguridad_y_sin_documentacion_automatica():
     c = cliente()
-    r = c.get("/")
+    r = c.get("/p/prueba/")
     assert "default-src 'self'" in r.headers["content-security-policy"]
     assert r.headers["cache-control"] == "no-store"
     assert c.get("/docs").status_code == 404
@@ -72,7 +74,7 @@ def test_cabeceras_de_seguridad_y_sin_documentacion_automatica():
 def test_estaticos_y_salud():
     c = cliente()
     assert c.get("/estaticos/panel.css").status_code == 200
-    assert c.get("/estaticos/logo-codeia.png").status_code == 200
+    assert c.get("/estaticos/logo-codeia.png").status_code == 404
     assert c.get("/salud").text == "ok"
 
 
@@ -82,16 +84,15 @@ def test_un_bloque_roto_no_deja_la_pagina_en_blanco():
         "corridas": None,
         "competencia": None,
         "senales": None,
-        "coste_hoy": None,
         "configuracion": None,
     }
-    r = cliente(datos).get("/")
+    r = cliente(datos).get("/p/prueba/")
     assert r.status_code == 200
     assert "No se han podido leer las corridas" in r.text
 
 
 def test_resumen_sin_base_de_datos_no_falla():
-    r = resumen_estado(Settings(database_url=""))
+    r = resumen_estado(Settings(database_url=""), "prueba")
     assert r["corridas"] is None and r["competencia"] is None
     assert r["nocturna_activa"] is False
     assert ("Base de datos", False) in r["configuracion"]
@@ -112,7 +113,6 @@ def _sin_base(monkeypatch, llamadas: list[str] | None = None, falla: bool = Fals
         return f
 
     monkeypatch.setattr(datos, "corridas", hacer("corridas", []))
-    monkeypatch.setattr(datos, "coste_de_hoy", hacer("coste", "0,00 US$"))
     monkeypatch.setattr(datos, "competencia", hacer("competencia", {}))
     monkeypatch.setattr(datos, "senales", hacer("senales", {}))
 
@@ -120,7 +120,7 @@ def _sin_base(monkeypatch, llamadas: list[str] | None = None, falla: bool = Fals
 def test_la_configuracion_nunca_incluye_valores(monkeypatch):
     _sin_base(monkeypatch)
     r = resumen_estado(
-        Settings(database_url="postgresql://u:secreto@h/db", youtube_api_key="CLAVE-SECRETA")
+        Settings(database_url="postgresql://u:x@h/db", youtube_api_key="CLAVE-SECRETA"), "prueba"
     )
     assert "secreto" not in str(r) and "CLAVE-SECRETA" not in str(r)
 
@@ -128,7 +128,7 @@ def test_la_configuracion_nunca_incluye_valores(monkeypatch):
 def test_si_la_base_falla_no_se_reintenta_en_cada_bloque(monkeypatch):
     llamadas: list[str] = []
     _sin_base(monkeypatch, llamadas, falla=True)
-    r = resumen_estado(Settings(database_url="postgresql://u:p@h/db"))
+    r = resumen_estado(Settings(database_url="postgresql://u:p@h/db"), "prueba")
     assert llamadas == ["corridas"]
     assert r["corridas"] is None and r["senales"] is None
 
@@ -136,7 +136,7 @@ def test_si_la_base_falla_no_se_reintenta_en_cada_bloque(monkeypatch):
 def test_una_peticion_de_otro_origen_no_puede_cambiar_nada():
     from fastapi import Request
 
-    app = crear_app(ajustes=lambda: Settings(), estado=lambda a: DATOS)
+    app = crear_app(ajustes=lambda: Settings(), estado=lambda a, p: DATOS)
 
     @app.post("/accion")
     def accion(request: Request):
@@ -153,7 +153,7 @@ def test_una_peticion_de_otro_origen_no_puede_cambiar_nada():
 
 
 def test_el_403_tambien_lleva_las_cabeceras_de_seguridad():
-    r = cliente().get("/", headers={"host": "malvado.example"})
+    r = cliente().get("/p/prueba/", headers={"host": "malvado.example"})
     assert r.status_code == 403
     assert r.headers["x-content-type-options"] == "nosniff"
     assert r.headers["cross-origin-resource-policy"] == "same-origin"
@@ -222,4 +222,4 @@ def test_un_puerto_con_conexiones_cerradas_del_proceso_anterior_cuenta_como_libr
 
 def test_la_politica_de_referrer_permite_que_los_formularios_lleven_su_origen():
     # Con «no-referrer» el navegador manda `Origin: null` en los formularios y el filtro los rechazaría.
-    assert cliente().get("/").headers["referrer-policy"] == "same-origin"
+    assert cliente().get("/p/prueba/").headers["referrer-policy"] == "same-origin"

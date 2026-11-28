@@ -1,7 +1,6 @@
 """Datos que enseña la página de estado. Cada bloque falla por separado: sin una tabla, el resto se ve."""
 
 import logging
-from datetime import datetime
 from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -9,6 +8,8 @@ from zoneinfo import ZoneInfo
 from fabrica.settings import Settings
 
 log = logging.getLogger("fabrica.panel")
+# Segundos sin sondeo de Telegram a partir de los cuales se considera que el bot no escucha.
+LATIDO_MAXIMO = 150
 
 
 def _bloque(nombre: str, calcular) -> Any:
@@ -19,7 +20,27 @@ def _bloque(nombre: str, calcular) -> Any:
         return None
 
 
-def configuracion(a: Settings) -> list[tuple[str, bool]]:
+def bot_de_perfil(perfil: str) -> dict[str, Any]:
+    """Estado del bot de Telegram del perfil: escuchando, sin latido, sin configurar o claves inválidas.
+
+    El panel corre en el mismo proceso que `servir`, así que el latido en memoria es el del bot real."""
+    from fabrica.canales.bots import bot_de
+    from fabrica.perfiles.claves import ClavesInvalidas
+
+    try:
+        bot = bot_de(perfil, exigir_chat=False)
+    except ClavesInvalidas as e:
+        log.warning("Claves inválidas en %s: %s", perfil, e)
+        return {"estado": "claves_invalidas", "texto": "Claves inválidas", "segundos": None}
+    if bot is None:
+        return {"estado": "sin_configurar", "texto": "Sin configurar", "segundos": None}
+    segundos = bot.segundos_desde_latido()
+    if segundos is not None and segundos <= LATIDO_MAXIMO:
+        return {"estado": "escuchando", "texto": "Escuchando", "segundos": int(segundos)}
+    return {"estado": "sin_latido", "texto": "Sin latido", "segundos": None}
+
+
+def configuracion(a: Settings, perfil: str | None = None) -> list[tuple[str, bool]]:
     """Qué está definido, nunca su valor."""
     from fabrica.settings import proveedor_listo
 
@@ -29,17 +50,17 @@ def configuracion(a: Settings) -> list[tuple[str, bool]]:
             f"Clave del proveedor activo ({a.llm_proveedor or 'sin elegir'})",
             proveedor_listo(a),
         ),
-        ("Bot de Telegram", bool(a.telegram_bot_token and a.telegram_chat_id is not None)),
         ("Clave de YouTube", bool(a.youtube_api_key)),
     ]
 
 
-def corridas(a: Settings) -> list[dict]:
+def corridas(a: Settings, perfil: str) -> list[dict]:
     from fabrica.estado.repositorio import conexion, ultimos_runs
-    from fabrica.llm.consumo import formatear_usd
+    from fabrica.perfiles.ficha import en_perfil
 
     zona = ZoneInfo(a.zona_horaria)
-    runs = ultimos_runs(8)
+    with en_perfil(perfil):
+        runs = ultimos_runs(8)
     costes: dict[str, Decimal] = {}
     if runs:
         # Una sola consulta para todas las corridas, no una por fila.
@@ -55,36 +76,30 @@ def corridas(a: Settings) -> list[dict]:
         {
             "id": run_id,
             "estado": estado,
-            "etiqueta": estado.replace("_", " "),
-            "inicio": f"{inicio.astimezone(zona):%Y-%m-%d %H:%M}",
-            "coste": formatear_usd(costes.get(run_id, Decimal(0))),
+            "inicio": inicio.astimezone(zona),
+            "coste": costes.get(run_id, Decimal(0)),
         }
         for run_id, estado, inicio in runs
     ]
 
 
-def coste_de_hoy(a: Settings) -> str:
-    from fabrica.estado.repositorio import coste_del_dia
-    from fabrica.llm.consumo import formatear_usd
-
-    return formatear_usd(
-        coste_del_dia(datetime.now(ZoneInfo(a.zona_horaria)).date(), a.zona_horaria)
-    )
-
-
-def competencia() -> dict[str, int]:
+def competencia(perfil: str) -> dict[str, int]:
+    from fabrica.perfiles.ficha import en_perfil
     from fabrica.vigilancia import repositorio
 
-    return repositorio.resumen()
+    with en_perfil(perfil):
+        return repositorio.resumen()
 
 
-def senales() -> dict[str, int]:
+def senales(perfil: str) -> dict[str, int]:
+    from fabrica.perfiles.ficha import en_perfil
     from fabrica.senales import repositorio
 
-    return repositorio.resumen()
+    with en_perfil(perfil):
+        return repositorio.resumen()
 
 
-def resumen_estado(a: Settings) -> dict[str, Any]:
+def resumen_estado(a: Settings, perfil: str) -> dict[str, Any]:
     """Todo lo de la página de inicio. Un bloque que no se pudo leer vale `None`.
 
     Si la base de datos falla en el primer bloque, los demás no la vuelven a intentar: cada intento
@@ -109,11 +124,10 @@ def resumen_estado(a: Settings) -> dict[str, Any]:
 
     return {
         "version": v,
-        "configuracion": _bloque("la configuración", lambda: configuracion(a)),
-        "corridas": de_la_base("las corridas", lambda: corridas(a)),
-        "coste_hoy": de_la_base("el coste de hoy", lambda: coste_de_hoy(a)),
-        "competencia": de_la_base("la competencia", competencia),
-        "senales": de_la_base("las señales", senales),
+        "configuracion": _bloque("la configuración", lambda: configuracion(a, perfil)),
+        "corridas": de_la_base("las corridas", lambda: corridas(a, perfil)),
+        "competencia": de_la_base("la competencia", lambda: competencia(perfil)),
+        "senales": de_la_base("las señales", lambda: senales(perfil)),
         "nocturna_activa": a.corrida_nocturna_activa,
         "modo_publicacion": a.publicacion_modo,
     }

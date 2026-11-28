@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block titulo %}Elige un perfil{% endblock %}
+{% block contenido %}
+<h1>Elige un perfil</h1>
+{% if perfiles_ficha %}
+<ul class="lista-perfiles">
+  {% for p in perfiles_ficha %}<li><a class="boton" href="/p/{{ p }}/">{{ p }}</a></li>{% endfor %}
+</ul>
+{% else %}<p class="nota">Aún no hay ningún perfil con ficha. Crea uno con <code>fabrica perfil crear</code>.</p>{% endif %}
+{% endblock %}

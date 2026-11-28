@@ -10,7 +10,7 @@ from fabrica.panel.lectura import VIDA_FALLO, VIDA_LECTURA, Lecturas
 from fabrica.settings import Settings
 
 AHORA = datetime(2026, 11, 10, 1, 0, tzinfo=UTC)
-RUN = "fabrica-2026-11-09-124344"
+RUN = "fabrica-prueba-2026-11-09-124344"
 SHORT = "short-2026-11-09-1"
 
 
@@ -62,12 +62,14 @@ class Falsa:
         self.detalles = {
             RUN: lambda: detalle(self.estado),
             SHORT: lambda: detalle(self.estado, id=SHORT, archivos=[], angulo=None),
-            "sin-reel-1": lambda: detalle(self.estado, id="sin-reel-1", archivos=[]),
+            "fabrica-prueba-2026-11-09-9": lambda: detalle(
+                self.estado, id="fabrica-prueba-2026-11-09-9", archivos=[]
+            ),
         }
 
     def op(self, **cambios) -> OperacionesCorridas:
         base = {
-            "lista": lambda n: (
+            "lista": lambda p, n: (
                 [
                     {
                         "id": RUN,
@@ -80,9 +82,9 @@ class Falsa:
                 ],
                 60,
             ),
-            "detalle": lambda r: self.detalles.get(r, lambda: None)(),
-            "estado": lambda r: self.estado if r in self.detalles else None,
-            "archivo": lambda r, i: (
+            "detalle": lambda p, r: self.detalles.get(r, lambda: None)(),
+            "estado": lambda p, r: self.estado if r in self.detalles else None,
+            "archivo": lambda p, r, i: (
                 {
                     1: ("carrusel", f"{RUN}/carrusel/slide-01.png"),
                     2: ("reel", f"{RUN}/reel/reel.mp4"),
@@ -93,7 +95,7 @@ class Falsa:
                 if r == RUN
                 else None
             ),
-            "publicaciones": lambda e, n: (
+            "publicaciones": lambda p, e, n: (
                 [
                     {
                         "id": 1,
@@ -109,7 +111,7 @@ class Falsa:
                 1,
                 {"borrador": 1, "cancelada": 3},
             ),
-            "piezas": lambda n: (
+            "piezas": lambda p, n: (
                 [
                     {
                         "competidor": "Canal",
@@ -125,7 +127,7 @@ class Falsa:
                 1,
             ),
             "flujo_activo": lambda r: self.activo,
-            "enviar": lambda r, d: self.enviadas.append((r, d)),
+            "enviar": lambda r, d, p: self.enviadas.append((r, d)),
         }
         base.update(cambios)
         return OperacionesCorridas(**base)
@@ -140,7 +142,7 @@ class Falsa:
         (self.tmp.parent / "fuera.png").write_bytes(b"\x89PNG")
         app = crear_app(
             ajustes=lambda: Settings(artefactos_dir=self.tmp, publicacion_modo="borrador"),
-            estado=lambda a: {"version": "x"},
+            estado=lambda a, p: {"version": "x"},
             operaciones_corridas=self.op(**cambios),
         )
         return TestClient(app, base_url="http://127.0.0.1:8742", follow_redirects=False)
@@ -152,54 +154,58 @@ def f(tmp_path):
 
 
 def test_la_lista_de_corridas_muestra_estado_y_escapa(f):
-    r = f.cliente().get("/corridas")
+    r = f.cliente().get("/p/prueba/corridas")
     assert r.status_code == 200 and RUN in r.text
     assert "Tema &lt;b&gt;" in r.text and "Tema <b>" not in r.text
     assert "0.0740 USD" in r.text and "Página 1 de 3" in r.text
 
 
 def test_el_detalle_muestra_guion_textos_y_ficheros_con_todo_escapado(f):
-    r = f.cliente().get(f"/corridas/{RUN}")
+    r = f.cliente().get(f"/p/prueba/corridas/{RUN}")
     assert r.status_code == 200
     assert "<script>alert(1)" not in r.text and "&lt;script&gt;" in r.text
     assert "Claude &lt;i&gt;Code&lt;/i&gt;" in r.text and "Texto &lt;b&gt;x&lt;/b&gt;" in r.text
     assert "Pendiente de corregir (1)" in r.text and "NO superado" in r.text
-    assert f"/corridas/{RUN}/archivos/2" in r.text  # el vídeo
-    assert f'/corridas/{RUN}/decision/aprobado"' in r.text
-    assert f"/corridas/{RUN}/decision/aprobado_sin_video" in r.text  # hay reel
-    assert f"/corridas/{RUN}/decision/rechazado" in r.text
+    assert f"/p/prueba/corridas/{RUN}/archivos/2" in r.text  # el vídeo
+    assert f'/p/prueba/corridas/{RUN}/decision/aprobado"' in r.text
+    assert f"/p/prueba/corridas/{RUN}/decision/aprobado_sin_video" in r.text  # hay reel
+    assert f"/p/prueba/corridas/{RUN}/decision/rechazado" in r.text
 
 
 def test_sin_estado_de_espera_no_hay_botones_de_decision(f):
     f.estado = "archivada"
-    r = f.cliente().get(f"/corridas/{RUN}")
+    r = f.cliente().get(f"/p/prueba/corridas/{RUN}")
     assert "/decision/aprobado" not in r.text
 
 
 def test_corrida_inexistente_o_con_id_raro_da_404(f):
     c = f.cliente()
-    assert c.get("/corridas/no-existe").status_code == 404
-    assert c.get("/corridas/..%2F..%2Fetc").status_code == 404
-    assert c.get("/corridas/" + "a" * 200).status_code == 404
+    assert c.get("/p/prueba/corridas/no-existe").status_code == 404
+    assert c.get("/p/prueba/corridas/..%2F..%2Fetc").status_code == 404
+    assert c.get("/p/prueba/corridas/" + "a" * 200).status_code == 404
 
 
 def test_sirve_imagenes_y_video_y_descarga_el_pdf(f):
     c = f.cliente()
-    assert c.get(f"/corridas/{RUN}/archivos/1").headers["content-type"] == "image/png"
-    assert c.get(f"/corridas/{RUN}/archivos/2").headers["content-type"] == "video/mp4"
-    pdf = c.get(f"/corridas/{RUN}/archivos/3")
+    assert c.get(f"/p/prueba/corridas/{RUN}/archivos/1").headers["content-type"] == "image/png"
+    assert c.get(f"/p/prueba/corridas/{RUN}/archivos/2").headers["content-type"] == "video/mp4"
+    pdf = c.get(f"/p/prueba/corridas/{RUN}/archivos/3")
     assert pdf.headers["content-type"] == "application/pdf"
     assert pdf.headers["content-disposition"].startswith("attachment")
-    assert c.get(f"/corridas/{RUN}/archivos/1").headers["x-content-type-options"] == "nosniff"
+    assert (
+        c.get(f"/p/prueba/corridas/{RUN}/archivos/1").headers["x-content-type-options"] == "nosniff"
+    )
 
 
 def test_no_sirve_ficheros_de_fuera_ni_de_tipos_no_permitidos_ni_de_otra_corrida(f):
     c = f.cliente()
-    assert c.get(f"/corridas/{RUN}/archivos/4").status_code == 404  # ruta con ..
-    assert c.get(f"/corridas/{RUN}/archivos/5").status_code == 404  # .txt no está permitido
-    assert c.get(f"/corridas/{RUN}/archivos/99").status_code == 404
+    assert c.get(f"/p/prueba/corridas/{RUN}/archivos/4").status_code == 404  # ruta con ..
     assert (
-        c.get("/corridas/otra-corrida/archivos/1").status_code == 404
+        c.get(f"/p/prueba/corridas/{RUN}/archivos/5").status_code == 404
+    )  # .txt no está permitido
+    assert c.get(f"/p/prueba/corridas/{RUN}/archivos/99").status_code == 404
+    assert (
+        c.get("/p/prueba/corridas/otra-corrida/archivos/1").status_code == 404
     )  # el artefacto no es de esa corrida
 
 
@@ -217,57 +223,71 @@ def test_ruta_segura_rechaza_enlaces_simbolicos_que_salen(tmp_path):
 
 def test_la_confirmacion_no_cambia_nada_y_explica_el_modo(f):
     c = f.cliente()
-    r = c.get(f"/corridas/{RUN}/decision/aprobado")
+    r = c.get(f"/p/prueba/corridas/{RUN}/decision/aprobado")
     assert r.status_code == 200 and "borradores" in r.text and f.enviadas == []
-    assert "volverá a quedar disponible" in c.get(f"/corridas/{RUN}/decision/rechazado").text
-    assert c.get(f"/corridas/{RUN}/decision/borrar").status_code == 404
+    assert (
+        "volverá a quedar disponible" in c.get(f"/p/prueba/corridas/{RUN}/decision/rechazado").text
+    )
+    assert c.get(f"/p/prueba/corridas/{RUN}/decision/borrar").status_code == 404
 
 
 @pytest.mark.parametrize("decision", ["aprobado", "aprobado_sin_video", "rechazado"])
 def test_decidir_envia_el_mensaje_al_flujo(f, decision):
-    r = f.cliente().post(f"/corridas/{RUN}/decision/{decision}")
+    r = f.cliente().post(f"/p/prueba/corridas/{RUN}/decision/{decision}")
     assert r.status_code == 303 and r.headers["location"].endswith("aviso=enviada")
     assert f.enviadas == [(RUN, decision)]
 
 
 def test_no_se_decide_si_no_espera_o_si_el_flujo_esta_muerto(f):
     f.estado = "archivada"
-    r = f.cliente().post(f"/corridas/{RUN}/decision/aprobado")
+    r = f.cliente().post(f"/p/prueba/corridas/{RUN}/decision/aprobado")
     assert r.headers["location"].endswith("noespera") and f.enviadas == []
     f.estado, f.activo = "esperando_aprobacion", False
-    r = f.cliente().post(f"/corridas/{RUN}/decision/aprobado")
+    r = f.cliente().post(f"/p/prueba/corridas/{RUN}/decision/aprobado")
     assert r.headers["location"].endswith("sinflujo") and f.enviadas == []
-    assert "no puede recibir la decisión" in f.cliente().get(f"/corridas/{RUN}?aviso=sinflujo").text
+    assert (
+        "no puede recibir la decisión"
+        in f.cliente().get(f"/p/prueba/corridas/{RUN}?aviso=sinflujo").text
+    )
 
 
 def test_un_fallo_al_enviar_no_da_500(f):
     def roto(r, d):
         raise RuntimeError("DBOS caído")
 
-    r = f.cliente(enviar=roto).post(f"/corridas/{RUN}/decision/aprobado")
+    r = f.cliente(enviar=roto).post(f"/p/prueba/corridas/{RUN}/decision/aprobado")
     assert r.status_code == 303 and r.headers["location"].endswith("error")
 
 
 def test_decisiones_desconocidas_o_de_corridas_inexistentes(f):
     c = f.cliente()
-    assert c.post(f"/corridas/{RUN}/decision/borrar").status_code == 404
-    assert c.post("/corridas/no-existe/decision/aprobado").headers["location"].endswith("noespera")
+    assert c.post(f"/p/prueba/corridas/{RUN}/decision/borrar").status_code == 404
+    assert (
+        c.post("/p/prueba/corridas/fabrica-prueba-2026-11-09-0/decision/aprobado")
+        .headers["location"]
+        .endswith("noespera")
+    )
     assert f.enviadas == []
 
 
 def test_las_decisiones_rechazan_envios_de_otras_webs(f):
     c = f.cliente()
-    r = c.post(f"/corridas/{RUN}/decision/aprobado", headers={"sec-fetch-site": "cross-site"})
+    r = c.post(
+        f"/p/prueba/corridas/{RUN}/decision/aprobado", headers={"sec-fetch-site": "cross-site"}
+    )
     assert r.status_code == 403
-    r = c.post(f"/corridas/{RUN}/decision/rechazado", headers={"origin": "https://malvado.example"})
+    r = c.post(
+        f"/p/prueba/corridas/{RUN}/decision/rechazado",
+        headers={"origin": "https://malvado.example"},
+    )
     assert r.status_code == 403 and f.enviadas == []
 
 
 def test_publicaciones_y_piezas_escapan_y_formatean(f):
     c = f.cliente()
-    p = c.get("/publicaciones?estado=borrador")
+    p = c.get("/p/prueba/publicaciones?estado=borrador")
     assert "Hola &lt;b&gt;" in p.text and "borrador (1)" in p.text
-    z = c.get("/piezas")
+    z = c.get("/p/prueba/piezas")
     assert (
         "Pieza &lt;i&gt;" in z.text and "12.345" in z.text and 'rel="noreferrer noopener"' in z.text
     )
@@ -276,11 +296,11 @@ def test_publicaciones_y_piezas_escapan_y_formatean(f):
 def test_un_filtro_de_estado_inventado_se_ignora(f):
     llamadas = []
 
-    def pub(e, n):
+    def pub(p, e, n):
         llamadas.append(e)
         return [], 0, {}
 
-    f.cliente(publicaciones=pub).get("/publicaciones?estado=' or 1=1--")
+    f.cliente(publicaciones=pub).get("/p/prueba/publicaciones?estado=' or 1=1--")
     assert llamadas == [None]
 
 
@@ -289,10 +309,10 @@ def test_si_la_base_falla_las_paginas_avisan_en_vez_de_dar_500(f):
         raise RuntimeError("sin base")
 
     c = f.cliente(lista=roto, detalle=roto, publicaciones=roto, piezas=roto)
-    assert "No se han podido leer las corridas" in c.get("/corridas").text
-    assert "No se ha podido leer la corrida" in c.get(f"/corridas/{RUN}").text
-    assert "No se han podido leer las publicaciones" in c.get("/publicaciones").text
-    assert "No se han podido leer las piezas" in c.get("/piezas").text
+    assert "No se han podido leer las corridas" in c.get("/p/prueba/corridas").text
+    assert "No se ha podido leer la corrida" in c.get(f"/p/prueba/corridas/{RUN}").text
+    assert "No se han podido leer las publicaciones" in c.get("/p/prueba/publicaciones").text
+    assert "No se han podido leer las piezas" in c.get("/p/prueba/piezas").text
 
 
 @pytest.mark.parametrize(
@@ -334,43 +354,53 @@ def test_lecturas_guarda_un_rato_y_frena_tras_un_fallo():
 
 def test_un_short_solo_admite_aprobar_o_rechazar(f):
     c = f.cliente()
-    pagina = c.get(f"/corridas/{SHORT}").text
-    assert f'/corridas/{SHORT}/decision/aprobado"' in pagina and "aprobado_sin_video" not in pagina
-    assert c.get(f"/corridas/{SHORT}/decision/aprobado_sin_video").status_code == 404
-    r = c.post(f"/corridas/{SHORT}/decision/aprobado_sin_video")
+    pagina = c.get(f"/p/prueba/corridas/{SHORT}").text
+    assert (
+        f'/p/prueba/corridas/{SHORT}/decision/aprobado"' in pagina
+        and "aprobado_sin_video" not in pagina
+    )
+    assert c.get(f"/p/prueba/corridas/{SHORT}/decision/aprobado_sin_video").status_code == 404
+    r = c.post(f"/p/prueba/corridas/{SHORT}/decision/aprobado_sin_video")
     assert r.headers["location"].endswith("noadmite") and f.enviadas == []
     # en un short no hay idea que devolver
-    assert "volverá a quedar disponible" not in c.get(f"/corridas/{SHORT}/decision/rechazado").text
-    assert c.post(f"/corridas/{SHORT}/decision/aprobado").headers["location"].endswith("enviada")
+    assert (
+        "volverá a quedar disponible"
+        not in c.get(f"/p/prueba/corridas/{SHORT}/decision/rechazado").text
+    )
+    assert (
+        c.post(f"/p/prueba/corridas/{SHORT}/decision/aprobado")
+        .headers["location"]
+        .endswith("enviada")
+    )
 
 
 def test_sin_reel_no_se_ofrece_aprobar_sin_el_video(f):
     c = f.cliente()
-    assert "aprobado_sin_video" not in c.get("/corridas/sin-reel-1").text
-    r = c.post("/corridas/sin-reel-1/decision/aprobado_sin_video")
+    assert "aprobado_sin_video" not in c.get("/p/prueba/corridas/fabrica-prueba-2026-11-09-9").text
+    r = c.post("/p/prueba/corridas/fabrica-prueba-2026-11-09-9/decision/aprobado_sin_video")
     assert r.headers["location"].endswith("noadmite")
     assert f.enviadas == []
 
 
 def test_tras_enviar_la_decision_se_quitan_los_botones(f):
-    r = f.cliente().get(f"/corridas/{RUN}?aviso=enviada")
+    r = f.cliente().get(f"/p/prueba/corridas/{RUN}?aviso=enviada")
     assert "Decisión enviada" in r.text and "/decision/" not in r.text
 
 
 def test_decidir_vacia_la_cache_de_lecturas(f):
     llamadas = []
 
-    def det(r):
+    def det(p, r):
         llamadas.append(r)
         return detalle()
 
     c = f.cliente(detalle=det)
-    c.get(f"/corridas/{RUN}")
-    c.get(f"/corridas/{RUN}")
+    c.get(f"/p/prueba/corridas/{RUN}")
+    c.get(f"/p/prueba/corridas/{RUN}")
     assert len(llamadas) == 1  # la segunda salió de la caché
-    c.post(f"/corridas/{RUN}/decision/rechazado")
+    c.post(f"/p/prueba/corridas/{RUN}/decision/rechazado")
     antes = len(llamadas)
-    c.get(f"/corridas/{RUN}")
+    c.get(f"/p/prueba/corridas/{RUN}")
     assert len(llamadas) > antes  # tras decidir se vuelve a leer
 
 
@@ -381,7 +411,7 @@ def test_el_filtro_de_publicaciones_incluye_los_estados_inciertos():
 
 
 def test_un_id_de_archivo_no_numerico_da_404_no_422(f):
-    assert f.cliente().get(f"/corridas/{RUN}/archivos/abc").status_code == 404
+    assert f.cliente().get(f"/p/prueba/corridas/{RUN}/archivos/abc").status_code == 404
 
 
 def test_flujo_activo_distingue_muerto_de_error_pasajero(monkeypatch):
@@ -430,7 +460,7 @@ def test_enviar_usa_una_clave_de_idempotencia_por_corrida(monkeypatch):
         capturado.update(destino=destino, mensaje=mensaje, tema=tema, **kw)
 
     monkeypatch.setattr(DBOS, "send", send)
-    _enviar(RUN, "aprobado")
+    _enviar(RUN, "aprobado", "prueba")
     assert capturado["idempotency_key"] == f"panel-{RUN}" and capturado["tema"] == "aprobacion"
     assert (
         capturado["mensaje"]["decision"] == "aprobado" and capturado["mensaje"]["canal"] == "panel"
@@ -463,6 +493,30 @@ def test_el_detalle_de_una_corrida_usa_una_sola_conexion(monkeypatch):
         yield Con()
 
     monkeypatch.setattr(consultas, "conexion", falsa)
-    d = consultas.corrida(RUN)
+    d = consultas.corrida("prueba", RUN)
     assert d["id"] == RUN and d["archivos"] == [] and d["guion"] is None
     assert len(aperturas) == 1
+
+
+def test_una_corrida_de_otro_perfil_no_se_decide_ni_se_consulta(f):
+    consultadas = []
+    c = f.cliente(estado=lambda p, r: consultadas.append((p, r)) or "esperando_aprobacion")
+    ajena = "fabrica-otro-2026-11-09-124344"
+    r = c.post(f"/p/prueba/corridas/{ajena}/decision/aprobado")
+    assert r.status_code == 303 and r.headers["location"] == "/p/prueba/corridas?aviso=ajena"
+    assert f.enviadas == [] and consultadas == []
+    assert "otro perfil" in c.get(r.headers["location"]).text
+
+
+def test_la_decision_va_firmada_con_el_autor_de_la_ficha(monkeypatch):
+    from dbos import DBOS
+
+    from fabrica.panel.corridas import _enviar
+
+    capturado = {}
+    monkeypatch.setattr(
+        DBOS, "send", lambda destino, mensaje, tema=None, **kw: capturado.update(m=mensaje)
+    )
+    monkeypatch.setattr("fabrica.panel.corridas.autor_de", lambda perfil: "Ana")
+    _enviar(RUN, "aprobado", "prueba")
+    assert capturado["m"]["por"] == "Ana"

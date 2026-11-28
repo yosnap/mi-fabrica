@@ -4,6 +4,7 @@
 {% block contenido %}
 <h1>Corridas</h1>
 {% if error %}<p class="aviso aviso-error" role="alert">{{ error }}</p>{% endif %}
+{% if aviso %}<p class="aviso aviso-{{ aviso[0] }}" role="status">{{ aviso[1] }}</p>{% endif %}
 {% if filas %}
 <table>
   <caption class="solo-lectores">Corridas de la más nueva a la más antigua</caption>
@@ -11,7 +12,7 @@
   <tbody>
   {% for c in filas %}
     <tr>
-      <th scope="row"><a href="/corridas/{{ c.id }}">{{ c.id }}</a></th>
+      <th scope="row"><a href="{{ b }}/corridas/{{ c.id }}">{{ c.id }}</a></th>
       <td>{{ c.titulo or "—" }}</td>
       <td><span class="etiqueta etiqueta-{{ c.estado }}">{{ c.estado.replace("_", " ") }}</span></td>
       <td>{{ c.inicio.strftime("%Y-%m-%d %H:%M") }}</td>
@@ -20,6 +21,6 @@
   {% endfor %}
   </tbody>
 </table>
-{{ paginas("/corridas", n, total, por_pagina) }}
+{{ paginas(b ~ "/corridas", n, total, por_pagina) }}
 {% elif not error %}<p class="nota">Aún no hay corridas.</p>{% endif %}
 {% endblock %}

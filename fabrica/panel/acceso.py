@@ -1,6 +1,6 @@
 """Contraseña y sesión del panel.
 
-Una sola persona usa el panel: la contraseña la escribe Paulo en la terminal (`fabrica panel-clave`) y se
+Una sola persona usa el panel: la contraseña se escribe en la terminal (`fabrica panel-clave`) y se
 guarda solo como resumen scrypt con sal, en un fichero que solo lee su usuario. La sesión es una cookie
 firmada con un secreto que cambia cada vez que se cambia la contraseña, así que cambiarla cierra todas
 las sesiones abiertas.

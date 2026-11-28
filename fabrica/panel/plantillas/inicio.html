@@ -10,10 +10,6 @@
     <p class="nota">Publicación en modo «{{ datos.modo_publicacion }}». Nada se publica sin que lo lances tú.</p>
   </article>
   <article class="tarjeta">
-    <h2>Coste de hoy</h2>
-    {% if datos.coste_hoy is not none %}<p class="cifra">{{ datos.coste_hoy }}</p>{% else %}<p class="nota">No se ha podido leer.</p>{% endif %}
-  </article>
-  <article class="tarjeta">
     <h2>Competencia</h2>
     {% if datos.competencia %}
     <p class="cifra">{{ datos.competencia.aprobado }} vigilados</p>
@@ -37,7 +33,7 @@
     <thead><tr><th scope="col">Corrida</th><th scope="col">Estado</th><th scope="col">Inicio</th><th scope="col">Coste</th></tr></thead>
     <tbody>
       {% for c in datos.corridas %}
-      <tr><th scope="row">{{ c.id }}</th><td><span class="etiqueta etiqueta-{{ c.estado }}">{{ c.etiqueta }}</span></td><td>{{ c.inicio }}</td><td>{{ c.coste }}</td></tr>
+      <tr><th scope="row">{{ c.id }}</th><td><span class="etiqueta etiqueta-{{ c.estado }}">{{ c.estado|estado }}</span></td><td>{{ c.inicio|fecha(true) }}</td><td>{{ c.coste|usd }}</td></tr>
       {% endfor %}
     </tbody>
   </table>

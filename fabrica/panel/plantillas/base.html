@@ -1,27 +1,28 @@
 <!doctype html>
-<html lang="es">
+<html lang="es"{% if tema %} data-tema="{{ tema }}"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block titulo %}Panel{% endblock %} · Fábrica CodeIA</title>
+  <title>{% block titulo %}Panel{% endblock %}</title>
   <link rel="stylesheet" href="/estaticos/panel.css">
+  {% if perfil %}<link rel="stylesheet" href="{{ b }}/marca.css">{% endif %}
   {% block cabecera_extra %}{% endblock %}
 </head>
 <body>
   <a class="saltar" href="#contenido">Saltar al contenido</a>
   <header class="cabecera">
-    <img src="/estaticos/logo-codeia.png" alt="" width="40" height="40">
-    <p class="marca">Fábrica CodeIA</p>
+    {% if marca_perfil and marca_perfil.logo %}<img src="{{ b }}/logo" alt="" width="40" height="40">{% endif %}
+    <p class="marca">{{ marca_perfil.nombre if marca_perfil else "Fábrica" }}</p>
     {% if request.state.sesion %}<nav aria-label="Principal">
       <ul>
-        <li><a href="/" {% if pagina == "inicio" %}aria-current="page"{% endif %}>Estado</a></li>
-        <li><a href="/corridas" {% if pagina == "corridas" %}aria-current="page"{% endif %}>Corridas</a></li>
-        <li><a href="/publicaciones" {% if pagina == "publicaciones" %}aria-current="page"{% endif %}>Publicaciones</a></li>
-        <li><a href="/competidores" {% if pagina == "competidores" %}aria-current="page"{% endif %}>Competidores</a></li>
-        <li><a href="/piezas" {% if pagina == "piezas" %}aria-current="page"{% endif %}>Piezas</a></li>
-        <li><a href="/ideas" {% if pagina == "ideas" %}aria-current="page"{% endif %}>Ideas</a></li>
-        <li><a href="/senales" {% if pagina == "senales" %}aria-current="page"{% endif %}>Señales</a></li>
-        <li><a href="/ajustes" {% if pagina == "ajustes" %}aria-current="page"{% endif %}>Ajustes</a></li>
+        <li><a href="{{ b }}/" {% if pagina == "inicio" %}aria-current="page"{% endif %}>Estado</a></li>
+        <li><a href="{{ b }}/corridas" {% if pagina == "corridas" %}aria-current="page"{% endif %}>Corridas</a></li>
+        <li><a href="{{ b }}/publicaciones" {% if pagina == "publicaciones" %}aria-current="page"{% endif %}>Publicaciones</a></li>
+        <li><a href="{{ b }}/competidores" {% if pagina == "competidores" %}aria-current="page"{% endif %}>Competidores</a></li>
+        <li><a href="{{ b }}/piezas" {% if pagina == "piezas" %}aria-current="page"{% endif %}>Piezas</a></li>
+        <li><a href="{{ b }}/ideas" {% if pagina == "ideas" %}aria-current="page"{% endif %}>Ideas</a></li>
+        <li><a href="{{ b }}/senales" {% if pagina == "senales" %}aria-current="page"{% endif %}>Señales</a></li>
+        <li><a href="{{ b }}/ajustes" {% if pagina == "ajustes" %}aria-current="page"{% endif %}>Ajustes</a></li>
       </ul>
     </nav>
     {% if request.state.exigido %}<form method="post" action="/salir" class="salir"><button type="submit" class="boton boton-suave">Salir</button></form>{% endif %}{% endif %}

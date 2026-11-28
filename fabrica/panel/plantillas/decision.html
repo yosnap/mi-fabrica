@@ -10,7 +10,7 @@
 <p>Aprobar no envía nada a SocialBu. Cuando hayas revisado el contenido, lo envías con <code>fabrica enviar</code>{% if modo == "borrador" %} y se crearán como borradores{% else %} y se programarán a la hora indicada en la configuración{% endif %}.{% if decision == "aprobado_sin_video" %} El reel no se enviará.{% endif %}</p>
 {% endif %}
 <div class="barra-acciones">
-  <form method="post" action="/corridas/{{ run_id }}/decision/{{ decision }}"><button type="submit" class="boton {{ 'boton-peligro' if decision == 'rechazado' }}">Sí, {{ etiqueta|lower }}</button></form>
-  <a class="boton boton-suave" href="/corridas/{{ run_id }}">Cancelar</a>
+  <form method="post" action="{{ b }}/corridas/{{ run_id }}/decision/{{ decision }}"><button type="submit" class="boton {{ 'boton-peligro' if decision == 'rechazado' }}">Sí, {{ etiqueta|lower }}</button></form>
+  <a class="boton boton-suave" href="{{ b }}/corridas/{{ run_id }}">Cancelar</a>
 </div>
 {% endblock %}
