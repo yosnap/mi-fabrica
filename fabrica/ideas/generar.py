@@ -15,7 +15,7 @@ from collections.abc import Sequence
 
 from pydantic import BaseModel, Field
 
-from fabrica.calidad.hechos import PRIMERA_PERSONA, frases
+from fabrica.calidad.hechos import PRIMERA_PERSONA, del_articulo, frases
 from fabrica.fuentes.blog import Articulo
 from fabrica.fuentes.cerebro import NotaCerebro, bloque_notas
 from fabrica.ideas.catalogo import NO_DESCARGABLE, ofertable
@@ -268,8 +268,7 @@ def generar(
         articulo.texto,
         articulo.titulo,
         *(hechos or []),
-        *(n.texto for n in notas_cerebro or ()),
-        *(n.titulo for n in notas_cerebro or ()),
+        *(f for n in notas_cerebro or () for f in del_articulo(n.texto)),
     ]
     validas: list[IdeaPropuesta] = []
     for idea in propuesta.ideas:

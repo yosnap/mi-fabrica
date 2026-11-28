@@ -72,9 +72,7 @@ def generar_ideas(a: Settings, articulo_url: str | None = None) -> str:
     perfil_actual = ficha.cargar()
     with blog.crear_cliente() as http:
         articulo = blog.elegir(perfil_actual.web, repo.articulos_usados(), http, articulo_url)
-    consulta_cerebro = cerebro.consultar(
-        articulo.titulo, getattr(perfil_actual, "cerebro", None), a
-    )
+    consulta_cerebro = cerebro.consultar(articulo.titulo, perfil_actual.cerebro, a)
     piezas = repo.piezas_candidatas()
     _, llm = crear_cliente(a)
     senales = senales_repo.recientes()
