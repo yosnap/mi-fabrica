@@ -29,6 +29,8 @@ max_notas = 3          # opcional (1..10, por defecto 3)
 
 - Con `activo = true`, `carpetas` es obligatorio y debe listar al menos una carpeta válida.
 - El servidor `brain_mcp` busca en todo el vault y devuelve el campo `folder` de cada nota. La fábrica pide por defecto el límite máximo (`20`) y descarta cualquier resultado fuera de `carpetas` antes de leer el contenido con `leer_nota` o pasarlo al modelo.
+- Las carpetas permitidas deben contener solo texto propio: las frases en primera persona de sus notas se aceptan como respaldo de vivencias del perfil en ideas y guion.
+- `CEREBRO_MCP_TIMEOUT_S` acota la consulta completa (arranque del MCP, búsqueda y lecturas). Es aproximado: tras agotarse, cerrar el subproceso puede tardar unos segundos más.
 - Si tras filtrar por carpeta quedan `0` resultados, la fábrica registra y muestra un aviso explícito.
 
 ## Comandos

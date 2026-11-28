@@ -22,7 +22,7 @@ from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.types import CallToolResult, TextContent
 
-from fabrica.perfiles.ficha import ConfigCerebro
+from fabrica.perfiles.ficha import ConfigCerebro, normalizar_carpeta
 from fabrica.settings import Settings
 
 log = logging.getLogger("fabrica.fuentes.cerebro")
@@ -74,29 +74,21 @@ class SesionCerebro(Protocol):
     async def estado(self) -> dict[str, Any]: ...
 
 
-def normalizar_carpeta(ruta: str) -> str:
-    """Normaliza una ruta de carpeta del vault sin barras iniciales ni finales."""
-    partes = [p for p in ruta.replace("\\", "/").strip().strip("/").split("/") if p]
-    return "/".join(partes)
-
-
 def carpeta_permitida(carpeta: str, permitidas: tuple[str, ...]) -> bool:
     """True si `carpeta` es exactamente una de `permitidas` o una subcarpeta suya.
 
-    La raíz del vault (cadena vacía) nunca coincide con una carpeta configurada.
+    La raíz del vault, `.` y `..` nunca coinciden con una carpeta configurada.
     """
-    if not permitidas:
+    try:
+        actual = normalizar_carpeta(carpeta).casefold()
+    except ValueError:
         return False
-    actual = normalizar_carpeta(carpeta)
-    if not actual or ".." in actual.split("/"):
-        return False
-    actual_low = actual.casefold()
     for base in permitidas:
-        objetivo = normalizar_carpeta(base)
-        if not objetivo:
+        try:
+            objetivo = normalizar_carpeta(base).casefold()
+        except ValueError:
             continue
-        objetivo_low = objetivo.casefold()
-        if actual_low == objetivo_low or actual_low.startswith(f"{objetivo_low}/"):
+        if actual == objetivo or actual.startswith(f"{objetivo}/"):
             return True
     return False
 
@@ -236,7 +228,10 @@ async def _leer_nota_completa(
         )
         return None
     trozos = [str(primera.get("text", ""))]
-    total_partes = int(primera.get("parts") or 1)
+    try:
+        total_partes = int(primera.get("parts") or 1)
+    except (TypeError, ValueError):
+        total_partes = 1
     for parte in range(2, min(total_partes, MAX_PARTES_NOTA) + 1):
         if sum(len(t) for t in trozos) >= MAX_CARACTERES_NOTA:
             break
@@ -290,9 +285,13 @@ async def _consultar_en_sesion(
     for candidato in filtrados:
         if len(notas) >= config.max_notas or acumulado >= MAX_CARACTERES_TOTAL:
             break
-        nota = await _leer_nota_completa(
-            sesion, candidato["source"], candidato["ref"], config.carpetas
-        )
+        try:
+            nota = await _leer_nota_completa(
+                sesion, candidato["source"], candidato["ref"], config.carpetas
+            )
+        except (ErrorCerebro, ValueError, TypeError, AttributeError) as e:
+            log.warning("Nota descartada por respuesta malformada del cerebro: %r", e)
+            continue
         if nota is None:
             continue
         restante = MAX_CARACTERES_TOTAL - acumulado
@@ -332,9 +331,10 @@ def consultar(
             return _ejecutar_sincrono(lambda: _consultar_en_sesion(sesion, consulta, config))
         return _ejecutar_mcp(ajustes, lambda s: _consultar_en_sesion(s, consulta, config))
     except Exception as e:  # noqa: BLE001 - fuente opcional: un fallo en el MCP nunca tumba el flujo
-        aviso = f"Cerebro no disponible ({type(e).__name__}: {e})"
-        log.warning("%s", aviso)
-        return ConsultaCerebro(aviso=aviso)
+        log.warning("Cerebro no disponible: %s: %s", type(e).__name__, e)
+        # Solo los errores propios llevan un texto seguro; el resto puede incluir rutas del sistema.
+        detalle = f": {e}" if isinstance(e, ErrorCerebro) else ""
+        return ConsultaCerebro(aviso=f"Cerebro no disponible{detalle}")
 
 
 def estado_cerebro(ajustes: Settings, sesion: SesionCerebro | None = None) -> EstadoCerebro:
@@ -353,6 +353,10 @@ def estado_cerebro(ajustes: Settings, sesion: SesionCerebro | None = None) -> Es
         return EstadoCerebro(disponible=False, aviso=f"{type(e).__name__}: {e}")
 
 
+def _atributo(texto: str, maximo: int) -> str:
+    return _limpio(texto, maximo).replace("&", "&amp;").replace('"', "&quot;")
+
+
 def bloque_notas(notas: Sequence[NotaCerebro]) -> str:
     """Formatea las notas filtradas del perfil para incluirlas como datos en un prompt."""
     if not notas:
@@ -361,7 +365,7 @@ def bloque_notas(notas: Sequence[NotaCerebro]) -> str:
     for n in notas:
         cuerpo = "\n".join(_limpio(l) for l in n.texto.splitlines() if l.strip())
         partes.append(
-            f'<nota carpeta="{_limpio(n.carpeta, 120)}" titulo="{_limpio(n.titulo, 200)}">\n'
+            f'<nota carpeta="{_atributo(n.carpeta, 120)}" titulo="{_atributo(n.titulo, 200)}">\n'
             f"{cuerpo}\n</nota>"
         )
     bloque = "\n".join(partes)

@@ -6,7 +6,7 @@ Contiene `perfil.toml` (nombre, nicho, perfil de Hermes y texto de perfil) y los
 import os
 import re
 import tomllib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -248,11 +248,19 @@ def _marca(datos: dict, ruta: Path) -> "Marca | None":
     return Marca(color=color.lower(), logo=logo)
 
 
-def _normalizar_carpeta(bruto: str, invalido) -> str:
+def normalizar_carpeta(bruto: str) -> str:
+    """Carpeta del vault sin barras sobrantes; ValueError si está vacía o contiene `.` o `..`."""
     limpia = "/".join(seg for seg in bruto.replace("\\", "/").strip().strip("/").split("/") if seg)
-    if not limpia or "." in limpia.split("/") or ".." in limpia.split("/"):
-        raise invalido(f"carpeta no válida en carpetas: {bruto!r}")
+    if not limpia or any(seg in (".", "..") for seg in limpia.split("/")):
+        raise ValueError(f"carpeta no válida: {bruto!r}")
     return limpia
+
+
+def _normalizar_carpeta(bruto: str, invalido: Callable[[str], Exception]) -> str:
+    try:
+        return normalizar_carpeta(bruto)
+    except ValueError:
+        raise invalido(f"carpeta no válida en carpetas: {bruto!r}") from None
 
 
 def _cerebro(datos: dict, ruta: Path) -> "ConfigCerebro | None":
