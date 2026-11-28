@@ -31,6 +31,7 @@ competencia_app = typer.Typer(help="Descubrimiento y vigilancia de la competenci
 ideas_app = typer.Typer(help="Ideas de contenido con fuente, a partir de la competencia.")
 radar_app = typer.Typer(help="Radar semanal de la competencia.")
 senales_app = typer.Typer(help="Señales del mercado: lo que pide y pregunta tu público.")
+cerebro_app = typer.Typer(help="Conocimiento del perfil en el cerebro de AgoraOne (MCP).")
 app.add_typer(telegram_app, name="telegram")
 app.add_typer(servicio_app, name="servicio")
 app.add_typer(video_app, name="video-largo")
@@ -38,6 +39,7 @@ app.add_typer(competencia_app, name="competencia")
 app.add_typer(ideas_app, name="ideas")
 app.add_typer(radar_app, name="radar")
 app.add_typer(senales_app, name="senales")
+app.add_typer(cerebro_app, name="cerebro")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 # httpx escribe la URL de cada petición y la de Telegram lleva el token del bot: nunca debe llegar a un log.
 for _nombre in ("httpx", "httpx2", "httpcore"):
@@ -621,6 +623,71 @@ def radar_correr(
         typer.echo(
             f"\nEl perfil {perfil} no tiene bot con chat vinculado: el resumen no se ha enviado."
         )
+
+
+@cerebro_app.command("estado")
+def cerebro_estado(
+    perfil: str = typer.Option(
+        None,
+        "--perfil",
+        help="Perfil cuya ficha `[cerebro]` se comprueba (por defecto, el activo).",
+    ),
+) -> None:
+    """Comprueba la conexión MCP con el cerebro de AgoraOne y la configuración del perfil."""
+    from fabrica.fuentes.cerebro import estado_cerebro
+    from fabrica.perfiles import ficha
+
+    try:
+        nombre = ficha.validar_nombre(perfil or perfil_activo())
+        datos = ficha.cargar(nombre)
+    except ficha.FichaInvalida as e:
+        typer.echo(str(e))
+        raise typer.Exit(1) from None
+    if datos.cerebro is None:
+        typer.echo(f"Perfil {nombre}: sin bloque [cerebro] en perfil.toml")
+    else:
+        estado_txt = "activo" if datos.cerebro.activo else "inactivo"
+        carpetas = ", ".join(datos.cerebro.carpetas) or "(ninguna)"
+        typer.echo(f"Perfil {nombre}: [cerebro] {estado_txt} · carpetas: {carpetas}")
+    est = estado_cerebro(cargar())
+    if est.disponible:
+        sem = "sí" if est.busqueda_semantica else "no"
+        typer.echo(
+            f"MCP cerebro disponible: {est.notas_disponibles} notas, búsqueda semántica: {sem}"
+        )
+    else:
+        typer.echo(f"MCP cerebro no disponible: {est.aviso}")
+
+
+@cerebro_app.command("buscar")
+def cerebro_buscar(
+    consulta: str = typer.Argument(..., help="Tema o palabras que buscar en el cerebro."),
+    perfil: str = typer.Option(
+        None, "--perfil", help="Perfil cuyas carpetas se aplican (por defecto, el activo)."
+    ),
+) -> None:
+    """Busca notas en el cerebro filtradas por las carpetas del perfil."""
+    from fabrica.fuentes.cerebro import consultar
+    from fabrica.perfiles import ficha
+
+    try:
+        nombre = ficha.validar_nombre(perfil or perfil_activo())
+        datos = ficha.cargar(nombre)
+    except ficha.FichaInvalida as e:
+        typer.echo(str(e))
+        raise typer.Exit(1) from None
+    if datos.cerebro is None or not datos.cerebro.activo:
+        typer.echo(f"El perfil {nombre} no tiene [cerebro] activo en perfil.toml.")
+        raise typer.Exit(1)
+    res = consultar(consulta, datos.cerebro, cargar())
+    typer.echo(
+        f"Resultados en {list(datos.cerebro.carpetas)}: {len(res.notas)} leídas "
+        f"({res.filtradas} tras filtrar de {res.total_sin_filtrar} sin filtrar)"
+    )
+    if res.aviso:
+        typer.echo(f"Aviso: {res.aviso}")
+    for nota in res.notas:
+        typer.echo(f"- [{nota.carpeta}] {nota.titulo} ({len(nota.texto)} caracteres)")
 
 
 if __name__ == "__main__":

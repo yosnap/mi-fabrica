@@ -6,7 +6,7 @@ Contiene `perfil.toml` (nombre, nicho, perfil de Hermes y texto de perfil) y los
 import os
 import re
 import tomllib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -22,6 +22,8 @@ OPCIONALES = ("destinos.toml",)
 # Radar de la competencia: domingo a las 20:00 y cinco piezas en el resumen salvo que el perfil diga otra cosa.
 CRON_RADAR_POR_DEFECTO = "0 20 * * 0"
 PIEZAS_RESUMEN_POR_DEFECTO = 5
+LIMITE_BUSQUEDA_CEREBRO = 20
+MAX_NOTAS_CEREBRO = 3
 COLOR_MARCA = re.compile(r"^#[0-9a-fA-F]{6}$")
 LOGO_MARCA = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\.(png|jpg|jpeg|webp)$")
 MAX_AUTOR_PANEL = 40
@@ -107,6 +109,18 @@ class Ficha:
     autor_panel: str = ""
     # Marca del perfil en el panel: None si no define el bloque [marca].
     marca: "Marca | None" = None
+    # Conocimiento desde el MCP del cerebro de AgoraOne: None si no define [cerebro].
+    cerebro: "ConfigCerebro | None" = None
+
+
+@dataclass(frozen=True)
+class ConfigCerebro:
+    """Bloque `[cerebro]` de `perfil.toml`: qué carpetas del vault pertenecen a este perfil."""
+
+    activo: bool
+    carpetas: tuple[str, ...]
+    limite_busqueda: int = LIMITE_BUSQUEDA_CEREBRO
+    max_notas: int = MAX_NOTAS_CEREBRO
 
 
 @dataclass(frozen=True)
@@ -234,6 +248,54 @@ def _marca(datos: dict, ruta: Path) -> "Marca | None":
     return Marca(color=color.lower(), logo=logo)
 
 
+def normalizar_carpeta(bruto: str) -> str:
+    """Carpeta del vault sin barras sobrantes; ValueError si está vacía o contiene `.` o `..`."""
+    limpia = "/".join(seg for seg in bruto.replace("\\", "/").strip().strip("/").split("/") if seg)
+    if not limpia or any(seg in (".", "..") for seg in limpia.split("/")):
+        raise ValueError(f"carpeta no válida: {bruto!r}")
+    return limpia
+
+
+def _normalizar_carpeta(bruto: str, invalido: Callable[[str], Exception]) -> str:
+    try:
+        return normalizar_carpeta(bruto)
+    except ValueError:
+        raise invalido(f"carpeta no válida en carpetas: {bruto!r}") from None
+
+
+def _cerebro(datos: dict, ruta: Path) -> "ConfigCerebro | None":
+    bloque = datos.get("cerebro")
+    if bloque is None:
+        return None
+    if not isinstance(bloque, dict):
+        raise FichaInvalida(f"[cerebro] de {ruta} debe ser una tabla")
+
+    def invalido(que: str) -> FichaInvalida:
+        return FichaInvalida(f"[cerebro] de {ruta}: {que}")
+
+    activo = bloque.get("activo", False)
+    if not isinstance(activo, bool):
+        raise invalido("activo debe ser true o false")
+    brutas = bloque.get("carpetas", [])
+    if not isinstance(brutas, list) or not all(isinstance(c, str) for c in brutas):
+        raise invalido("carpetas debe ser una lista de textos")
+    carpetas = tuple(dict.fromkeys(_normalizar_carpeta(c, invalido) for c in brutas))
+    limite = bloque.get("limite_busqueda", LIMITE_BUSQUEDA_CEREBRO)
+    if isinstance(limite, bool) or not isinstance(limite, int) or not 1 <= limite <= 20:
+        raise invalido("limite_busqueda debe ser un entero entre 1 y 20")
+    max_notas = bloque.get("max_notas", MAX_NOTAS_CEREBRO)
+    if isinstance(max_notas, bool) or not isinstance(max_notas, int) or not 1 <= max_notas <= 10:
+        raise invalido("max_notas debe ser un entero entre 1 y 10")
+    if activo and not carpetas:
+        raise invalido("con activo = true hace falta al menos una carpeta")
+    return ConfigCerebro(
+        activo=activo,
+        carpetas=carpetas,
+        limite_busqueda=limite,
+        max_notas=max_notas,
+    )
+
+
 def cargar(perfil: str | None = None) -> Ficha:
     ruta = fichero("perfil.toml", perfil)
     if not ruta.is_file():
@@ -254,4 +316,5 @@ def cargar(perfil: str | None = None) -> Ficha:
         _radar(datos, ruta),
         _autor_panel(datos, ruta),
         _marca(datos, ruta),
+        _cerebro(datos, ruta),
     )

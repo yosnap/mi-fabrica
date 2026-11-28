@@ -73,6 +73,11 @@ class Settings(BaseSettings):
     fotos_dir: Path = FICHERO_USUARIO.parent / "fotos"
     # Música de fondo del reel: se usa una pista de esta carpeta si hay alguna (mp3, m4a o wav).
     musica_dir: Path = FICHERO_USUARIO.parent / "musica"
+    # MCP del cerebro de AgoraOne (opcional, por stdio; vacío: el cerebro no se consulta).
+    cerebro_mcp_comando: str = ""
+    cerebro_mcp_args: str = ""
+    cerebro_mcp_data_dir: str = ""
+    cerebro_mcp_timeout_s: float = Field(20.0, gt=0, le=120)
 
 
 PROVEEDORES = (

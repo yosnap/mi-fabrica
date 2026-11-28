@@ -212,7 +212,9 @@ def _preparar_servicio(monkeypatch, ideas, bot):
     monkeypatch.setattr(servicio.repo, "registrados", registrados, raising=False)
     monkeypatch.setattr(servicio.repo, "articulos_usados", set)
     monkeypatch.setattr(
-        servicio.ficha, "cargar", lambda: SimpleNamespace(web="https://blog.test", nombre="Perfil")
+        servicio.ficha,
+        "cargar",
+        lambda: SimpleNamespace(web="https://blog.test", nombre="Perfil", cerebro=None),
     )
     monkeypatch.setattr(servicio.blog, "elegir", lambda web, usadas, http, forzada=None: ARTICULO)
     monkeypatch.setattr(servicio.repo, "piezas_candidatas", lambda: [pieza(1), pieza(2)])
@@ -285,7 +287,9 @@ def test_sin_web_o_sin_articulos_para_antes_de_llamar_a_ningun_modelo(monkeypatc
     monkeypatch.setattr(servicio, "crear_cliente", lambda a: llamadas.append(1) or (None, None))
     # Con el lector real: perfil sin web.
     monkeypatch.setattr(servicio.blog, "elegir", elegir_real)
-    monkeypatch.setattr(servicio.ficha, "cargar", lambda: SimpleNamespace(web="", nombre="Perfil"))
+    monkeypatch.setattr(
+        servicio.ficha, "cargar", lambda: SimpleNamespace(web="", nombre="Perfil", cerebro=None)
+    )
     with pytest.raises(ValueError, match="web"):
         servicio.generar_ideas(a)
     assert llamadas == [] and guardadas == []
