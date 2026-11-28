@@ -6,12 +6,18 @@ from fastapi.testclient import TestClient
 from fabrica.panel import consultas
 from fabrica.panel.app import crear_app
 from fabrica.panel.competidores import Operaciones
+from fabrica.panel.portada import Portada
 from fabrica.perfiles import ficha
 from fabrica.settings import Settings
 
 
 def cliente(**kw) -> TestClient:
-    app = crear_app(ajustes=lambda: Settings(), estado=lambda a, p: {"version": "x"}, **kw)
+    vacia = Portada(
+        fuentes={b: lambda p, a, t: None for b in ("pendiente", "salud", "gasto", "radar")}
+    )
+    app = crear_app(
+        ajustes=lambda: Settings(), estado=lambda a, p: {"version": "x"}, portada=vacia, **kw
+    )
     return TestClient(app, base_url="http://127.0.0.1:8742")
 
 

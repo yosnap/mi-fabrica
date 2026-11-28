@@ -18,6 +18,7 @@ from fabrica.panel.competidores import Operaciones, crear_router
 from fabrica.panel.datos import resumen_estado
 from fabrica.panel.perfil import PREFIJO, contexto_plantilla, perfil_valido
 from fabrica.panel.perfil import crear_router as router_marca
+from fabrica.panel.portada import Portada
 from fabrica.perfiles import ficha
 from fabrica.settings import Settings, cargar
 
@@ -83,8 +84,10 @@ def crear_app(
     operaciones_mercado: mercado.OperacionesMercado | None = None,
     operaciones_ajustes: panel_ajustes.OperacionesAjustes | None = None,
     acceso: Acceso | None = None,
+    portada: Portada | None = None,
 ) -> FastAPI:
     acceso = acceso or Acceso()
+    portada = portada or Portada()
     app = FastAPI(title="Panel de la fábrica", docs_url=None, redoc_url=None, openapi_url=None)
     plantillas = Jinja2Templates(
         directory=AQUI / "plantillas", context_processors=[contexto_plantilla]
@@ -147,7 +150,13 @@ def crear_app(
     @del_perfil.get("/", response_class=HTMLResponse)
     def inicio(request: Request, perfil: str):
         return plantillas.TemplateResponse(
-            request, "inicio.html", {"datos": estado(ajustes(), perfil), "pagina": "inicio"}
+            request,
+            "inicio.html",
+            {
+                "datos": estado(a := ajustes(), perfil),
+                "portada": portada.resumen(perfil, a),
+                "pagina": "inicio",
+            },
         )
 
     app.include_router(

@@ -5,7 +5,12 @@ from fastapi.testclient import TestClient
 
 from fabrica.panel.app import _anfitrion, crear_app
 from fabrica.panel.datos import resumen_estado
+from fabrica.panel.portada import Portada
 from fabrica.settings import Settings
+
+SIN_PORTADA = Portada(
+    fuentes={b: lambda p, a, t: None for b in ("pendiente", "salud", "gasto", "radar")}
+)
 
 DATOS = {
     "version": "9.9.9",
@@ -27,7 +32,7 @@ DATOS = {
 
 def cliente(datos=DATOS) -> TestClient:
     return TestClient(
-        crear_app(ajustes=lambda: Settings(), estado=lambda a, p: datos),
+        crear_app(ajustes=lambda: Settings(), estado=lambda a, p: datos, portada=SIN_PORTADA),
         base_url="http://127.0.0.1:8742",
     )
 
@@ -47,7 +52,7 @@ def test_el_texto_sale_escapado():
 
 def test_solo_responde_a_localhost():
     c = TestClient(
-        crear_app(ajustes=lambda: Settings(), estado=lambda a, p: DATOS),
+        crear_app(ajustes=lambda: Settings(), estado=lambda a, p: DATOS, portada=SIN_PORTADA),
         base_url="http://127.0.0.1:8742",
     )
     assert c.get("/p/prueba/", headers={"host": "malvado.example"}).status_code == 403
@@ -136,7 +141,7 @@ def test_si_la_base_falla_no_se_reintenta_en_cada_bloque(monkeypatch):
 def test_una_peticion_de_otro_origen_no_puede_cambiar_nada():
     from fastapi import Request
 
-    app = crear_app(ajustes=lambda: Settings(), estado=lambda a, p: DATOS)
+    app = crear_app(ajustes=lambda: Settings(), estado=lambda a, p: DATOS, portada=SIN_PORTADA)
 
     @app.post("/accion")
     def accion(request: Request):
