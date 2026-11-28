@@ -1,5 +1,14 @@
 # Cambios
 
+## 0.23.0 (28/11/2026)
+
+- Cerebro de AgoraOne por MCP: la fábrica consulta en solo lectura las notas del vault de cada perfil y las usa como
+  conocimiento de respaldo en las ideas y en el guion. Bloque `[cerebro]` en `perfil.toml` con las carpetas permitidas;
+  los resultados de otras carpetas se descartan antes de leer la nota o pasarla al modelo. Solo las frases en primera
+  persona de las notas permitidas cuentan como respaldo de vivencias. Si AgoraOne no está configurado o no responde,
+  la fábrica avisa y sigue sin él. Comandos `fabrica cerebro estado` y `fabrica cerebro buscar`, estado del cerebro en
+  los ajustes del panel y ajustes `CEREBRO_MCP_*`. Ver `docs/cerebro-mcp.md`.
+
 ## 0.22.0
 
 - Panel por perfil: rutas `/p/<perfil>/` con selector validado contra las fichas, consultas, decisiones y autor de la
