@@ -20,6 +20,7 @@ from fabrica.estaciones.guion import producir_guion
 from fabrica.estaciones.miniatura import redactar_miniaturas
 from fabrica.estaciones.textos_redes import redactar_textos
 from fabrica.estado import repositorio as repo
+from fabrica.fuentes import cerebro
 from fabrica.ideas import repositorio as ideas_repo
 from fabrica.ideas.angulo import desde_idea
 from fabrica.llm.clientes import crear_cliente
@@ -127,6 +128,13 @@ def devolver_idea(run_id: str) -> int:
 def escribir_guion(run_id: str, angulo: dict) -> dict:
     """Elige el enfoque, escribe el guion con la voz de Paulo y lo pasa por calidad. Guarda todo."""
     ajustes = cargar()
+    consulta_cerebro = cerebro.consultar(angulo["titulo"], ficha.cargar().cerebro, ajustes)
+    hechos_cerebro = [
+        frase
+        for nota in consulta_cerebro.notas
+        for frase in calidad_hechos.del_articulo(nota.texto)
+    ]
+    hechos = [*_hechos_con_articulo(angulo.get("articulo")), *hechos_cerebro]
     _, llm = crear_cliente(ajustes)
     with atribuir(run_id, "guion"):
         r = producir_guion(
@@ -134,8 +142,9 @@ def escribir_guion(run_id: str, angulo: dict) -> dict:
             modelo_para("razonamiento", ajustes),
             modelo_para("texto", ajustes),
             angulo,
-            hechos=_hechos_con_articulo(angulo.get("articulo")),
+            hechos=hechos,
             motivos=repo.motivos_de_rechazo(),
+            notas_cerebro=consulta_cerebro.notas,
         )
     id_enfoque = repo.guardar_enfoques(
         run_id,

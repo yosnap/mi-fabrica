@@ -7,6 +7,7 @@ pasa las reglas ni el juez, se reescribe sobre la versión anterior con el motiv
 import json
 import logging
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from pydantic import BaseModel, Field
@@ -18,6 +19,7 @@ from fabrica.estaciones import competencia
 from fabrica.estaciones.articulo import bloque_articulo
 from fabrica.estaciones.cierres import instruccion as instruccion_cierre
 from fabrica.estilo import bloque_estilo
+from fabrica.fuentes.cerebro import NotaCerebro, bloque_notas
 from fabrica.llm.clientes import ClienteLLM
 from fabrica.llm.consumo import subestacion
 from fabrica.perfil import NICHO, PERFIL
@@ -119,16 +121,19 @@ class ResultadoGuion:
         return max(self.versiones, key=valor)
 
 
-def _ficha(angulo: dict) -> str:
+def _ficha(angulo: dict, notas_cerebro: Sequence[NotaCerebro] | None = None) -> str:
     consejo = (
         f"Consejo (la dirección del guion, no es evidencia): {angulo['consejo']}\n"
         if angulo.get("consejo")
         else ""
     )
+    cerebro = f"\n{bloque_notas(notas_cerebro)}" if notas_cerebro else ""
     return (
         f"Título: {angulo['titulo']}\n{consejo}Por qué ahora: {angulo['por_que_ahora']}\n"
         f"Público: {angulo['publico']}\nEvidencia: {json.dumps(angulo['evidencia'], ensure_ascii=False)}\n"
-        f"Fuentes: {', '.join(angulo['fuentes'])}" + bloque_articulo(angulo.get("articulo"))
+        f"Fuentes: {', '.join(angulo['fuentes'])}"
+        + bloque_articulo(angulo.get("articulo"))
+        + cerebro
     )
 
 
@@ -158,9 +163,14 @@ def _instruccion_consejo(angulo: dict) -> str:
     )
 
 
-def proponer_enfoques(llm: ClienteLLM, modelo: str, angulo: dict) -> PropuestaEnfoques:
+def proponer_enfoques(
+    llm: ClienteLLM,
+    modelo: str,
+    angulo: dict,
+    notas_cerebro: Sequence[NotaCerebro] | None = None,
+) -> PropuestaEnfoques:
     prompt = (
-        f"{PERFIL}\nÁngulo elegido para hoy:\n{_ficha(angulo)}\n\n"
+        f"{PERFIL}\nÁngulo elegido para hoy:\n{_ficha(angulo, notas_cerebro)}\n\n"
         "Propón 3 enfoques distintos para tratarlo en un vídeo de unos 6 a 8 minutos (por ejemplo "
         "tutorial paso a paso, mito frente a realidad, caso real con demostración). Indica por qué "
         "funciona cada uno para este público y cuál usar hoy. Los otros quedan guardados para "
@@ -194,6 +204,7 @@ def escribir(
     rechazo: list[str] | None = None,
     motivos: list[str] | None = None,
     hechos: list[str] | None = None,
+    notas_cerebro: Sequence[NotaCerebro] | None = None,
 ) -> Guion:
     correccion = ""
     if anterior and rechazo:
@@ -204,7 +215,7 @@ def escribir(
         )
     prompt = (
         f"{PERFIL}\n{bloque_estilo()}{_bloque_reglas(motivos)}{calidad_hechos.bloque_prompt(hechos)}"
-        f"{calidad_herramientas.bloque_prompt()}{competencia.bloque_prompt(angulo)}\nÁngulo:\n{_ficha(angulo)}\n\n"
+        f"{calidad_herramientas.bloque_prompt()}{competencia.bloque_prompt(angulo)}\nÁngulo:\n{_ficha(angulo, notas_cerebro)}\n\n"
         f"Enfoque: {enfoque.titulo}. {enfoque.resumen}\n\n"
         "Escribe el guion de un vídeo largo para que Paulo lo grabe. "
         + _instruccion_articulo(angulo)
@@ -336,13 +347,19 @@ def _criterio_aporta(angulo: dict) -> str:
     )
 
 
-def juzgar(llm: ClienteLLM, modelo: str, angulo: dict, guion: Guion) -> Veredicto:
+def juzgar(
+    llm: ClienteLLM,
+    modelo: str,
+    angulo: dict,
+    guion: Guion,
+    notas_cerebro: Sequence[NotaCerebro] | None = None,
+) -> Veredicto:
     pendientes = "\n".join(
         f"- {' '.join(p.replace('<', ' ').replace('>', ' ').split())}" for p in guion.por_verificar
     )
     pendientes = pendientes or "(nada)"
     prompt = (
-        f"{PERFIL}\n{bloque_estilo()}\nÁngulo y evidencia disponibles:\n{_ficha(angulo)}\n\n"
+        f"{PERFIL}\n{bloque_estilo()}\nÁngulo y evidencia disponibles:\n{_ficha(angulo, notas_cerebro)}\n\n"
         f"Guion a evaluar:\n{guion.teleprompter()}\n\n"
         "El guion no debe mencionar los vídeos de otros creadores (autores, títulos, visitas, rendimiento frente a su media): "
         "si aparecen, pide quitarlos, nunca atribuirlos mejor. "
@@ -372,15 +389,18 @@ def producir_guion(
     angulo: dict,
     hechos: list[str] | None = None,
     motivos: list[str] | None = None,
+    notas_cerebro: Sequence[NotaCerebro] | None = None,
 ) -> ResultadoGuion:
     """`hechos` activa el revisor de primera persona (None lo omite; [] bloquea toda vivencia)."""
-    enfoques = proponer_enfoques(llm, modelo_razonamiento, angulo)
+    enfoques = proponer_enfoques(llm, modelo_razonamiento, angulo, notas_cerebro)
     enfoque = enfoques.enfoques[enfoques.elegido]
     versiones: list[Version] = []
     rechazo: list[str] | None = None
     guion: Guion | None = None
     for n in range(1, MAX_INTENTOS + 1):
-        guion = escribir(llm, modelo_texto, angulo, enfoque, guion, rechazo, motivos, hechos)
+        guion = escribir(
+            llm, modelo_texto, angulo, enfoque, guion, rechazo, motivos, hechos, notas_cerebro
+        )
         guion = con_urls_por_verificar(guion, angulo)
         problemas = reglas.revisar(
             guion.hook, [b.texto for b in guion.bloques], guion.cierre, angulo.get("oferta")
@@ -391,7 +411,7 @@ def producir_guion(
             problemas += calidad_hechos.revisar(
                 llm, modelo_razonamiento, guion.teleprompter(), hechos
             )
-        veredicto = juzgar(llm, modelo_razonamiento, angulo, guion)
+        veredicto = juzgar(llm, modelo_razonamiento, angulo, guion, notas_cerebro)
         aprobado = not problemas and veredicto.pasa()
         versiones.append(Version(n, guion, problemas, veredicto, aprobado))
         if aprobado:
