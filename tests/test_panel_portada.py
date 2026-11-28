@@ -107,7 +107,7 @@ def test_el_gasto_suma_hoy_y_la_semana_por_estacion_con_una_sola_consulta(monkey
     sqls = []
     con_filas(
         monkeypatch,
-        [("guion", Decimal("0.50"), Decimal("1.50")), ("radar", Decimal("0"), Decimal("0.25"))],
+        [("guion", Decimal("0.50"), Decimal("1.50")), ("radar", Decimal(0), Decimal("0.25"))],
         sqls,
     )
     g = portada._gasto("prueba", Settings(), JUEVES)
@@ -121,18 +121,18 @@ def test_el_gasto_suma_hoy_y_la_semana_por_estacion_con_una_sola_consulta(monkey
 def test_el_tope_semanal_es_el_diario_por_los_dias_transcurridos(monkeypatch):
     from types import SimpleNamespace
 
-    con_filas(monkeypatch, [("guion", Decimal("2"), Decimal("6"))], [])
+    con_filas(monkeypatch, [("guion", Decimal(2), Decimal(6))], [])
     monkeypatch.setattr(
         "fabrica.perfiles.ficha.cargar",
-        lambda perfil: SimpleNamespace(tope_diario_usd=Decimal("4")),
+        lambda perfil: SimpleNamespace(tope_diario_usd=Decimal(4)),
     )
     g = portada._gasto("prueba", Settings(), JUEVES)
-    assert g["tope_hoy"] == Decimal("4") and g["tope_semana"] == Decimal("16")
+    assert g["tope_hoy"] == Decimal(4) and g["tope_semana"] == Decimal(16)
     assert g["pct_hoy"] == 50 and g["pct_semana"] == 37
 
 
 def test_sin_tope_en_la_ficha_no_hay_porcentaje(monkeypatch):
-    con_filas(monkeypatch, [("guion", Decimal("2"), Decimal("2"))], [])
+    con_filas(monkeypatch, [("guion", Decimal(2), Decimal(2))], [])
     g = portada._gasto("prueba", Settings(), JUEVES)
     assert g["tope_hoy"] is None and g["pct_hoy"] is None and g["tope_semana"] is None
 
