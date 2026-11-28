@@ -29,12 +29,14 @@ servicio_app = typer.Typer(help="Servicio de macOS que mantiene viva la fábrica
 video_app = typer.Typer(help="Edición automática del vídeo largo.")
 competencia_app = typer.Typer(help="Descubrimiento y vigilancia de la competencia.")
 ideas_app = typer.Typer(help="Ideas de contenido con fuente, a partir de la competencia.")
+radar_app = typer.Typer(help="Radar semanal de la competencia.")
 senales_app = typer.Typer(help="Señales del mercado: lo que pide y pregunta tu público.")
 app.add_typer(telegram_app, name="telegram")
 app.add_typer(servicio_app, name="servicio")
 app.add_typer(video_app, name="video-largo")
 app.add_typer(competencia_app, name="competencia")
 app.add_typer(ideas_app, name="ideas")
+app.add_typer(radar_app, name="radar")
 app.add_typer(senales_app, name="senales")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 # httpx escribe la URL de cada petición y la de Telegram lleva el token del bot: nunca debe llegar a un log.
@@ -596,6 +598,29 @@ def ideas_guardar(idea_id: int) -> None:
 def ideas_descartar(idea_id: int) -> None:
     """Descarta una idea propuesta."""
     _decidir_idea(idea_id, "descartada")
+
+
+@radar_app.command("correr")
+def radar_correr(
+    perfil: str = typer.Option(
+        None, "--perfil", help="Perfil cuyo radar se corre (por defecto, el activo)."
+    ),
+) -> None:
+    """Puntúa lo que ha publicado la competencia esta semana y manda el resumen al bot del perfil."""
+    from fabrica.perfiles import ficha
+    from fabrica.radar.servicio import correr_radar, enviar_resumen
+
+    try:
+        perfil = ficha.validar_nombre(perfil or perfil_activo())
+        texto = correr_radar(perfil)
+    except ficha.FichaInvalida as e:
+        typer.echo(str(e))
+        raise typer.Exit(1) from None
+    typer.echo(texto)
+    if not enviar_resumen(perfil, texto):
+        typer.echo(
+            f"\nEl perfil {perfil} no tiene bot con chat vinculado: el resumen no se ha enviado."
+        )
 
 
 if __name__ == "__main__":

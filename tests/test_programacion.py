@@ -60,7 +60,11 @@ def test_la_corrida_nocturna_esta_en_pausa_por_defecto_y_se_quita_la_guardada(mo
         "fabrica-vigilancia",
         "fabrica-descubrimiento",
     }
-    assert prog.quitadas == ["fabrica-nocturna", "fabrica-nocturna-prueba"]
+    assert prog.quitadas == [
+        "fabrica-nocturna",
+        "fabrica-nocturna-prueba",
+        "radar-semanal-prueba",
+    ]
 
 
 def test_activada_la_corrida_nocturna_se_programa_y_no_se_quita(monkeypatch):
@@ -73,7 +77,7 @@ def test_activada_la_corrida_nocturna_se_programa_y_no_se_quita(monkeypatch):
         "fabrica-vigilancia",
         "fabrica-descubrimiento",
     }
-    assert prog.quitadas == ["fabrica-nocturna"]
+    assert prog.quitadas == ["fabrica-nocturna", "radar-semanal-prueba"]
 
 
 def _preparar_perfiles(monkeypatch, nombres):

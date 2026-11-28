@@ -112,6 +112,7 @@ class YouTube:
                 vistas=_entero(v["statistics"].get("viewCount")),
                 likes=_entero(v["statistics"].get("likeCount")),
                 comentarios=_entero(v["statistics"].get("commentCount")),
+                descripcion=v["snippet"].get("description") or "",
             )
             for v in videos
         ]
