@@ -22,6 +22,9 @@ OPCIONALES = ("destinos.toml",)
 # Radar de la competencia: domingo a las 20:00 y cinco piezas en el resumen salvo que el perfil diga otra cosa.
 CRON_RADAR_POR_DEFECTO = "0 20 * * 0"
 PIEZAS_RESUMEN_POR_DEFECTO = 5
+COLOR_MARCA = re.compile(r"^#[0-9a-fA-F]{6}$")
+LOGO_MARCA = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\.(png|jpg|jpeg|webp)$")
+MAX_AUTOR_PANEL = 40
 
 # Perfil de la corrida en curso: tiene prioridad sobre FABRICA_PERFIL, que solo es el de las
 # tareas manuales y de los comandos.
@@ -100,6 +103,18 @@ class Ficha:
     web: str = ""
     # Radar semanal de la competencia: None si el perfil no tiene bloque [radar].
     radar: "ConfigRadar | None" = None
+    # Nombre con el que el panel firma las decisiones; vacío: se firma con el nombre del perfil.
+    autor_panel: str = ""
+    # Marca del perfil en el panel: None si no define el bloque [marca].
+    marca: "Marca | None" = None
+
+
+@dataclass(frozen=True)
+class Marca:
+    """Bloque `[marca]` de `perfil.toml`: color de acento (#rrggbb) y logo (fichero de la carpeta de la ficha)."""
+
+    color: str = ""
+    logo: str = ""
 
 
 @dataclass(frozen=True)
@@ -191,6 +206,34 @@ def _web(datos: dict, ruta: Path) -> str:
     return web
 
 
+def _autor_panel(datos: dict, ruta: Path) -> str:
+    bruto = datos.get("autor_panel", "")
+    if not isinstance(bruto, str):
+        raise FichaInvalida(f"autor_panel de {ruta} debe ser un texto, no {bruto!r}")
+    autor = " ".join(bruto.split())
+    if len(autor) > MAX_AUTOR_PANEL or not autor.isprintable():
+        raise FichaInvalida(
+            f"autor_panel de {ruta} debe tener como mucho {MAX_AUTOR_PANEL} caracteres"
+        )
+    return autor
+
+
+def _marca(datos: dict, ruta: Path) -> "Marca | None":
+    bloque = datos.get("marca")
+    if bloque is None:
+        return None
+    if not isinstance(bloque, dict):
+        raise FichaInvalida(f"[marca] de {ruta} debe ser una tabla")
+    color, logo = bloque.get("color", ""), bloque.get("logo", "")
+    if not isinstance(color, str) or (color and not COLOR_MARCA.match(color)):
+        raise FichaInvalida(f"[marca] de {ruta}: color debe ser un valor #rrggbb")
+    if not isinstance(logo, str) or (logo and not LOGO_MARCA.match(logo)):
+        raise FichaInvalida(
+            f"[marca] de {ruta}: logo debe ser un fichero png, jpg o webp de la carpeta de la ficha"
+        )
+    return Marca(color=color.lower(), logo=logo)
+
+
 def cargar(perfil: str | None = None) -> Ficha:
     ruta = fichero("perfil.toml", perfil)
     if not ruta.is_file():
@@ -209,4 +252,6 @@ def cargar(perfil: str | None = None) -> Ficha:
         _tope(datos, ruta),
         _web(datos, ruta),
         _radar(datos, ruta),
+        _autor_panel(datos, ruta),
+        _marca(datos, ruta),
     )
