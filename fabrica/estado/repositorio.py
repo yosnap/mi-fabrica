@@ -1,42 +1,69 @@
 """Acceso a las tablas del esquema fabrica. Una conexión corta por operación, sin ORM."""
 
 import json
+import sqlite3
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
 from decimal import Decimal
-
-import psycopg
+from pathlib import Path
 
 from fabrica.orquestacion.eventos import perfil_de_run_id
 from fabrica.perfiles.ficha import activo as perfil_activo
 from fabrica.settings import cargar
 
-INTENTOS_CONEXION = 3
-ESPERA_CONEXION = 15  # segundos
-# Anotar el consumo de una llamada hecha fuera de una corrida no debe frenar al modelo.
-ESPERA_CONEXION_CONSUMO = 3
+BUSY_TIMEOUT_MS = 5000
+# Activar WAL cambia el modo del fichero: si dos procesos lo hacen a la vez al crearlo, uno puede
+# recibir "database is locked". Se reintenta unas pocas veces y se hace una vez por proceso y ruta.
+INTENTOS_WAL = 5
+ESPERA_WAL = 0.2  # segundos
+_BASES_PREPARADAS: set[Path] = set()
+
+
+def _preparar_base(ruta: Path) -> None:
+    """Crea la carpeta y deja el fichero en modo WAL (el modo persiste en el fichero)."""
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    for intento in range(INTENTOS_WAL):
+        con = sqlite3.connect(ruta, timeout=BUSY_TIMEOUT_MS / 1000)
+        try:
+            con.execute("pragma journal_mode = wal")
+            break
+        except sqlite3.OperationalError:
+            if intento == INTENTOS_WAL - 1:
+                raise
+            time.sleep(ESPERA_WAL * (intento + 1))
+        finally:
+            con.close()
+    _BASES_PREPARADAS.add(ruta)
+
+
+def _abrir(ruta: Path) -> sqlite3.Connection:
+    if ruta not in _BASES_PREPARADAS:
+        _preparar_base(ruta)
+    # isolation_level=None: las transacciones se gestionan a mano en `conexion`.
+    con = sqlite3.connect(ruta, timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None)
+    con.row_factory = sqlite3.Row  # acceso por nombre y por posición; dict(fila) funciona
+    con.execute(f"pragma busy_timeout = {BUSY_TIMEOUT_MS}")
+    con.execute("pragma foreign_keys = on")
+    return con
 
 
 @contextmanager
-def conexion(
-    intentos: int = INTENTOS_CONEXION, espera: int = ESPERA_CONEXION
-) -> Iterator[psycopg.Connection]:
-    url = cargar().database_url
-    if not url:
-        raise RuntimeError("Falta DATABASE_URL en el entorno o en ~/.config/mi-fabrica/env")
-    # El pooler de Supabase corta alguna conexión de vez en cuando: se reintenta antes de rendirse.
-    for intento in range(intentos):
+def conexion() -> Iterator[sqlite3.Connection]:
+    """Conexión corta con una transacción: commit al salir, rollback si hay excepción."""
+    con = _abrir(cargar().sqlite_ruta)
+    try:
+        con.execute("begin immediate")
         try:
-            con = psycopg.connect(url, autocommit=True, connect_timeout=espera)
-            break
-        except psycopg.OperationalError:
-            if intento == intentos - 1:
-                raise
-            time.sleep(2 * (intento + 1))
-    with con:
-        yield con
+            yield con
+        except BaseException:
+            con.execute("rollback")
+            raise
+        else:
+            con.execute("commit")
+    finally:
+        con.close()
 
 
 def crear_run(run_id: str, fecha: date, nicho: str | None = None) -> None:
@@ -355,11 +382,8 @@ def guardar_consumo(
     tokens_salida: int | None,
     coste_usd: Decimal | None,
 ) -> None:
-    """Dentro de una corrida se reintenta como cualquier otra escritura; fuera de ella, un solo
-    intento corto para no frenar la llamada al modelo."""
     perfil = perfil_de_run_id(run_id) if run_id else perfil_activo()
-    rapida = {"intentos": 1, "espera": ESPERA_CONEXION_CONSUMO} if run_id is None else {}
-    with conexion(**rapida) as con:
+    with conexion() as con:
         con.execute(
             "insert into fabrica.consumo_llm"
             " (run_id, estacion, modelo, tokens_entrada, tokens_salida, coste_usd, perfil)"

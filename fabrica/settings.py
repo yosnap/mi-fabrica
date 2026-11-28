@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     # Pooler de Supabase en modo sesión (puerto 5432, IPv4). La conexión directa es solo IPv6 y el
     # modo transacción rompe DBOS.
     database_url: str = ""
+    # Fichero SQLite de la fábrica (SQLITE_RUTA para cambiarlo); en la carpeta de datos del usuario.
+    sqlite_ruta: Path = FICHERO_USUARIO.parent / "fabrica.sqlite"
     # Un perfil por proveedor de modelos; `llm_proveedor` elige el activo (vacío: claude_sdk).
     llm_proveedor: str = ""
     anthropic_api_key: str = ""
