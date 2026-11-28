@@ -1,0 +1,32 @@
+<section class="tarjeta bloque-pendiente" aria-labelledby="t-pendiente">
+  <h2 id="t-pendiente">Por aprobar</h2>
+  {% if pendiente is none %}
+  <p class="aviso aviso-error" role="status">No disponible: no se ha podido leer lo pendiente.</p>
+  {% elif not pendiente.corridas and not pendiente.ideas %}
+  <p class="vacio">No hay nada esperando tu decisión.</p>
+  {% else %}
+  {% if pendiente.corridas %}
+  <h3>Corridas esperando aprobación ({{ pendiente.corridas|length }})</h3>
+  <ul class="lista-pendiente">
+    {% for c in pendiente.corridas %}
+    <li>
+      <a class="grande" href="{{ b }}/corridas/{{ c.id }}">{{ c.id }}</a>
+      <span class="etiqueta etiqueta-{{ c.estado }}">{{ c.estado|icono }} {{ c.estado|estado }}</span>
+      <span class="nota">{{ c.inicio|fecha(true) }} · {{ "con reel" if c.reel else "sin reel" }}</span>
+      {% if c.activo is false %}<span class="etiqueta etiqueta-fallida">✕ Flujo parado</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if pendiente.ideas %}
+  <h3>Ideas propuestas ({{ pendiente.total_ideas }})</h3>
+  <ul class="lista-pendiente">
+    {% for i in pendiente.ideas %}
+    <li><span class="grande">{{ i.titulo }}</span> <span class="nota">puntuación {{ i.puntuacion }}/10</span></li>
+    {% endfor %}
+  </ul>
+  <p><a href="{{ b }}/ideas?estado=propuesta">Decidir las ideas propuestas</a></p>
+  {% endif %}
+  {% endif %}
+  {% if not en_pagina %}<p class="nota"><a href="{{ b }}/por-aprobar">Ver todo lo pendiente</a></p>{% endif %}
+</section>

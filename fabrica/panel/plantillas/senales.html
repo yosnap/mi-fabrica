@@ -7,23 +7,23 @@
 {% if error %}<p class="aviso aviso-error" role="alert">{{ error }}</p>{% endif %}
 <nav class="filtros" aria-label="Filtrar por tipo">
   <a class="boton {{ '' if not tipo else 'boton-suave' }}" href="{{ b }}/senales" {% if not tipo %}aria-current="true"{% endif %}>Todas menos ruido</a>
-  {% for t in tipos %}{% if por_tipo.get(t) %}<a class="boton {{ '' if tipo == t else 'boton-suave' }}" href="{{ b }}/senales?tipo={{ t }}" {% if tipo == t %}aria-current="true"{% endif %}>{{ t }} ({{ por_tipo[t] }})</a>{% endif %}{% endfor %}
+  {% for t in tipos %}{% if por_tipo.get(t) %}<a class="boton {{ '' if tipo == t else 'boton-suave' }}" href="{{ b }}/senales?tipo={{ t }}" {% if tipo == t %}aria-current="true"{% endif %}>{{ t|tipo }} ({{ por_tipo[t] }})</a>{% endif %}{% endfor %}
 </nav>
 {% if filas %}
-<table>
+<div class="tabla"><table>
   <caption class="solo-lectores">Señales del mercado</caption>
   <thead><tr><th scope="col">Señal</th><th scope="col">Tipo</th><th scope="col">Tema</th><th scope="col">Fuente</th></tr></thead>
   <tbody>
   {% for s in filas %}
     <tr>
       <th scope="row">{{ s.texto }}</th>
-      <td><span class="etiqueta">{{ s.tipo }}</span></td>
-      <td>{{ s.tema or "—" }}</td>
-      <td>{{ s.fuente }}{% if s.url %} · <a href="{{ s.url }}" rel="noreferrer noopener" target="_blank">enlace<span class="solo-lectores"> (se abre en otra pestaña)</span></a>{% endif %}{% if s.publicado %}<br><span class="nota">{{ s.publicado.strftime("%Y-%m-%d") }}</span>{% endif %}</td>
+      <td><span class="etiqueta">{{ s.tipo|tipo }}</span></td>
+      <td>{{ s.tema or "Sin tema" }}</td>
+      <td>{{ s.fuente }}{% if s.url %} · <a href="{{ s.url }}" rel="noreferrer noopener" target="_blank">enlace<span class="solo-lectores"> (se abre en otra pestaña)</span></a>{% endif %}{% if s.publicado %}<br><span class="nota">{{ s.publicado|fecha }}</span>{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>
-</table>
+</table></div>
 {{ paginas(b ~ "/senales", n, total, por_pagina, ("&tipo=" ~ tipo) if tipo else "") }}
 {% elif not error %}<p class="nota">No hay señales de ese tipo.</p>{% endif %}
 {% endblock %}

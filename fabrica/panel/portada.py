@@ -47,7 +47,7 @@ def porcentaje(gastado: Decimal, tope: Decimal | None) -> int | None:
     return int(min(gastado / tope * 100, Decimal(999)))
 
 
-def _pendiente(perfil: str, a: Settings, ahora: datetime) -> dict:
+def _pendiente(perfil: str, a: Settings, ahora: datetime, maximo: int = MAX_PENDIENTES) -> dict:
     from fabrica.estado.repositorio import conexion
     from fabrica.panel import consultas
     from fabrica.panel.corridas import _flujo_activo
@@ -58,7 +58,7 @@ def _pendiente(perfil: str, a: Settings, ahora: datetime) -> dict:
             " select 1 from fabrica.artefactos x where x.run_id = r.run_id and x.tipo = 'reel')"
             " from fabrica.runs r where r.perfil = %s and r.estado = %s"
             " order by r.iniciado desc limit %s",
-            (perfil, ESTADO_ESPERA, MAX_PENDIENTES),
+            (perfil, ESTADO_ESPERA, maximo),
         ).fetchall()
     corridas = []
     for run_id, estado, inicio, reel in filas:
@@ -75,7 +75,7 @@ def _pendiente(perfil: str, a: Settings, ahora: datetime) -> dict:
         "corridas": corridas,
         "ideas": [
             {"id": i["id"], "titulo": i["titulo"], "puntuacion": i["puntuacion"]}
-            for i in ideas[:MAX_PENDIENTES]
+            for i in ideas[:maximo]
         ],
         "total_ideas": total,
     }
@@ -176,12 +176,12 @@ def _gasto(perfil: str, a: Settings, ahora: datetime) -> dict:
     }
 
 
-def _radar(perfil: str, a: Settings, ahora: datetime) -> dict:
+def _radar(perfil: str, a: Settings, ahora: datetime, maximo: int = MAX_PENDIENTES) -> dict:
     from fabrica.radar import repositorio
     from fabrica.radar.servicio import lunes_de
 
     semana: date = lunes_de(ahora)
-    juicios = repositorio.listar(perfil, semana, maximo=MAX_PENDIENTES)
+    juicios = repositorio.listar(perfil, semana, maximo=maximo)
     return {
         "semana": semana,
         "piezas": [

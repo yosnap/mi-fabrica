@@ -27,10 +27,10 @@
 
 <section aria-labelledby="t-dat">
   <h2 id="t-dat">Ajustes (solo lectura)</h2>
-  <table>
+  <div class="tabla"><table>
     <caption class="solo-lectores">Ajustes que no son secretos</caption>
     <tbody>{% for nombre, valor in v.datos %}<tr><th scope="row">{{ nombre }}</th><td>{{ valor }}</td></tr>{% endfor %}</tbody>
-  </table>
+  </table></div>
   <p class="nota">Se cambian en el fichero de ajustes de tu Mac y se aplican al reiniciar el servicio.</p>
 </section>
 
@@ -43,11 +43,11 @@
 <section aria-labelledby="t-his">
   <h2 id="t-his">Últimos cambios desde el panel</h2>
   {% if v.historial %}
-  <table>
+  <div class="tabla"><table>
     <caption class="solo-lectores">Historial de cambios</caption>
     <thead><tr><th scope="col">Cuándo</th><th scope="col">Ajuste</th><th scope="col">Antes</th><th scope="col">Ahora</th></tr></thead>
     <tbody>{% for h in v.historial %}<tr><td>{{ h.cuando }}</td><th scope="row">{{ h.clave }}</th><td>{{ h.de }}</td><td>{{ h.a }}</td></tr>{% endfor %}</tbody>
-  </table>
+  </table></div>
   {% else %}<p class="nota">Todavía no has cambiado nada desde el panel.</p>{% endif %}
 </section>
 {% endif %}

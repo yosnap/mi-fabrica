@@ -1,0 +1,25 @@
+<section class="tarjeta bloque-radar" aria-labelledby="t-radar">
+  <h2 id="t-radar">Radar de la semana</h2>
+  {% if radar is none %}
+  <p class="aviso aviso-error" role="status">No disponible: no se ha podido leer el radar.</p>
+  {% elif radar.vacio %}
+  <p class="vacio">El radar de la semana del {{ radar.semana|fecha }} aún no ha puntuado ninguna pieza.</p>
+  {% else %}
+  <p class="nota">Semana del {{ radar.semana|fecha }} · coste del radar: {{ radar.coste|usd }}</p>
+  <div class="tabla"><table>
+    <caption class="solo-lectores">Piezas de la competencia mejor puntuadas esta semana</caption>
+    <thead><tr><th scope="col">Pieza</th><th scope="col">Cuenta</th><th scope="col" class="num">Nota</th><th scope="col">Por qué</th></tr></thead>
+    <tbody>
+      {% for p in radar.piezas %}
+      <tr>
+        <th scope="row"><a href="{{ p.url }}" rel="noreferrer noopener" target="_blank">{{ p.titulo or p.url }}<span class="solo-lectores"> (se abre en otra pestaña)</span></a></th>
+        <td>{{ p.competidor }}</td>
+        <td class="num">{{ p.puntuacion }}/10</td>
+        <td>{{ p.motivo }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+  {% if not en_pagina %}<p class="nota"><a href="{{ b }}/radar">Ver el radar completo</a></p>{% endif %}
+</section>

@@ -1,0 +1,22 @@
+<section class="tarjeta bloque-salud" aria-labelledby="t-salud">
+  <h2 id="t-salud">Salud</h2>
+  {% if salud is none %}
+  <p class="aviso aviso-error" role="status">No disponible: no se ha podido leer la salud del servicio.</p>
+  {% else %}
+  <dl>
+    <div><dt>Servicio</dt><dd>{{ "En marcha" if salud.servicio else "Parado" }}</dd></div>
+    {% if datos is defined and datos %}
+    <div><dt>Corrida nocturna</dt><dd>{{ "Activa" if datos.nocturna_activa else "En pausa" }} <span class="nota">(publicación en modo «{{ datos.modo_publicacion }}»)</span></dd></div>
+    {% endif %}
+    <div><dt>Bot de Telegram</dt><dd>{{ salud.bot.texto }}{% if salud.bot.segundos is not none %} <span class="nota">(último latido hace {{ salud.bot.segundos }} s)</span>{% endif %}</dd></div>
+    <div><dt>Última corrida</dt><dd>
+      {% if salud.ultima %}<a href="{{ b }}/corridas/{{ salud.ultima.id }}">{{ salud.ultima.estado|estado }}</a> <span class="nota">{{ salud.ultima.inicio|fecha(true) }}</span>
+      {% else %}<span class="vacio">Todavía no hay corridas.</span>{% endif %}
+    </dd></div>
+    <div><dt>Próximas programaciones</dt><dd>
+      {% if salud.proximas %}<ul class="lista-config">{% for p in salud.proximas %}<li>{{ p.nombre }}: {{ p.cuando|fecha(true) }}</li>{% endfor %}</ul>
+      {% else %}<span class="vacio">No hay programaciones activas.</span>{% endif %}
+    </dd></div>
+  </dl>
+  {% endif %}
+</section>

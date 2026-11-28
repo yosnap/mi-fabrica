@@ -37,17 +37,108 @@ def cliente(datos=DATOS) -> TestClient:
     )
 
 
-def test_la_pagina_de_inicio_muestra_el_estado():
+HOY = datetime(2026, 11, 26, 9, 0, tzinfo=UTC)
+PORTADA_LLENA = Portada(
+    fuentes={
+        "pendiente": lambda p, a, t: {
+            "corridas": [
+                {
+                    "id": "run-1",
+                    "estado": "esperando_aprobacion",
+                    "inicio": HOY,
+                    "reel": True,
+                    "activo": False,
+                }
+            ],
+            "ideas": [{"id": 3, "titulo": "Idea <script>alert(1)</script>", "puntuacion": 8}],
+            "total_ideas": 4,
+        },
+        "salud": lambda p, a, t: {
+            "servicio": True,
+            "bot": {"estado": "escuchando", "texto": "Escuchando", "segundos": 12},
+            "ultima": {"id": "run-1", "estado": "completada", "inicio": HOY},
+            "proximas": [{"nombre": "Corrida nocturna", "cuando": HOY}],
+        },
+        "gasto": lambda p, a, t: {
+            "hoy": {"guion": Decimal("1.25")},
+            "semana": {"guion": Decimal("3.5")},
+            "total_hoy": Decimal("1.25"),
+            "total_semana": Decimal("3.5"),
+            "tope_hoy": Decimal(5),
+            "tope_semana": Decimal(15),
+            "pct_hoy": 25,
+            "pct_semana": 23,
+            "dias": 3,
+        },
+        "radar": lambda p, a, t: {
+            "semana": HOY.date(),
+            "piezas": [
+                {
+                    "id": 1,
+                    "competidor": "@cuenta",
+                    "titulo": "Pieza",
+                    "url": "https://x.test/1",
+                    "puntuacion": 9,
+                    "categoria": "c",
+                    "motivo": "Encaja",
+                }
+            ],
+            "coste": Decimal("0.004"),
+            "vacio": False,
+        },
+    }
+)
+
+
+def test_la_pagina_de_inicio_muestra_los_cuatro_bloques_en_orden():
+    c = TestClient(
+        crear_app(ajustes=lambda: Settings(), estado=lambda a, p: DATOS, portada=PORTADA_LLENA),
+        base_url="http://127.0.0.1:8742",
+    )
+    r = c.get("/p/prueba/")
+    assert r.status_code == 200
+    t = r.text
+    orden = [
+        t.index(x) for x in ('id="t-pendiente"', 'id="t-salud"', 'id="t-gasto"', 'id="t-radar"')
+    ]
+    assert orden == sorted(orden)
+    assert "Esperando aprobación" in t and "Flujo parado" in t and "con reel" in t
+    assert "En pausa" in t and "Escuchando" in t and "26/11/2026 09:00" in t
+    assert "1,25 USD" in t and "25 % del tope de 5,00 USD" in t and 'value="25"' in t
+    assert "menos de 0,01 USD" in t and "9/10" in t
+    assert 'lang="es"' in t and "Saltar al contenido" in t
+    assert "<script>alert(1)" not in t and "&lt;script&gt;" in t
+
+
+def test_un_bloque_roto_dice_no_disponible_y_no_deja_la_pagina_en_blanco():
     r = cliente().get("/p/prueba/")
     assert r.status_code == 200
-    assert "En pausa" in r.text and "24 vigilados" in r.text and "0,10 USD" in r.text
-    assert 'lang="es"' in r.text and "Saltar al contenido" in r.text
+    assert r.text.count("No disponible") == 4 and "Por aprobar" in r.text
 
 
-def test_el_texto_sale_escapado():
-    html = cliente().get("/p/prueba/").text
-    assert "<script>alert(1)" not in html
-    assert "&lt;script&gt;" in html
+def test_la_navegacion_tiene_cinco_entradas_y_marca_la_actual():
+    t = cliente().get("/p/prueba/").text
+    for destino in (
+        "/p/prueba/",
+        "/p/prueba/por-aprobar",
+        "/p/prueba/corridas",
+        "/p/prueba/radar",
+        "/p/prueba/ajustes",
+    ):
+        assert f'href="{destino}"' in t
+    assert t.count('aria-current="page"') == 1
+    mercado = cliente().get("/p/prueba/competidores").text
+    assert 'aria-label="Mercado"' in mercado and "Radar" in mercado and "Señales" in mercado
+
+
+def test_el_conmutador_de_tema_pone_la_cookie_y_vuelve_a_la_pagina():
+    c = cliente()
+    r = c.get("/tema?valor=oscuro&volver=/p/prueba/ideas", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/p/prueba/ideas"
+    assert "tema=oscuro" in r.headers["set-cookie"]
+    assert 'data-tema="oscuro"' in c.get("/p/prueba/").text
+    fuera = c.get("/tema?valor=claro&volver=https://malvado.example", follow_redirects=False)
+    assert fuera.headers["location"] == "/"
 
 
 def test_solo_responde_a_localhost():
@@ -81,19 +172,6 @@ def test_estaticos_y_salud():
     assert c.get("/estaticos/panel.css").status_code == 200
     assert c.get("/estaticos/logo-codeia.png").status_code == 404
     assert c.get("/salud").text == "ok"
-
-
-def test_un_bloque_roto_no_deja_la_pagina_en_blanco():
-    datos = {
-        **DATOS,
-        "corridas": None,
-        "competencia": None,
-        "senales": None,
-        "configuracion": None,
-    }
-    r = cliente(datos).get("/p/prueba/")
-    assert r.status_code == 200
-    assert "No se han podido leer las corridas" in r.text
 
 
 def test_resumen_sin_base_de_datos_no_falla():

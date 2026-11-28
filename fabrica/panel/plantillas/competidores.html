@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block titulo %}Competidores{% endblock %}
 {% macro filas(lista, acciones, titulo) %}
-  <table>
+  <div class="tabla"><table>
     <caption class="solo-lectores">{{ titulo }}</caption>
     <thead><tr><th scope="col">Cuenta</th><th scope="col">Red</th><th scope="col">Por qué</th><th scope="col">Piezas</th><th scope="col">Acciones</th></tr></thead>
     <tbody>
@@ -10,7 +10,7 @@
         <th scope="row"><a href="{{ c.url }}" rel="noreferrer noopener" target="_blank">{{ c.nombre }}<span class="solo-lectores"> (se abre en otra pestaña)</span></a></th>
         <td>{{ c.plataforma }}</td>
         <td>{{ c.motivo }}{% if c.nombre in flojas %}<br><span class="etiqueta etiqueta-falta">Flojea</span> {{ flojas[c.nombre] }}{% endif %}</td>
-        <td>{% if c.piezas %}{{ c.piezas }}{% if c.media %} · {{ "{:,.0f}".format(c.media).replace(",", ".") }} vistas de media{% endif %}{% else %}—{% endif %}</td>
+        <td>{% if c.piezas %}{{ c.piezas }}{% if c.media %} · {{ c.media|numero }} vistas de media{% endif %}{% else %}Aún sin piezas guardadas{% endif %}</td>
         <td class="acciones">
           {% for accion, texto, peligro in acciones %}
             {% if accion == "aprobar" %}
@@ -23,7 +23,7 @@
       </tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
 {% endmacro %}
 {% block contenido %}
 <h1>Competidores</h1>
@@ -39,7 +39,7 @@
 </section>
 
 {% if en_curso %}<p class="aviso aviso-ok" role="status">En marcha: {{ en_curso }}. Puede tardar unos minutos: <a href="{{ b }}/competidores">actualizar la página</a> para ver el resultado.</p>
-{% elif ultimo %}<section aria-labelledby="t-ultimo"><h2 id="t-ultimo">Última revisión ({{ ultimo.terminada.strftime("%Y-%m-%d %H:%M") }})</h2><pre class="resultado {{ 'resultado-error' if ultimo.fallo }}">{{ ultimo.texto }}</pre></section>{% endif %}
+{% elif ultimo %}<section aria-labelledby="t-ultimo"><h2 id="t-ultimo">Última revisión ({{ ultimo.terminada|fecha(true) }})</h2><pre class="resultado {{ 'resultado-error' if ultimo.fallo }}">{{ ultimo.texto }}</pre></section>{% endif %}
 
 <section aria-labelledby="t-propuestos">
   <h2 id="t-propuestos">Por decidir ({{ grupos.propuesto|length }})</h2>

@@ -12,7 +12,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as ErrorHttp
 
 from fabrica.panel import ajustes as panel_ajustes
-from fabrica.panel import corridas, formato, mercado, sesion
+from fabrica.panel import corridas, formato, mercado, paginas, sesion
 from fabrica.panel.acceso import Acceso
 from fabrica.panel.competidores import Operaciones, crear_router
 from fabrica.panel.datos import resumen_estado
@@ -146,6 +146,8 @@ def crear_app(
     del_perfil.include_router(
         mercado.crear_router(plantillas, operaciones_mercado or mercado.OperacionesMercado())
     )
+
+    del_perfil.include_router(paginas.crear_router(plantillas, ajustes))
 
     @del_perfil.get("/", response_class=HTMLResponse)
     def inicio(request: Request, perfil: str):

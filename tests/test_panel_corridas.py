@@ -157,7 +157,7 @@ def test_la_lista_de_corridas_muestra_estado_y_escapa(f):
     r = f.cliente().get("/p/prueba/corridas")
     assert r.status_code == 200 and RUN in r.text
     assert "Tema &lt;b&gt;" in r.text and "Tema <b>" not in r.text
-    assert "0.0740 USD" in r.text and "Página 1 de 3" in r.text
+    assert "0,07 USD" in r.text and "Página 1 de 3" in r.text
 
 
 def test_el_detalle_muestra_guion_textos_y_ficheros_con_todo_escapado(f):
@@ -165,7 +165,7 @@ def test_el_detalle_muestra_guion_textos_y_ficheros_con_todo_escapado(f):
     assert r.status_code == 200
     assert "<script>alert(1)" not in r.text and "&lt;script&gt;" in r.text
     assert "Claude &lt;i&gt;Code&lt;/i&gt;" in r.text and "Texto &lt;b&gt;x&lt;/b&gt;" in r.text
-    assert "Pendiente de corregir (1)" in r.text and "NO superado" in r.text
+    assert "Pendiente de corregir (1)" in r.text and "no superado" in r.text
     assert f"/p/prueba/corridas/{RUN}/archivos/2" in r.text  # el vídeo
     assert f'/p/prueba/corridas/{RUN}/decision/aprobado"' in r.text
     assert f"/p/prueba/corridas/{RUN}/decision/aprobado_sin_video" in r.text  # hay reel
@@ -286,7 +286,7 @@ def test_las_decisiones_rechazan_envios_de_otras_webs(f):
 def test_publicaciones_y_piezas_escapan_y_formatean(f):
     c = f.cliente()
     p = c.get("/p/prueba/publicaciones?estado=borrador")
-    assert "Hola &lt;b&gt;" in p.text and "borrador (1)" in p.text
+    assert "Hola &lt;b&gt;" in p.text and "Borrador (1)" in p.text
     z = c.get("/p/prueba/piezas")
     assert (
         "Pieza &lt;i&gt;" in z.text and "12.345" in z.text and 'rel="noreferrer noopener"' in z.text

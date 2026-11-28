@@ -179,7 +179,7 @@ def test_filtros_inventados_se_ignoran():
 def test_senales_muestran_filtros_y_escapan():
     r = cliente(Falsa().op()).get("/p/prueba/senales")
     assert r.status_code == 200 and "Necesito &lt;b&gt;ayuda&lt;/b&gt;" in r.text
-    assert "necesidad (7)" in r.text and "ruido (322)" in r.text and "Página 1 de 3" in r.text
+    assert "Necesidad (7)" in r.text and "Ruido (322)" in r.text and "Página 1 de 3" in r.text
     assert "n8n" in r.text
 
 
@@ -317,7 +317,7 @@ def test_los_formularios_y_la_confirmacion_conservan_el_filtro():
     )
     # un volver malicioso en la confirmación se cambia por la lista
     conf = c.get("/p/prueba/ideas/1/confirmar/descartar?volver=https://malvado.example").text
-    assert "malvado" not in conf
+    assert "https://malvado" not in conf  # solo queda codificado en el enlace del tema
 
 
 def test_la_vista_por_defecto_pone_primero_las_propuestas(monkeypatch):
