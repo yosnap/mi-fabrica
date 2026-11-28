@@ -97,6 +97,19 @@ def guardar(clave: str, valor: Any, por: str = "panel") -> tuple[Any, Any]:
     return anterior, valor
 
 
+def _resumen_cerebro(perfil: str) -> str:
+    from fabrica.perfiles import ficha
+
+    try:
+        c = ficha.cargar(perfil).cerebro
+    except ficha.FichaInvalida:
+        return "Sin dato"
+    if c is None:
+        return "Sin configurar"
+    estado = "Activo" if c.activo else "Inactivo"
+    return f"{estado} ({', '.join(c.carpetas)})" if c.carpetas else estado
+
+
 def vista(a: Settings, perfil: str) -> dict:
     """Todo lo de la página de ajustes. Las claves solo aparecen como definidas o no, nunca su valor."""
     propios = settings.ajustes_del_panel()
@@ -129,6 +142,7 @@ def vista(a: Settings, perfil: str) -> dict:
             ("Edición del vídeo largo (cron)", a.cron_video_largo),
             ("Días hasta que caduca una aprobación", a.dias_caducidad_aprobacion),
             ("Proveedor de modelos", proveedor),
+            ("Cerebro del perfil", _resumen_cerebro(perfil)),
             ("Puerto del panel", a.puerto_panel),
         ],
         "claves": [
@@ -138,6 +152,7 @@ def vista(a: Settings, perfil: str) -> dict:
             ("Búsqueda web (Brave)", bool(a.brave_api_key)),
             ("SocialBu", bool(a.socialbu_api_key)),
             ("Voz (ElevenLabs)", bool(a.elevenlabs_api_key and a.elevenlabs_voice_id)),
+            ("Cerebro MCP (AgoraOne)", bool(a.cerebro_mcp_comando)),
         ],
         "historial": historial(),
     }

@@ -129,10 +129,12 @@ def escribir_guion(run_id: str, angulo: dict) -> dict:
     """Elige el enfoque, escribe el guion con la voz de Paulo y lo pasa por calidad. Guarda todo."""
     ajustes = cargar()
     consulta_cerebro = cerebro.consultar(angulo["titulo"], ficha.cargar().cerebro, ajustes)
-    hechos = [
-        *_hechos_con_articulo(angulo.get("articulo")),
-        *(n.texto for n in consulta_cerebro.notas),
+    hechos_cerebro = [
+        frase
+        for nota in consulta_cerebro.notas
+        for frase in calidad_hechos.del_articulo(nota.texto)
     ]
+    hechos = [*_hechos_con_articulo(angulo.get("articulo")), *hechos_cerebro]
     _, llm = crear_cliente(ajustes)
     with atribuir(run_id, "guion"):
         r = producir_guion(

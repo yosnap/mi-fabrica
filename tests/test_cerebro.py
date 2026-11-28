@@ -408,3 +408,30 @@ def test_cli_cerebro_estado_y_buscar(monkeypatch, tmp_path):
     res_buscar = runner.invoke(app, ["cerebro", "buscar", "mcp", "--perfil", "uno"])
     assert res_buscar.exit_code == 0
     assert "Patrón MCP" in res_buscar.output and "1 leídas" in res_buscar.output
+
+
+def test_panel_ajustes_muestra_cerebro_del_perfil_sin_rutas(monkeypatch, tmp_path):
+    from fabrica.panel import ajustes as panel_ajustes
+
+    monkeypatch.setenv("FABRICA_PERFILES_DIR", str(tmp_path))
+    _crear_perfil(tmp_path, "uno", '\n[cerebro]\nactivo = true\ncarpetas = ["PerfilA"]\n')
+    a = Settings(
+        cerebro_mcp_comando="uv",
+        cerebro_mcp_args='["--directory","/ruta/privada/agoraone"]',
+    )
+    v = panel_ajustes.vista(a, "uno")
+    datos = dict(v["datos"])
+    claves = dict(v["claves"])
+    assert datos["Cerebro del perfil"] == "Activo (PerfilA)"
+    assert claves["Cerebro MCP (AgoraOne)"] is True
+    assert "/ruta/privada" not in str(v)
+
+
+def test_del_articulo_extrae_solo_primera_persona_de_nota_cerebro():
+    from fabrica.calidad import hechos as calidad_hechos
+
+    texto = (
+        "Los agentes corren en local.\nEn nuestro taller medimos 40 ms en local.\nEl resto es guía."
+    )
+    extra = calidad_hechos.del_articulo(texto)
+    assert extra == ["En nuestro taller medimos 40 ms en local."]
