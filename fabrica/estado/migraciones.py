@@ -39,13 +39,21 @@ def aplicar(con: sqlite3.Connection) -> list[str]:
         try:
             con.executescript(f"begin immediate;\n{marca}\n{sql}\ncommit;")
         except sqlite3.IntegrityError:
-            _deshacer(con)  # otro proceso ganó la carrera
-            continue
+            _deshacer(con)
+            if not _ya_aplicada(con, fichero.name):
+                raise
+            continue  # otro proceso ganó la carrera
         except BaseException:
             _deshacer(con)
             raise
         nuevas.append(fichero.name)
     return nuevas
+
+
+def _ya_aplicada(con: sqlite3.Connection, nombre: str) -> bool:
+    """Si otro proceso anotó esa migración mientras se intentaba aplicar."""
+    fila = con.execute("select 1 from migraciones_aplicadas where nombre = ?", (nombre,)).fetchone()
+    return fila is not None
 
 
 def _deshacer(con: sqlite3.Connection) -> None:

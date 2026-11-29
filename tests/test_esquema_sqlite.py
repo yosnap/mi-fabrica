@@ -108,3 +108,69 @@ def test_una_idea_con_articulo_no_necesita_piezas():
         con.execute(f"insert into ideas ({cols}) values ({base}, '[1, 2]')")
     with pytest.raises(sqlite3.IntegrityError), repositorio.conexion() as con:
         con.execute(f"insert into ideas ({cols}) values ({base}, '[1]')")
+
+
+def test_un_error_de_la_migracion_no_se_confunde_con_la_carrera(tmp_path, monkeypatch):
+    carpeta = tmp_path / "esquema"
+    carpeta.mkdir()
+    (carpeta / "0001_mala.sql").write_text(
+        "create table a (x integer primary key);"
+        " insert into a values (1);"
+        " insert into a values (1);"
+    )
+    monkeypatch.setattr(migraciones, "CARPETA", carpeta)
+    con = sqlite3.connect(tmp_path / "otra.sqlite", isolation_level=None)
+    try:
+        with pytest.raises(sqlite3.IntegrityError):
+            migraciones.aplicar(con)
+        assert con.execute("select count(*) from migraciones_aplicadas").fetchone()[0] == 0
+    finally:
+        con.close()
+
+
+def _columnas_del_historico() -> dict[str, set[str]]:
+    """Columnas por tabla del estado final de las migraciones de Postgres, leídas de su SQL."""
+    sql = "".join(p.read_text(encoding="utf-8") for p in sorted(HISTORICO.glob("*.sql")))
+    # Los comentarios de columna traen comas que romperían el troceado.
+    sql = re.sub(r"--[^\n]*", "", sql)
+    columnas: dict[str, set[str]] = {}
+    for tabla, cuerpo in re.findall(
+        r"create table (?:if not exists )?fabrica\.(\w+) \((.*?)\n\);", sql, re.DOTALL
+    ):
+        nombres = set()
+        for parte in _trozos_de_nivel_uno(cuerpo):
+            primera = parte.split()[0].lower() if parte.split() else ""
+            if primera in {"constraint", "primary", "unique", "foreign", "check", "exclude"}:
+                continue
+            nombres.add(parte.split()[0])
+        columnas[tabla] = nombres
+    for tabla, nombre in re.findall(
+        r"alter table fabrica\.(\w+) add column (?:if not exists )?(\w+)", sql
+    ):
+        columnas.setdefault(tabla, set()).add(nombre)
+    return columnas
+
+
+def _trozos_de_nivel_uno(cuerpo: str) -> list[str]:
+    trozos, actual, profundidad = [], "", 0
+    for caracter in cuerpo:
+        if caracter == "(":
+            profundidad += 1
+        elif caracter == ")":
+            profundidad -= 1
+        if caracter == "," and profundidad == 0:
+            trozos.append(actual.strip())
+            actual = ""
+        else:
+            actual += caracter
+    if actual.strip():
+        trozos.append(actual.strip())
+    return [t for t in trozos if t]
+
+
+def test_las_columnas_coinciden_con_las_de_postgres():
+    with repositorio.conexion() as con:
+        en_sqlite = {
+            tabla: {f[1] for f in con.execute(f"pragma table_info({tabla})")} for tabla in TABLAS
+        }
+    assert _columnas_del_historico() == en_sqlite
