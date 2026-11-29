@@ -110,8 +110,8 @@ def estado() -> None:
                 f"Competencia: {r['aprobado']} vigilados, {r['propuesto']} por decidir, "
                 f"{r['descartado']} descartados, {r['piezas']} piezas guardadas"
             )
-        except Exception:  # noqa: BLE001 - sin las tablas (migración pendiente) `estado` sigue funcionando
-            typer.echo("Competencia: tablas sin crear (aplica migraciones/0004_competencia.sql)")
+        except Exception as e:  # noqa: BLE001 - un fallo de la base en este bloque no corta `estado`
+            typer.echo(f"Competencia: no se pudo leer la base ({type(e).__name__}: {e})")
         from fabrica.senales import repositorio as senales
 
         try:
@@ -120,8 +120,8 @@ def estado() -> None:
                 f"Señales del mercado: {r['aprendizaje']} de aprendizaje, {r['necesidad']} de "
                 f"necesidad, {r['queja']} quejas, {r['tendencia']} tendencias"
             )
-        except Exception:  # noqa: BLE001 - sin la tabla (migración pendiente) `estado` sigue funcionando
-            typer.echo("Señales del mercado: tabla sin crear (aplica migraciones/0008_senales.sql)")
+        except Exception as e:  # noqa: BLE001 - un fallo de la base en este bloque no corta `estado`
+            typer.echo(f"Señales del mercado: no se pudo leer la base ({type(e).__name__}: {e})")
 
 
 @app.command()
