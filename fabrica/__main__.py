@@ -21,7 +21,7 @@ from fabrica.orquestacion.eventos import (
 from fabrica.perfiles.ficha import PERFIL_POR_DEFECTO
 from fabrica.perfiles.ficha import activo as perfil_activo
 from fabrica.perfiles.ficha import cargar as cargar_ficha
-from fabrica.settings import cargar, proveedor_listo
+from fabrica.settings import cargar, proveedor_listo, url_dbos
 
 app = typer.Typer(help="Fábrica de contenido automática.")
 telegram_app = typer.Typer(help="Bot de Telegram para aprobar paquetes.")
@@ -49,7 +49,7 @@ for _nombre in ("httpx", "httpx2", "httpcore"):
 def _cliente_dbos():
     from dbos import DBOSClient
 
-    return DBOSClient(system_database_url=cargar().database_url)
+    return DBOSClient(system_database_url=url_dbos(cargar()))
 
 
 @app.callback()
@@ -63,7 +63,6 @@ def estado() -> None:
     a = cargar()
     typer.echo(f"mi-fabrica {version('mi-fabrica')}")
     for nombre, ok in (
-        ("DATABASE_URL", bool(a.database_url)),
         (f"clave del proveedor activo ({a.llm_proveedor})", proveedor_listo(a)),
         ("TELEGRAM_BOT_TOKEN", bool(a.telegram_bot_token)),
         ("TELEGRAM_CHAT_ID", a.telegram_chat_id is not None),
@@ -84,44 +83,41 @@ def estado() -> None:
     typer.echo(
         f"YOUTUBE_API_KEY: {'definida' if a.youtube_api_key else 'falta (YouTube se omite)'}"
     )
-    if a.database_url:
-        from fabrica.estado.repositorio import coste_del_dia, coste_por_estacion, ultimos_runs
-        from fabrica.llm.consumo import formatear_usd
+    from fabrica.estado.repositorio import coste_del_dia, coste_por_estacion, ultimos_runs
+    from fabrica.llm.consumo import formatear_usd
 
-        zona = ZoneInfo(a.zona_horaria)
-        for run_id, est, inicio in ultimos_runs():
-            nota = "  (para repetirla: fabrica correr --forzar)" if est == "fallida" else ""
-            por_estacion = coste_por_estacion(run_id)
-            coste = formatear_usd(sum(por_estacion.values()))
-            typer.echo(
-                f"  {run_id}  {est}  {inicio.astimezone(zona):%Y-%m-%d %H:%M}  {coste}{nota}"
-            )
-            for estacion, importe in por_estacion.items():
-                typer.echo(f"      {estacion}: {formatear_usd(importe)}")
-        gastado_hoy = coste_del_dia(datetime.now(zona).date(), a.zona_horaria)
-        tope = cargar_ficha().tope_diario_usd
-        limite = f" de {formatear_usd(tope)}" if tope is not None else ""
-        typer.echo(f"Coste acumulado hoy: {formatear_usd(gastado_hoy)}{limite}")
-        from fabrica.vigilancia import repositorio as competencia
+    zona = ZoneInfo(a.zona_horaria)
+    for run_id, est, inicio in ultimos_runs():
+        nota = "  (para repetirla: fabrica correr --forzar)" if est == "fallida" else ""
+        por_estacion = coste_por_estacion(run_id)
+        coste = formatear_usd(sum(por_estacion.values()))
+        typer.echo(f"  {run_id}  {est}  {inicio.astimezone(zona):%Y-%m-%d %H:%M}  {coste}{nota}")
+        for estacion, importe in por_estacion.items():
+            typer.echo(f"      {estacion}: {formatear_usd(importe)}")
+    gastado_hoy = coste_del_dia(datetime.now(zona).date(), a.zona_horaria)
+    tope = cargar_ficha().tope_diario_usd
+    limite = f" de {formatear_usd(tope)}" if tope is not None else ""
+    typer.echo(f"Coste acumulado hoy: {formatear_usd(gastado_hoy)}{limite}")
+    from fabrica.vigilancia import repositorio as competencia
 
-        try:
-            r = competencia.resumen()
-            typer.echo(
-                f"Competencia: {r['aprobado']} vigilados, {r['propuesto']} por decidir, "
-                f"{r['descartado']} descartados, {r['piezas']} piezas guardadas"
-            )
-        except Exception:  # noqa: BLE001 - sin las tablas (migración pendiente) `estado` sigue funcionando
-            typer.echo("Competencia: tablas sin crear (aplica migraciones/0004_competencia.sql)")
-        from fabrica.senales import repositorio as senales
+    try:
+        r = competencia.resumen()
+        typer.echo(
+            f"Competencia: {r['aprobado']} vigilados, {r['propuesto']} por decidir, "
+            f"{r['descartado']} descartados, {r['piezas']} piezas guardadas"
+        )
+    except Exception as e:  # noqa: BLE001 - un fallo de la base en este bloque no corta `estado`
+        typer.echo(f"Competencia: no se pudo leer la base ({type(e).__name__}: {e})")
+    from fabrica.senales import repositorio as senales
 
-        try:
-            r = senales.resumen()
-            typer.echo(
-                f"Señales del mercado: {r['aprendizaje']} de aprendizaje, {r['necesidad']} de "
-                f"necesidad, {r['queja']} quejas, {r['tendencia']} tendencias"
-            )
-        except Exception:  # noqa: BLE001 - sin la tabla (migración pendiente) `estado` sigue funcionando
-            typer.echo("Señales del mercado: tabla sin crear (aplica migraciones/0008_senales.sql)")
+    try:
+        r = senales.resumen()
+        typer.echo(
+            f"Señales del mercado: {r['aprendizaje']} de aprendizaje, {r['necesidad']} de "
+            f"necesidad, {r['queja']} quejas, {r['tendencia']} tendencias"
+        )
+    except Exception as e:  # noqa: BLE001 - un fallo de la base en este bloque no corta `estado`
+        typer.echo(f"Señales del mercado: no se pudo leer la base ({type(e).__name__}: {e})")
 
 
 @app.command()

@@ -1,10 +1,10 @@
 """Publicar no duplica posts en SocialBu aunque algo se corte entre crear el post y anotarlo."""
 
+import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
 from typing import ClassVar
 
-import psycopg
 import pytest
 
 from fabrica.orquestacion import flujo
@@ -41,7 +41,7 @@ class RepoEnMemoria:
         self, run_id, red, formato, estado, id_externo=None, programado_para=None, error=None
     ):
         if red in self.falla_al_anotar and estado in ("borrador", "programada"):
-            raise psycopg.OperationalError("conexión cortada")
+            raise sqlite3.OperationalError("database is locked")
         self.estado[red] = estado
         self.error[red] = error
 

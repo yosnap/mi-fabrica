@@ -1,10 +1,11 @@
-"""Flujo completo con las estaciones reales y la base de datos real.
+"""Flujo completo con las estaciones reales y un SQLite temporal.
 
 Solo se sustituyen las fronteras externas (modelo, Brave y Telegram), que cuestan dinero o escriben
 a un chat. Así se comprueba que los pasos encajan entre sí: lo que un paso devuelve es lo que el
-siguiente espera. Se salta si no hay base de datos ni fotos de Paulo.
+siguiente espera. Las fotos son figuras sintéticas.
 """
 
+import json
 import uuid
 from datetime import date
 from types import SimpleNamespace
@@ -28,12 +29,6 @@ from fabrica.publicacion import publicador
 from fabrica.publicacion.destinos import destinos_de
 from fabrica.settings import cargar
 from fabrica.voz.elevenlabs import Palabra, Voz
-
-AJUSTES = cargar()
-pytestmark = pytest.mark.skipif(
-    not AJUSTES.database_url or not (AJUSTES.fotos_dir / "catalogo.json").exists(),
-    reason="sin DATABASE_URL o sin fotos de Paulo",
-)
 
 TITULO = "Ángulo de prueba del flujo"
 URL = "https://a.test/1"
@@ -84,7 +79,7 @@ class LLMFalso:
             ds.append(Diapositiva(titulo="Súmate en codeia.dev", texto=""))
             return Carrusel(diapositivas=ds, pie_de_post="Pie de post de prueba")
         if nombre == "Miniaturas":
-            exp = expresiones_disponibles(AJUSTES.fotos_dir)
+            exp = expresiones_disponibles(cargar().fotos_dir)
             return Miniaturas(
                 a=Variante(texto="El test mintió", resaltar="mintió", expresion=exp[0]),
                 b=Variante(texto="Revisa tu agente", resaltar="Revisa", expresion=exp[-1]),
@@ -211,7 +206,7 @@ def dbos_activo(tmp_path_factory):
     from fabrica.orquestacion import flujo
     from fabrica.orquestacion.arranque import iniciar_dbos
 
-    ajustes = AJUSTES.model_copy(
+    ajustes = cargar().model_copy(
         update={
             "telegram_bot_token": "falso",
             "telegram_chat_id": 1,
@@ -257,7 +252,7 @@ def run_id():
     REEL_ROTO.clear()
     yield rid
     with conexion() as con:
-        con.execute("delete from fabrica.runs where run_id = %s", (rid,))
+        con.execute("delete from runs where run_id = ?", (rid,))
 
 
 def test_corrida_completa_con_todas_las_estaciones(dbos_activo, run_id):
@@ -270,9 +265,7 @@ def test_corrida_completa_con_todas_las_estaciones(dbos_activo, run_id):
 
     # Aprobar no envía nada: la corrida queda aprobada y el envío lo lanza Paulo tras revisar.
     with conexion() as con:
-        aprobada = con.execute(
-            "select estado from fabrica.runs where run_id = %s", (run_id,)
-        ).fetchone()
+        aprobada = con.execute("select estado from runs where run_id = ?", (run_id,)).fetchone()
     assert aprobada[0] == "aprobada" and POSTS == []
     assert any(e[0] == "texto" and f"fabrica enviar {run_id}" in e[1] for e in ENVIADO)
     resumen = enviar_corrida(run_id)
@@ -281,29 +274,29 @@ def test_corrida_completa_con_todas_las_estaciones(dbos_activo, run_id):
         enviar_corrida(run_id)  # una corrida ya enviada no se reenvía
 
     with conexion() as con:
-        estado = con.execute(
-            "select estado from fabrica.runs where run_id = %s", (run_id,)
-        ).fetchone()
+        estado = con.execute("select estado from runs where run_id = ?", (run_id,)).fetchone()
         angulos = con.execute(
-            "select titulo, fuentes from fabrica.angulos where run_id = %s", (run_id,)
+            "select titulo, fuentes from angulos where run_id = ?", (run_id,)
         ).fetchall()
         guiones = con.execute(
-            "select version, aprobado_qc from fabrica.guiones where run_id = %s", (run_id,)
+            "select version, aprobado_qc from guiones where run_id = ?", (run_id,)
         ).fetchall()
         enfoques = con.execute(
-            "select estado, count(*) from fabrica.enfoques where run_id = %s group by 1 order by 1",
+            "select estado, count(*) from enfoques where run_id = ? group by 1 order by 1",
             (run_id,),
         ).fetchall()
         artefactos = dict(
             con.execute(
-                "select tipo, count(*) from fabrica.artefactos where run_id = %s group by 1",
+                "select tipo, count(*) from artefactos where run_id = ? group by 1",
                 (run_id,),
             ).fetchall()
         )
     assert estado[0] == "completada"
-    assert angulos == [(TITULO, [URL])]  # la fuente inventada se descartó
-    assert guiones == [(1, True)]
-    assert enfoques == [("banco", 2), ("hoy", 1)]
+    assert [(a[0], json.loads(a[1])) for a in angulos] == [
+        (TITULO, [URL])
+    ]  # la fuente inventada se descartó
+    assert [tuple(g) for g in guiones] == [(1, True)]
+    assert [tuple(e) for e in enfoques] == [("banco", 2), ("hoy", 1)]
     assert artefactos == {
         "carrusel": 6,
         "miniatura_A": 1,
@@ -345,7 +338,7 @@ def test_corrida_completa_con_todas_las_estaciones(dbos_activo, run_id):
     )
     with conexion() as con:
         filas = con.execute(
-            "select red, estado, proveedor, id_externo, formato from fabrica.publicaciones where run_id = %s order by id",
+            "select red, estado, proveedor, id_externo, formato from publicaciones where run_id = ? order by id",
             (run_id,),
         ).fetchall()
     assert [(f[0], f[1], f[2], f[4]) for f in filas] == [
@@ -364,17 +357,15 @@ def test_si_el_reel_falla_la_corrida_queda_aprobada_sin_reel(dbos_activo, run_id
     assert h.get_result() == "aprobado"
 
     with conexion() as con:
-        estado = con.execute(
-            "select estado from fabrica.runs where run_id = %s", (run_id,)
-        ).fetchone()
+        estado = con.execute("select estado from runs where run_id = ?", (run_id,)).fetchone()
         artefactos = dict(
             con.execute(
-                "select tipo, count(*) from fabrica.artefactos where run_id = %s group by 1",
+                "select tipo, count(*) from artefactos where run_id = ? group by 1",
                 (run_id,),
             ).fetchall()
         )
         publicaciones = con.execute(
-            "select count(*) from fabrica.publicaciones where run_id = %s", (run_id,)
+            "select count(*) from publicaciones where run_id = ?", (run_id,)
         ).fetchone()
     assert estado[0] == "aprobada"
     assert "reel" not in artefactos and artefactos["carrusel"] == 6

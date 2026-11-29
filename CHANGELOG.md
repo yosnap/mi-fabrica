@@ -1,5 +1,20 @@
 # Cambios
 
+## 0.24.0 (29/11/2026)
+
+- La fábrica usa SQLite como única base: `~/.config/mi-fabrica/fabrica.sqlite` para los datos y `dbos.sqlite` para el
+  estado de DBOS (flujos, cola y programación). Se instala sin Postgres, sin Supabase y sin ninguna `DATABASE_URL`. El
+  esquema se aplica solo al abrir la base, va en WAL con `busy_timeout` y claves foráneas, y las 18 migraciones de
+  Postgres quedan como histórico en `migraciones/postgres_historico/`. Las lecturas que van en transacción diferida no
+  piden el bloqueo de escritura, así que el panel lee mientras el servicio escribe.
+- Los datos de Supabase se copiaron con `scripts/copiar_de_supabase.py`: `pg_dump` del esquema `fabrica` restaurado en un
+  Postgres temporal, copia en una sola transacción con los tipos convertidos (importes REAL, fechas ISO UTC, JSON en
+  texto), ids y secuencias conservados, y recuentos por tabla y por perfil comparados antes de mover la base. `psycopg`
+  sale de las dependencias del proyecto (DBOS la sigue trayendo como transitiva).
+- Tests de integración contra un SQLite temporal, sin saltarse y sin red, y uno nuevo de concurrencia con dos procesos
+  escribiendo a la vez (servicio y panel). `fabrica estado` y el panel leen la misma base; se avisa en el registro
+  cuando se crea una base nueva.
+
 ## 0.23.0 (28/11/2026)
 
 - Cerebro de AgoraOne por MCP: la fábrica consulta en solo lectura las notas del vault de cada perfil y las usa como

@@ -2,9 +2,9 @@
 
 from dbos import DBOS, DBOSConfig
 
-from fabrica.settings import cargar
+from fabrica.settings import cargar, url_dbos
 
-# El pooler de Supabase en modo sesión admite 15 conexiones en total; DBOS pide 20 por defecto.
+# Conexiones del pool de DBOS; con SQLite basta un puñado.
 POOL_DBOS = 4
 # DBOS ata cada flujo a una versión de la aplicación. Con la versión automática (hash del código),
 # cualquier cambio dejaría huérfanos los flujos que esperan aprobación hasta 7 días. Se fija a mano:
@@ -18,9 +18,7 @@ VERSION_FLUJO = "6"
 
 
 def iniciar_dbos() -> None:
-    url = cargar().database_url
-    if not url:
-        raise RuntimeError("Falta DATABASE_URL en el entorno o en ~/.config/mi-fabrica/env")
+    url = url_dbos(cargar())
     config: DBOSConfig = {
         "name": "mi-fabrica",
         "system_database_url": url,

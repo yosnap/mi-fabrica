@@ -1,11 +1,13 @@
 """Datos que enseña la página de estado. Cada bloque falla por separado: sin una tabla, el resto se ve."""
 
+import json
 import logging
 from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from fabrica.settings import Settings
+from fabrica.settings import base_viva as _base_viva
 
 log = logging.getLogger("fabrica.panel")
 # Segundos sin sondeo de Telegram a partir de los cuales se considera que el bot no escucha.
@@ -45,7 +47,7 @@ def configuracion(a: Settings, perfil: str | None = None) -> list[tuple[str, boo
     from fabrica.settings import proveedor_listo
 
     return [
-        ("Base de datos", bool(a.database_url)),
+        ("Base de datos", _base_viva(a)),
         (
             f"Clave del proveedor activo ({a.llm_proveedor or 'sin elegir'})",
             proveedor_listo(a),
@@ -55,7 +57,8 @@ def configuracion(a: Settings, perfil: str | None = None) -> list[tuple[str, boo
 
 
 def corridas(a: Settings, perfil: str) -> list[dict]:
-    from fabrica.estado.repositorio import conexion, ultimos_runs
+    from fabrica.estado.repositorio import lectura, ultimos_runs
+    from fabrica.estado.valores import a_decimal
     from fabrica.perfiles.ficha import en_perfil
 
     zona = ZoneInfo(a.zona_horaria)
@@ -64,14 +67,13 @@ def corridas(a: Settings, perfil: str) -> list[dict]:
     costes: dict[str, Decimal] = {}
     if runs:
         # Una sola consulta para todas las corridas, no una por fila.
-        with conexion() as con:
-            costes = dict(
-                con.execute(
-                    "select run_id, coalesce(sum(coste_usd), 0) from fabrica.consumo_llm"
-                    " where run_id = any(%s) group by run_id",
-                    ([r[0] for r in runs],),
-                ).fetchall()
-            )
+        with lectura() as con:
+            filas = con.execute(
+                "select run_id, coalesce(sum(coste_usd), 0) from consumo_llm"
+                " where run_id in (select value from json_each(?)) group by run_id",
+                (json.dumps([r[0] for r in runs]),),
+            ).fetchall()
+        costes = {run_id: a_decimal(coste) for run_id, coste in filas}
     return [
         {
             "id": run_id,
@@ -111,7 +113,7 @@ def resumen_estado(a: Settings, perfil: str) -> dict[str, Any]:
         v = version("mi-fabrica")
     except PackageNotFoundError:
         v = "desconocida"
-    base_viva = bool(a.database_url)
+    base_viva = _base_viva(a)
 
     def de_la_base(nombre: str, calcular):
         nonlocal base_viva

@@ -106,24 +106,12 @@ def test_rehacer_el_reel_usa_el_consejo_guardado_de_la_corrida(monkeypatch, tmp_
     assert recibido == {"run_id": "r1", "nueva_voz": True, "consejo": "El consejo guardado"}
 
 
-def test_el_angulo_guardado_conserva_el_consejo_para_rehacer_el_reel(monkeypatch):
-    import json
-    from contextlib import contextmanager
+def test_el_angulo_guardado_conserva_el_consejo_para_rehacer_el_reel():
+    from datetime import date
 
     from fabrica.estado import repositorio as repo
 
-    llamadas = []
-
-    class Con:
-        def execute(self, sql, par=()):
-            llamadas.append((sql, par))
-            return type("C", (), {"fetchone": lambda self: ("El consejo",)})()
-
-    @contextmanager
-    def falsa():
-        yield Con()
-
-    monkeypatch.setattr(repo, "conexion", falsa)
+    repo.crear_run("fabrica-2026-11-03", date(2026, 11, 3))
     angulo = {
         "titulo": "T",
         "por_que_ahora": "p",
@@ -133,10 +121,8 @@ def test_el_angulo_guardado_conserva_el_consejo_para_rehacer_el_reel(monkeypatch
         "puntuacion": 8,
         "consejo": "El consejo",
     }
-    repo.guardar_angulos("r1", [angulo])
-    assert json.loads(llamadas[1][1][2])["consejo"] == "El consejo"
-    assert repo.consejo_elegido("r1") == "El consejo"
-    assert "evidencia->>'consejo'" in llamadas[-1][0]
+    repo.guardar_angulos("fabrica-2026-11-03", [angulo])
+    assert repo.consejo_elegido("fabrica-2026-11-03") == "El consejo"
 
 
 def test_reel_y_publicar_reel_trabajan_con_el_perfil_de_la_corrida(monkeypatch, tmp_path):

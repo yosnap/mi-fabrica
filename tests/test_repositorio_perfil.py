@@ -65,6 +65,6 @@ def test_guardar_consumo_sin_corrida_usa_el_perfil_activo(con):
 def test_coste_del_dia_filtra_por_perfil(con):
     assert repo.coste_del_dia(date(2026, 11, 3), "Europe/Madrid") == Decimal("1.5")
     sql, params = con.llamadas[0]
-    assert "perfil = %s" in sql and params[-1] == "entorno"
+    assert "perfil = ?" in sql and params[-1] == "entorno"
     repo.coste_del_dia(date(2026, 11, 3), "Europe/Madrid", "otro")
     assert con.llamadas[1][1][-1] == "otro"
