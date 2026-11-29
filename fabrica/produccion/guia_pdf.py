@@ -40,7 +40,7 @@ def html_guia(g: Guia, fuentes: list[str], fecha: date | None = None, perfil: st
     fuentes_html = (
         f'<h4>Fuentes consultadas</h4><ul class="fuentes">{enlaces}</ul>' if fuentes else ""
     )
-    dia = (fecha or date.today()).strftime("%d/%m/%Y")
+    dia = fecha.strftime("%d/%m/%Y") if fecha else ""
     datos = " · ".join(escape(d) for d in (perfil, dia) if d)
     return f"""<!doctype html><html lang="es"><meta charset="utf-8"><title>{escape(g.titulo)}</title><style>
 @page{{size:A4}}
@@ -51,14 +51,15 @@ body{{overflow-wrap:anywhere;margin:0;font-family:{marca.FUENTE};color:{TINTA};f
 .barra{{width:24mm;height:1.6mm;border-radius:1mm;background:linear-gradient(90deg,{marca.VIOLETA},{marca.MAGENTA})}}
 .portada h1{{font-size:32pt;line-height:1.05;margin:22mm 0 0;color:{marca.VIOLETA};max-width:150mm}}
 .portada .sub{{font-size:13.5pt;line-height:1.3;color:{SUAVE};max-width:130mm}}
-.portada .datos{{font-size:8.5pt;line-height:1.4;color:{SUAVE}}}
+.portada .datos{{font-size:10.5pt;line-height:1.4;color:{SUAVE}}}
 .indice{{list-style:none;margin:auto 0 0;padding:6mm 0 0;border-top:0.3mm solid {FILETE};
 display:grid;gap:3mm;font-size:10pt;line-height:1.3}}
 .indice li{{display:flex;gap:3mm;align-items:center}}
 .indice .n{{min-width:6mm;height:6mm;line-height:6mm;font-size:9pt}}
-.texto{{max-width:150mm}}
+.texto{{max-width:140mm}}
 .intro-general{{font-size:11.5pt;line-height:1.5;color:{SUAVE};margin:0 0 8mm}}
-h2{{font-size:16pt;line-height:1.2;margin:0 0 3mm;color:{marca.VIOLETA};display:flex;gap:3mm;
+h2{{font-size:16pt;line-height:1.2;margin:0 0 3mm;padding-top:5.2mm;
+background:linear-gradient(90deg,{marca.VIOLETA},{marca.MAGENTA}) no-repeat left top/24mm 1.2mm;color:{marca.VIOLETA};display:flex;gap:3mm;
 align-items:center;break-after:avoid}}
 .n{{flex:none;display:inline-block;min-width:8mm;height:8mm;border-radius:50%;background:{marca.VIOLETA};
 color:#fff;text-align:center;line-height:8mm;font-size:11pt;font-weight:700}}
@@ -67,14 +68,14 @@ h3{{font-size:11.5pt;line-height:1.25;margin:0 0 2mm;break-after:avoid}}
 .intro{{margin:0 0 4mm;font-size:11.5pt;line-height:1.5;color:{SUAVE}}}
 .paso{{margin:0 0 5mm;padding:3mm 0 0 7mm;border-top:0.3mm solid {FILETE};break-inside:avoid}}
 .paso p{{margin:0}}
-.checklist{{break-before:page}}
 .checklist ul{{list-style:none;padding:0;margin:4mm 0}}
 .checklist li{{display:flex;gap:4mm;align-items:center;min-height:9mm;padding:1.5mm 0;
 border-bottom:0.2mm solid {FILETE};font-size:11pt;line-height:1.4;break-inside:avoid}}
 .caja{{flex:none;width:5mm;height:5mm;border:0.5mm solid {marca.VIOLETA};border-radius:1mm}}
-.cierre{{margin-top:8mm;padding:6mm;border-radius:3mm;background:#f4eefc}}
+.cierre{{margin-top:8mm;padding:6mm;border-radius:3mm;background:#f4eefc;break-inside:avoid}}
 h4{{margin:8mm 0 2mm;font-size:8.5pt;line-height:1.4;color:{SUAVE}}}
-.fuentes{{font-size:8.5pt;line-height:1.4;color:{SUAVE};list-style:none;padding:0;margin:0;word-break:break-all}}
+.fuentes{{font-size:8.5pt;line-height:1.4;color:{SUAVE};list-style:none;padding:0;margin:0;columns:2;column-gap:8mm}}
+.fuentes li{{break-inside:avoid;margin-bottom:1.5mm}}
 </style><body>
 <div class="portada"><img src="{_logo()}" alt="CodeIA"><div class="barra"></div>
 <h1>{escape(g.titulo)}</h1><div class="sub">{escape(g.subtitulo)}</div>
@@ -89,7 +90,7 @@ h4{{margin:8mm 0 2mm;font-size:8.5pt;line-height:1.4;color:{SUAVE}}}
 
 def _pie(g: Guia) -> str:
     estilo = (
-        f"font:8pt Helvetica,Arial,sans-serif;color:{SUAVE};box-sizing:border-box;width:100%;padding:0 20mm;"
+        f"font:8pt {escape(marca.FUENTE)};color:{SUAVE};box-sizing:border-box;width:100%;padding:0 20mm;"
         "display:flex;justify-content:space-between;gap:6mm"
     )
     corte = "flex:1 1 0;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis"
