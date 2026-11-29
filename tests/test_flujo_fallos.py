@@ -272,15 +272,15 @@ def test_un_short_aprobado_se_envia_con_su_propio_envio(monkeypatch):
 
 
 def test_los_estados_que_escribe_el_codigo_los_admite_la_base():
-    import re
-    from pathlib import Path
+    from fabrica.estado import repositorio
 
-    ultima = sorted(Path("migraciones").glob("*.sql"))
-    texto = "".join(p.read_text(encoding="utf-8") for p in ultima)
-    checks = re.findall(r"runs_estado_check\s+check \(estado in \(([^)]*)\)", texto)
-    admitidos = set(re.findall(r"'(\w+)'", checks[-1]))
-    for estado in ("aprobada", "publicando", "completada", "fallida", "esperando_aprobacion"):
-        assert estado in admitidos
+    estados = ("aprobada", "publicando", "completada", "fallida", "esperando_aprobacion")
+    with repositorio.conexion() as con:
+        for i, estado in enumerate(estados):
+            con.execute(
+                "insert into runs (run_id, fecha, estado) values (?, '2026-11-29', ?)",
+                (f"r{i}", estado),
+            )
 
 
 def test_el_resumen_pide_revisar_las_redes_inciertas():

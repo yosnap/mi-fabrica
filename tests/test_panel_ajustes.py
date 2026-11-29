@@ -33,7 +33,7 @@ def test_el_fichero_del_panel_manda_sobre_los_valores_por_defecto():
 @pytest.mark.parametrize(
     "valores",
     [
-        {"database_url": "postgresql://x"},  # no es un interruptor
+        {"sqlite_ruta": "/tmp/x.sqlite"},  # no es un interruptor
         {"telegram_bot_token": "123:abc"},
         {"corrida_nocturna_activa": "true"},  # texto, no booleano
         {"corrida_nocturna_activa": 1},  # un entero no es un booleano
@@ -47,7 +47,7 @@ def test_el_fichero_del_panel_manda_sobre_los_valores_por_defecto():
 def test_valores_ajenos_o_de_otro_tipo_se_ignoran(valores):
     escribir(valores)
     assert ajustes_del_panel() == {}
-    assert cargar().database_url == Settings().database_url  # nada se coló
+    assert cargar().sqlite_ruta == Settings().sqlite_ruta  # nada se coló
 
 
 @pytest.mark.parametrize("contenido", ["{no es json", "", "[]", '"texto"', "null"])
@@ -79,7 +79,7 @@ def test_guardar_conserva_los_otros_interruptores_y_ordena_el_historial():
 @pytest.mark.parametrize(
     ("clave", "valor"),
     [
-        ("database_url", "x"),
+        ("sqlite_ruta", "x"),
         ("telegram_bot_token", "x"),
         ("zona_horaria", "UTC"),
         ("shorts_automaticos", "on"),
@@ -93,9 +93,17 @@ def test_guardar_rechaza_lo_que_no_es_un_interruptor(clave, valor):
     assert not settings.FICHERO_AJUSTES.exists()
 
 
-def test_la_vista_nunca_incluye_valores_secretos():
+def _base_vacia(tmp_path):
+    import sqlite3
+
+    ruta = tmp_path / "fabrica.sqlite"
+    sqlite3.connect(ruta).close()
+    return ruta
+
+
+def test_la_vista_nunca_incluye_valores_secretos(tmp_path):
     a = Settings(
-        database_url="postgresql://usuario:SECRETO-DB@host/db",
+        sqlite_ruta=_base_vacia(tmp_path),
         telegram_bot_token="123456:TOKEN-SECRETO",
         telegram_chat_id=42,
         youtube_api_key="CLAVE-YOUTUBE",
@@ -108,7 +116,6 @@ def test_la_vista_nunca_incluye_valores_secretos():
     )
     texto = str(ajustes.vista(a, "prueba"))
     for secreto in (
-        "SECRETO-DB",
         "TOKEN-SECRETO",
         "CLAVE-YOUTUBE",
         "CLAVE-BRAVE",
@@ -117,7 +124,6 @@ def test_la_vista_nunca_incluye_valores_secretos():
         "ID-VOZ",
         "CLAVE-LLM",
         "CLAVE-KIE",
-        "postgresql://",
     ):
         assert secreto not in texto
     assert all(ok for _, ok in ajustes.vista(a, "prueba")["claves"][:1])
@@ -200,7 +206,7 @@ def test_la_confirmacion_explica_que_pasa_y_no_cambia_nada(f):
 @pytest.mark.parametrize(
     "ruta",
     [
-        "/p/prueba/ajustes/database_url/confirmar?valor=on",
+        "/p/prueba/ajustes/sqlite_ruta/confirmar?valor=on",
         "/p/prueba/ajustes/telegram_bot_token/confirmar?valor=on",
         "/p/prueba/ajustes/publicacion_modo/confirmar?valor=on",  # valor que no corresponde al ajuste
         "/p/prueba/ajustes/shorts_automaticos/confirmar?valor=programar",
@@ -235,7 +241,7 @@ def test_poner_lo_que_ya_estaba_no_escribe_nada(f):
 @pytest.mark.parametrize(
     ("clave", "cuerpo"),
     [
-        ("database_url", "valor=on"),
+        ("sqlite_ruta", "valor=on"),
         ("telegram_bot_token", "valor=on"),
         ("shorts_automaticos", "valor=programar"),
         ("shorts_automaticos", "valor=1"),

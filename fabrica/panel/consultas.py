@@ -1,22 +1,22 @@
 """Lecturas de solo lectura del panel. Todas reciben el perfil y filtran por él: nunca se mezclan perfiles."""
 
+import json
 from typing import Any
 
-from fabrica.estado.repositorio import ORDEN_GUION, conexion
+from fabrica.estado.repositorio import ORDEN_GUION, lectura
+from fabrica.estado.valores import a_decimal, de_iso, de_json
 
 POR_PAGINA = 25
 
 
 def _filas(sql: str, parametros: tuple = ()) -> list[tuple]:
-    with conexion() as con:
+    with lectura() as con:
         return con.execute(sql, parametros).fetchall()
 
 
 def estado_de(perfil: str, run_id: str) -> str | None:
     """Solo el estado de la corrida: lo que hace falta para decidir si acepta una decisión."""
-    filas = _filas(
-        "select estado from fabrica.runs where run_id = %s and perfil = %s", (run_id, perfil)
-    )
+    filas = _filas("select estado from runs where run_id = ? and perfil = ?", (run_id, perfil))
     return filas[0][0] if filas else None
 
 
@@ -25,72 +25,81 @@ def corridas(perfil: str, pagina: int) -> tuple[list[dict], int]:
     desde = max(pagina - 1, 0) * POR_PAGINA
     filas = _filas(
         "select r.run_id, r.estado, r.iniciado, r.terminado,"
-        " (select a.titulo from fabrica.angulos a where a.run_id = r.run_id and a.elegido limit 1),"
-        " coalesce((select sum(c.coste_usd) from fabrica.consumo_llm c where c.run_id = r.run_id), 0)"
-        " from fabrica.runs r where r.perfil = %s order by r.iniciado desc limit %s offset %s",
+        " (select a.titulo from angulos a where a.run_id = r.run_id and a.elegido = 1 limit 1),"
+        " coalesce((select sum(c.coste_usd) from consumo_llm c where c.run_id = r.run_id), 0)"
+        " from runs r where r.perfil = ? order by r.iniciado desc limit ? offset ?",
         (perfil, POR_PAGINA, desde),
     )
-    total = _filas("select count(*) from fabrica.runs where perfil = %s", (perfil,))[0][0]
-    claves = ("id", "estado", "inicio", "fin", "titulo", "coste")
-    return [dict(zip(claves, f, strict=True)) for f in filas], int(total)
+    total = _filas("select count(*) from runs where perfil = ?", (perfil,))[0][0]
+    return [
+        {
+            "id": f[0],
+            "estado": f[1],
+            "inicio": de_iso(f[2]),
+            "fin": de_iso(f[3]),
+            "titulo": f[4],
+            "coste": a_decimal(f[5]),
+        }
+        for f in filas
+    ], int(total)
 
 
 def corrida(perfil: str, run_id: str) -> dict[str, Any] | None:
     """Todo lo de una corrida con una sola conexión; `None` si no existe."""
-    with conexion() as con:
+    with lectura() as con:
 
         def filas(sql: str, parametros: tuple) -> list[tuple]:
             return con.execute(sql, parametros).fetchall()
 
         base = filas(
-            "select run_id, estado, iniciado, terminado, nicho from fabrica.runs"
-            " where run_id = %s and perfil = %s",
+            "select run_id, estado, iniciado, terminado, nicho from runs"
+            " where run_id = ? and perfil = ?",
             (run_id, perfil),
         )
         if not base:
             return None
         r = base[0]
         guion = filas(
-            "select hook, teleprompter, qc, aprobado_qc, version from fabrica.guiones"
-            f" where run_id = %s order by {ORDEN_GUION} limit 1",
+            "select hook, teleprompter, qc, aprobado_qc, version from guiones"
+            f" where run_id = ? order by {ORDEN_GUION} limit 1",
             (run_id,),
         )
         angulo = filas(
-            "select titulo, puntuacion from fabrica.angulos where run_id = %s and elegido limit 1",
+            "select titulo, puntuacion from angulos where run_id = ? and elegido = 1 limit 1",
             (run_id,),
         )
         publicaciones = filas(
-            "select red, formato, estado, texto, error from fabrica.publicaciones"
-            " where run_id = %s order by formato, red",
+            "select red, formato, estado, texto, error from publicaciones"
+            " where run_id = ? order by formato, red",
             (run_id,),
         )
         archivos = filas(
-            "select id, tipo, ruta, bytes from fabrica.artefactos where run_id = %s order by tipo, ruta",
+            "select id, tipo, ruta, bytes from artefactos where run_id = ? order by tipo, ruta",
             (run_id,),
         )
         aprobaciones = filas(
-            "select decision, canal, decidido_por, decidido_en from fabrica.aprobaciones"
-            " where run_id = %s order by decidido_en",
+            "select decision, canal, decidido_por, decidido_en from aprobaciones"
+            " where run_id = ? order by decidido_en",
             (run_id,),
         )
         costes = filas(
-            "select estacion, coalesce(sum(coste_usd), 0) from fabrica.consumo_llm"
-            " where run_id = %s group by estacion order by 2 desc, 1",
+            "select estacion, coalesce(sum(coste_usd), 0) from consumo_llm"
+            " where run_id = ? group by estacion order by 2 desc, 1",
             (run_id,),
         )
     return {
         "id": r[0],
         "estado": r[1],
-        "inicio": r[2],
-        "fin": r[3],
+        "inicio": de_iso(r[2]),
+        "fin": de_iso(r[3]),
         "nicho": r[4],
         "angulo": {"titulo": angulo[0][0], "puntuacion": angulo[0][1]} if angulo else None,
         "guion": (
             {
                 "hook": guion[0][0],
                 "texto": guion[0][1],
-                "qc": guion[0][2] or {},
-                "aprobado_qc": guion[0][3],
+                "qc": de_json(guion[0][2], {}),
+                "aprobado_qc": bool(guion[0][3]),
                 "version": guion[0][4],
             }
             if guion
@@ -102,17 +111,18 @@ def corrida(perfil: str, run_id: str) -> dict[str, Any] | None:
         ],
         "archivos": [{"id": f[0], "tipo": f[1], "ruta": f[2], "bytes": f[3]} for f in archivos],
         "aprobaciones": [
-            {"decision": f[0], "canal": f[1], "por": f[2], "cuando": f[3]} for f in aprobaciones
+            {"decision": f[0], "canal": f[1], "por": f[2], "cuando": de_iso(f[3])}
+            for f in aprobaciones
         ],
-        "costes": [{"estacion": f[0], "coste": f[1]} for f in costes],
+        "costes": [{"estacion": f[0], "coste": a_decimal(f[1])} for f in costes],
     }
 
 
 def archivo(perfil: str, run_id: str, archivo_id: int) -> tuple[str, str] | None:
     """(tipo, ruta relativa) de un artefacto de esa corrida; `None` si no es de ella."""
     filas = _filas(
-        "select a.tipo, a.ruta from fabrica.artefactos a join fabrica.runs r on r.run_id = a.run_id"
-        " where a.id = %s and a.run_id = %s and r.perfil = %s",
+        "select a.tipo, a.ruta from artefactos a join runs r on r.run_id = a.run_id"
+        " where a.id = ? and a.run_id = ? and r.perfil = ?",
         (archivo_id, run_id, perfil),
     )
     return (filas[0][0], filas[0][1]) if filas else None
@@ -123,25 +133,25 @@ def publicaciones(
 ) -> tuple[list[dict], int, dict[str, int]]:
     """Publicaciones por estado (o todas), el total de ese filtro y el recuento por estado."""
     donde, par = (
-        ("where perfil = %s and estado = %s", (perfil, estado))
+        ("where perfil = ? and estado = ?", (perfil, estado))
         if estado
-        else ("where perfil = %s", (perfil,))
+        else ("where perfil = ?", (perfil,))
     )
     filas = _filas(
-        "select id, run_id, red, formato, estado, left(texto, 200), publicado_en, error"
-        f" from fabrica.publicaciones {donde} order by id desc limit %s offset %s",
+        "select id, run_id, red, formato, estado, substr(texto, 1, 200), publicado_en, error"
+        f" from publicaciones {donde} order by id desc limit ? offset ?",
         (*par, POR_PAGINA, max(pagina - 1, 0) * POR_PAGINA),
     )
-    total = _filas(f"select count(*) from fabrica.publicaciones {donde}", par)[0][0]
+    total = _filas(f"select count(*) from publicaciones {donde}", par)[0][0]
     por_estado = dict(
         _filas(
-            "select estado, count(*) from fabrica.publicaciones where perfil = %s group by estado",
+            "select estado, count(*) from publicaciones where perfil = ? group by estado",
             (perfil,),
         )
     )
     claves = ("id", "run_id", "red", "formato", "estado", "texto", "publicado", "error")
     return (
-        [dict(zip(claves, f, strict=True)) for f in filas],
+        [dict(zip(claves, (*f[:6], de_iso(f[6]), f[7]), strict=True)) for f in filas],
         int(total),
         {k: int(v) for k, v in por_estado.items()},
     )
@@ -151,13 +161,11 @@ def piezas(perfil: str, pagina: int) -> tuple[list[dict], int]:
     """Piezas vigiladas de la competencia, las de más vistas primero."""
     filas = _filas(
         "select c.nombre, p.plataforma, p.titulo, p.url, p.publicado, p.vistas, p.likes, p.comentarios"
-        " from fabrica.piezas_vigiladas p join fabrica.competidores c on c.id = p.competidor_id"
-        " where p.perfil = %s order by p.vistas desc nulls last, p.id limit %s offset %s",
+        " from piezas_vigiladas p join competidores c on c.id = p.competidor_id"
+        " where p.perfil = ? order by p.vistas desc nulls last, p.id limit ? offset ?",
         (perfil, POR_PAGINA, max(pagina - 1, 0) * POR_PAGINA),
     )
-    total = _filas("select count(*) from fabrica.piezas_vigiladas where perfil = %s", (perfil,))[0][
-        0
-    ]
+    total = _filas("select count(*) from piezas_vigiladas where perfil = ?", (perfil,))[0][0]
     claves = (
         "competidor",
         "plataforma",
@@ -168,40 +176,43 @@ def piezas(perfil: str, pagina: int) -> tuple[list[dict], int]:
         "likes",
         "comentarios",
     )
-    return [dict(zip(claves, f, strict=True)) for f in filas], int(total)
+    return [dict(zip(claves, (*f[:4], de_iso(f[4]), *f[5:]), strict=True)) for f in filas], int(
+        total
+    )
 
 
 def ideas(perfil: str, estado: str | None, pagina: int) -> tuple[list[dict], int, dict[str, int]]:
     """Ideas con las piezas de la competencia y las señales que las respaldan, todo con una conexión."""
     donde, par = (
-        ("where perfil = %s and estado = %s", (perfil, estado))
+        ("where perfil = ? and estado = ?", (perfil, estado))
         if estado
-        else ("where perfil = %s", (perfil,))
+        else ("where perfil = ?", (perfil,))
     )
-    with conexion() as con:
+    with lectura() as con:
         filas = con.execute(
             "select id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, senales,"
-            " estado, run_id, creada_en from fabrica.ideas"
-            f" {donde} order by (estado = 'propuesta') desc, puntuacion desc, id limit %s offset %s",
+            " estado, run_id, creada_en from ideas"
+            f" {donde} order by (estado = 'propuesta') desc, puntuacion desc, id limit ? offset ?",
             (*par, POR_PAGINA, max(pagina - 1, 0) * POR_PAGINA),
         ).fetchall()
-        total = con.execute(f"select count(*) from fabrica.ideas {donde}", par).fetchone()[0]
+        total = con.execute(f"select count(*) from ideas {donde}", par).fetchone()[0]
         por_estado = dict(
             con.execute(
-                "select estado, count(*) from fabrica.ideas where perfil = %s group by estado",
+                "select estado, count(*) from ideas where perfil = ? group by estado",
                 (perfil,),
             ).fetchall()
         )
-        ids_piezas = sorted({i for f in filas for i in (f[7] or [])})
-        ids_senales = sorted({i for f in filas for i in (f[8] or [])})
+        listas = [(de_json(f[7], []), de_json(f[8], [])) for f in filas]
+        ids_piezas = sorted({i for piezas_f, _ in listas for i in piezas_f})
+        ids_senales = sorted({i for _, senales_f in listas for i in senales_f})
         piezas = (
             {
                 f[0]: f[1:]
                 for f in con.execute(
-                    "select p.id, p.titulo, p.url, c.nombre from fabrica.piezas_vigiladas p"
-                    " join fabrica.competidores c on c.id = p.competidor_id"
-                    " where p.id = any(%s) and p.perfil = %s",
-                    (ids_piezas, perfil),
+                    "select p.id, p.titulo, p.url, c.nombre from piezas_vigiladas p"
+                    " join competidores c on c.id = p.competidor_id"
+                    " where p.id in (select value from json_each(?)) and p.perfil = ?",
+                    (json.dumps(ids_piezas), perfil),
                 ).fetchall()
             }
             if ids_piezas
@@ -211,9 +222,9 @@ def ideas(perfil: str, estado: str | None, pagina: int) -> tuple[list[dict], int
             {
                 f[0]: f[1:]
                 for f in con.execute(
-                    "select id, left(texto, 160), url, tipo from fabrica.senales"
-                    " where id = any(%s) and perfil = %s",
-                    (ids_senales, perfil),
+                    "select id, substr(texto, 1, 160), url, tipo from senales"
+                    " where id in (select value from json_each(?)) and perfil = ?",
+                    (json.dumps(ids_senales), perfil),
                 ).fetchall()
             }
             if ids_senales
@@ -221,17 +232,17 @@ def ideas(perfil: str, estado: str | None, pagina: int) -> tuple[list[dict], int
         )
     resultado = []
     claves = ("id", "titulo", "gancho", "por_que", "encaje", "oferta", "puntuacion")
-    for f in filas:
+    for f, (ids_p, ids_s) in zip(filas, listas, strict=True):
         d = dict(zip(claves, f[:7], strict=True))
-        d.update(estado=f[9], run_id=f[10], creada=f[11])
+        d.update(estado=f[9], run_id=f[10], creada=de_iso(f[11]))
         d["piezas"] = [
             {"titulo": piezas[i][0], "url": piezas[i][1], "competidor": piezas[i][2]}
-            for i in (f[7] or [])
+            for i in ids_p
             if i in piezas
         ]
         d["senales"] = [
             {"texto": senales[i][0], "url": senales[i][1], "tipo": senales[i][2]}
-            for i in (f[8] or [])
+            for i in ids_s
             if i in senales
         ]
         resultado.append(d)
@@ -241,7 +252,7 @@ def ideas(perfil: str, estado: str | None, pagina: int) -> tuple[list[dict], int
 def idea(perfil: str, idea_id: int) -> dict | None:
     """Solo lo que hace falta para confirmar una acción sobre una idea."""
     filas = _filas(
-        "select id, titulo, estado from fabrica.ideas where id = %s and perfil = %s",
+        "select id, titulo, estado from ideas where id = ? and perfil = ?",
         (idea_id, perfil),
     )
     return dict(zip(("id", "titulo", "estado"), filas[0], strict=True)) if filas else None
@@ -253,27 +264,27 @@ TIPOS_SENAL = ("necesidad", "queja", "aprendizaje", "tendencia", "ruido")
 def senales(perfil: str, tipo: str | None, pagina: int) -> tuple[list[dict], int, dict[str, int]]:
     """Señales del mercado por tipo (o todas menos el ruido), el total de ese filtro y el recuento por tipo."""
     donde, par = (
-        ("where perfil = %s and tipo = %s", (perfil, tipo))
+        ("where perfil = ? and tipo = ?", (perfil, tipo))
         if tipo
-        else ("where perfil = %s and tipo <> 'ruido'", (perfil,))
+        else ("where perfil = ? and tipo <> 'ruido'", (perfil,))
     )
-    with conexion() as con:
+    with lectura() as con:
         filas = con.execute(
-            "select id, fuente, url, origen, left(texto, 400), tipo, tema, publicado, capturada_en"
-            f" from fabrica.senales {donde} order by coalesce(publicado, capturada_en) desc, id desc"
-            " limit %s offset %s",
+            "select id, fuente, url, origen, substr(texto, 1, 400), tipo, tema, publicado, capturada_en"
+            f" from senales {donde} order by coalesce(publicado, capturada_en) desc, id desc"
+            " limit ? offset ?",
             (*par, POR_PAGINA, max(pagina - 1, 0) * POR_PAGINA),
         ).fetchall()
-        total = con.execute(f"select count(*) from fabrica.senales {donde}", par).fetchone()[0]
+        total = con.execute(f"select count(*) from senales {donde}", par).fetchone()[0]
         por_tipo = dict(
             con.execute(
-                "select tipo, count(*) from fabrica.senales where perfil = %s group by tipo",
+                "select tipo, count(*) from senales where perfil = ? group by tipo",
                 (perfil,),
             ).fetchall()
         )
     claves = ("id", "fuente", "url", "origen", "texto", "tipo", "tema", "publicado", "capturada")
     return (
-        [dict(zip(claves, f, strict=True)) for f in filas],
+        [dict(zip(claves, (*f[:7], de_iso(f[7]), de_iso(f[8])), strict=True)) for f in filas],
         int(total),
         {k: int(v) for k, v in por_tipo.items()},
     )
@@ -283,10 +294,10 @@ def competidores(perfil: str) -> list[dict]:
     """Competidores del perfil con su motivo y, si hay piezas, cuántas y su media de vistas."""
     filas = _filas(
         "select c.id, c.plataforma, c.nombre, c.url, c.estado, coalesce(c.motivo, ''),"
-        " count(p.id), avg(p.vistas)::float8, max(p.publicado)"
-        " from fabrica.competidores c left join fabrica.piezas_vigiladas p on p.competidor_id = c.id"
-        " where c.perfil = %s group by c.id order by c.plataforma, c.id",
+        " count(p.id), avg(p.vistas), max(p.publicado)"
+        " from competidores c left join piezas_vigiladas p on p.competidor_id = c.id"
+        " where c.perfil = ? group by c.id order by c.plataforma, c.id",
         (perfil,),
     )
     claves = ("id", "plataforma", "nombre", "url", "estado", "motivo", "piezas", "media", "ultima")
-    return [dict(zip(claves, f, strict=True)) for f in filas]
+    return [dict(zip(claves, (*f[:8], de_iso(f[8])), strict=True)) for f in filas]

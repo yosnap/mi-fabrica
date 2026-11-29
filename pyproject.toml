@@ -1,6 +1,6 @@
 [project]
 name = "mi-fabrica"
-version = "0.23.0"
+version = "0.24.0"
 description = "Fábrica de contenido automática: investiga, produce, espera aprobación, publica y mide."
 requires-python = ">=3.13,<3.15"
 dependencies = [
@@ -9,7 +9,6 @@ dependencies = [
     "anthropic>=2.4,<3",
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
-    "psycopg[binary]>=3.2",
     "typer>=0.12",
     "httpx>=0.27",
     "playwright>=1.64.1",

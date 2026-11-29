@@ -2,7 +2,7 @@
 
 Una vez por semana, y a mano cuando quieras, la fábrica lee lo que han publicado en YouTube los competidores
 aprobados del perfil, lo puntúa con Claude (suscripción, nunca una API de pago) según los criterios del perfil y
-guarda cada juicio en `fabrica.radar_juicios`. Al bot de Telegram del perfil le llega un único resumen con las
+guarda cada juicio en `radar_juicios`. Al bot de Telegram del perfil le llega un único resumen con las
 piezas mejor puntuadas: enlace, canal, nota de 0 a 10, categoría y el motivo en una frase. El radar solo informa:
 no genera ideas, guiones ni publicaciones.
 
@@ -50,8 +50,8 @@ La programación `radar-semanal-<perfil>` se crea al arrancar el servicio para c
 ```sql
 select j.puntuacion, j.categoria, c.nombre, p.titulo, p.url, j.motivo
 from fabrica.radar_juicios j
-join fabrica.piezas_vigiladas p on p.id = j.pieza_id
-join fabrica.competidores c on c.id = p.competidor_id
+join piezas_vigiladas p on p.id = j.pieza_id
+join competidores c on c.id = p.competidor_id
 where j.perfil = '<perfil>' and j.semana = '<lunes de la semana>'
 order by j.puntuacion desc;
 ```
@@ -59,4 +59,4 @@ order by j.puntuacion desc;
 ## Vuelta atrás
 
 Poner `activo = false` (o quitar el bloque) y reiniciar el servicio borra la programación. Como último recurso,
-`drop table fabrica.radar_juicios`: ninguna otra tabla depende de ella.
+`drop table radar_juicios`: ninguna otra tabla depende de ella.

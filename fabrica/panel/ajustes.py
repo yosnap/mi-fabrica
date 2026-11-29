@@ -15,7 +15,14 @@ from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 
 from fabrica import settings
-from fabrica.settings import INTERRUPTORES, Settings, cargar, proveedor_activo, proveedor_listo
+from fabrica.settings import (
+    INTERRUPTORES,
+    Settings,
+    base_viva,
+    cargar,
+    proveedor_activo,
+    proveedor_listo,
+)
 
 log = logging.getLogger("fabrica.panel")
 _CERROJO = threading.Lock()
@@ -146,7 +153,7 @@ def vista(a: Settings, perfil: str) -> dict:
             ("Puerto del panel", a.puerto_panel),
         ],
         "claves": [
-            ("Base de datos", bool(a.database_url)),
+            ("Base de datos", base_viva(a)),
             (f"Modelos ({proveedor})", listo),
             ("YouTube", bool(a.youtube_api_key)),
             ("Búsqueda web (Brave)", bool(a.brave_api_key)),

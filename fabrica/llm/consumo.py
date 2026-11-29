@@ -151,12 +151,13 @@ def registrar_uso(
             coste if coste is not None else calcular_coste(modelo, tokens_entrada, tokens_salida),
         )
     except Exception as e:  # noqa: BLE001 - medir el consumo nunca tumba la corrida
-        # El mensaje de un fallo de conexión lleva el host y el usuario de la base: no se escribe.
+        # El mensaje de un fallo de conexión lleva la ruta de la base: no se escribe.
         detalle = "" if _es_de_conexion(e) else f": {e}"
         log.warning("No se pudo registrar el consumo (%s): %s%s", modelo, type(e).__name__, detalle)
 
 
 def _es_de_conexion(e: Exception) -> bool:
-    import psycopg
+    """Base no disponible (bloqueada, fichero inaccesible o ruta inválida): el mensaje lleva la ruta."""
+    import sqlite3
 
-    return isinstance(e, psycopg.OperationalError)
+    return isinstance(e, sqlite3.OperationalError)
