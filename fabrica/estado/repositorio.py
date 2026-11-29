@@ -1,15 +1,25 @@
-"""Acceso a las tablas del esquema fabrica. Una conexión corta por operación, sin ORM."""
+"""Acceso a las tablas de la fábrica en SQLite. Una conexión corta por operación, sin ORM."""
 
 import json
 import sqlite3
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from fabrica.estado import migraciones
+from fabrica.estado.valores import (
+    AHORA_SQL,
+    a_decimal,
+    a_iso,
+    a_json,
+    a_real,
+    de_iso,
+    de_json,
+)
 from fabrica.orquestacion.eventos import perfil_de_run_id
 from fabrica.perfiles.ficha import activo as perfil_activo
 from fabrica.settings import cargar
@@ -84,17 +94,17 @@ def conexion() -> Iterator[sqlite3.Connection]:
 def crear_run(run_id: str, fecha: date, nicho: str | None = None) -> None:
     with conexion() as con:
         con.execute(
-            "insert into fabrica.runs (run_id, fecha, nicho, perfil) values (%s, %s, %s, %s)"
+            "insert into runs (run_id, fecha, nicho, perfil) values (?, ?, ?, ?)"
             " on conflict (run_id) do nothing",
-            (run_id, fecha, nicho, perfil_de_run_id(run_id)),
+            (run_id, a_iso(fecha), nicho, perfil_de_run_id(run_id)),
         )
 
 
 def actualizar_estado(run_id: str, estado: str, terminado: bool = False) -> None:
     with conexion() as con:
         con.execute(
-            "update fabrica.runs set estado = %s,"
-            " terminado = case when %s then now() else terminado end where run_id = %s",
+            "update runs set estado = ?,"
+            f" terminado = case when ? then {AHORA_SQL} else terminado end where run_id = ?",
             (estado, terminado, run_id),
         )
 
@@ -105,9 +115,9 @@ def registrar_aprobacion(
     """Una decisión por corrida: repetir (un reintento del paso) no duplica la fila."""
     with conexion() as con:
         con.execute(
-            "insert into fabrica.aprobaciones (run_id, canal, decision, motivo, decidido_por)"
-            " select %s, %s, %s, %s, %s"
-            " where not exists (select 1 from fabrica.aprobaciones where run_id = %s)",
+            "insert into aprobaciones (run_id, canal, decision, motivo, decidido_por)"
+            " select ?, ?, ?, ?, ?"
+            " where not exists (select 1 from aprobaciones where run_id = ?)",
             (run_id, canal, decision, motivo, por, run_id),
         )
 
@@ -116,8 +126,8 @@ def titulos_recientes(limite: int = 30) -> list[str]:
     """Títulos de los últimos ángulos propuestos, para no repetir temas."""
     with conexion() as con:
         filas = con.execute(
-            "select a.titulo from fabrica.angulos a join fabrica.runs r using (run_id)"
-            " where r.perfil = %s order by r.iniciado desc, a.id desc limit %s",
+            "select a.titulo from angulos a join runs r using (run_id)"
+            " where r.perfil = ? order by r.iniciado desc, a.id desc limit ?",
             (perfil_activo(), limite),
         ).fetchall()
     return [f[0] for f in filas]
@@ -126,11 +136,11 @@ def titulos_recientes(limite: int = 30) -> list[str]:
 def guardar_angulos(run_id: str, angulos: list[dict]) -> None:
     """Guarda los ángulos de la corrida; el de mayor puntuación queda elegido. Idempotente."""
     with conexion() as con:
-        con.execute("delete from fabrica.angulos where run_id = %s", (run_id,))
+        con.execute("delete from angulos where run_id = ?", (run_id,))
         for i, a in enumerate(angulos):
             con.execute(
-                "insert into fabrica.angulos (run_id, titulo, evidencia, fuentes, puntuacion, elegido)"
-                " values (%s, %s, %s::jsonb, %s::jsonb, %s, %s)"
+                "insert into angulos (run_id, titulo, evidencia, fuentes, puntuacion, elegido)"
+                " values (?, ?, ?, ?, ?, ?)"
                 " on conflict (run_id, titulo) do nothing",
                 (
                     run_id,
@@ -145,7 +155,7 @@ def guardar_angulos(run_id: str, angulos: list[dict]) -> None:
                         },
                         ensure_ascii=False,
                     ),
-                    json.dumps(a["fuentes"]),
+                    a_json(a["fuentes"]),
                     a["puntuacion"],
                     i == 0,
                 ),
@@ -156,19 +166,19 @@ def guardar_enfoques(run_id: str, titulo_angulo: str, enfoques: list[dict], eleg
     """Guarda los enfoques del ángulo elegido (el de hoy y los del banco). Devuelve el id del de hoy."""
     with conexion() as con:
         fila = con.execute(
-            "select id from fabrica.angulos where run_id = %s and titulo = %s",
+            "select id from angulos where run_id = ? and titulo = ?",
             (run_id, titulo_angulo),
         ).fetchone()
         if fila is None:
             raise RuntimeError(f"El ángulo {titulo_angulo!r} no está guardado en {run_id}")
         # Idempotente ante reintentos: los guiones dependen de los enfoques, se borran primero.
-        con.execute("delete from fabrica.guiones where run_id = %s", (run_id,))
-        con.execute("delete from fabrica.enfoques where run_id = %s", (run_id,))
+        con.execute("delete from guiones where run_id = ?", (run_id,))
+        con.execute("delete from enfoques where run_id = ?", (run_id,))
         id_hoy = 0
         for i, e in enumerate(enfoques):
             nuevo = con.execute(
-                "insert into fabrica.enfoques (run_id, angulo_id, titulo, resumen, estado)"
-                " values (%s, %s, %s, %s, %s) returning id",
+                "insert into enfoques (run_id, angulo_id, titulo, resumen, estado)"
+                " values (?, ?, ?, ?, ?) returning id",
                 (run_id, fila[0], e["titulo"], e["resumen"], "hoy" if i == elegido else "banco"),
             ).fetchone()[0]
             if i == elegido:
@@ -188,8 +198,8 @@ def guardar_guion(
 ) -> None:
     with conexion() as con:
         con.execute(
-            "insert into fabrica.guiones (run_id, enfoque_id, version, hook, bloques, teleprompter,"
-            " qc, aprobado_qc) values (%s, %s, %s, %s, %s::jsonb, %s, %s::jsonb, %s)"
+            "insert into guiones (run_id, enfoque_id, version, hook, bloques, teleprompter,"
+            " qc, aprobado_qc) values (?, ?, ?, ?, ?, ?, ?, ?)"
             " on conflict (run_id, version) do update set hook = excluded.hook,"
             " bloques = excluded.bloques, teleprompter = excluded.teleprompter,"
             " qc = excluded.qc, aprobado_qc = excluded.aprobado_qc",
@@ -208,14 +218,14 @@ def guardar_guion(
 
 # El guion que vale de una corrida es el que el paso del guion marcó como elegido; las corridas
 # anteriores a esa marca siguen con su última versión.
-ORDEN_GUION = "coalesce((qc->>'elegida')::boolean, false) desc, version desc"
+ORDEN_GUION = "coalesce(json_extract(qc, '$.elegida'), 0) desc, version desc"
 
 
 def teleprompter_final(run_id: str) -> str:
     """Texto del guion que vale de la corrida."""
     with conexion() as con:
         fila = con.execute(
-            f"select teleprompter from fabrica.guiones where run_id = %s order by {ORDEN_GUION} limit 1",
+            f"select teleprompter from guiones where run_id = ? order by {ORDEN_GUION} limit 1",
             (run_id,),
         ).fetchone()
     if fila is None:
@@ -227,7 +237,8 @@ def borrar_artefactos(run_id: str, tipos: list[str]) -> None:
     """Olvida los ficheros registrados de esos tipos, para rehacerlos sin restos de un intento previo."""
     with conexion() as con:
         con.execute(
-            "delete from fabrica.artefactos where run_id = %s and tipo = any(%s)", (run_id, tipos)
+            "delete from artefactos where run_id = ? and tipo in (select value from json_each(?))",
+            (run_id, json.dumps(tipos)),
         )
 
 
@@ -237,8 +248,8 @@ def registrar_artefacto(
     """Registra un fichero producido. Idempotente: repetir actualiza el hash y el tamaño."""
     with conexion() as con:
         con.execute(
-            "insert into fabrica.artefactos (run_id, tipo, ruta, sha256, bytes, meta)"
-            " values (%s, %s, %s, %s, %s, %s::jsonb)"
+            "insert into artefactos (run_id, tipo, ruta, sha256, bytes, meta)"
+            " values (?, ?, ?, ?, ?, ?)"
             " on conflict (run_id, tipo, ruta) do update set sha256 = excluded.sha256,"
             " bytes = excluded.bytes, meta = excluded.meta",
             (run_id, tipo, ruta, sha256, tamano, json.dumps(meta or {}, ensure_ascii=False)),
@@ -249,10 +260,10 @@ def guardar_texto_publicacion(run_id: str, red: str, formato: str, texto: str) -
     """Deja el texto de una red pendiente de aprobación. Repetir actualiza el texto si aún no salió."""
     with conexion() as con:
         con.execute(
-            "insert into fabrica.publicaciones (run_id, red, formato, texto, estado, requiere_aprobacion,"
-            " proveedor, perfil) values (%s, %s, %s, %s, 'esperando_aprobacion', true, 'socialbu', %s)"
+            "insert into publicaciones (run_id, red, formato, texto, estado, requiere_aprobacion,"
+            " proveedor, perfil) values (?, ?, ?, ?, 'esperando_aprobacion', 1, 'socialbu', ?)"
             " on conflict (run_id, red, formato) do update set texto = excluded.texto"
-            " where fabrica.publicaciones.estado = 'esperando_aprobacion'",
+            " where publicaciones.estado = 'esperando_aprobacion'",
             (run_id, red, formato, texto, perfil_de_run_id(run_id)),
         )
 
@@ -261,7 +272,7 @@ def publicaciones_pendientes(run_id: str, formato: str) -> dict[str, str]:
     """red -> texto de las publicaciones que aún no se han enviado a SocialBu."""
     with conexion() as con:
         filas = con.execute(
-            "select red, texto from fabrica.publicaciones where run_id = %s and formato = %s"
+            "select red, texto from publicaciones where run_id = ? and formato = ?"
             " and estado in ('esperando_aprobacion', 'fallida')",
             (run_id, formato),
         ).fetchall()
@@ -277,8 +288,8 @@ def publicaciones_en_vuelo(run_id: str, formato: str) -> dict[str, str | None]:
     """
     with conexion() as con:
         filas = con.execute(
-            "select red, error from fabrica.publicaciones"
-            " where run_id = %s and formato = %s and estado in ('enviando', 'incierta')",
+            "select red, error from publicaciones"
+            " where run_id = ? and formato = ? and estado in ('enviando', 'incierta')",
             (run_id, formato),
         ).fetchall()
     return dict(filas)
@@ -291,9 +302,9 @@ def cancelar_publicaciones(run_id: str, formato: str | None = None) -> None:
     """
     with conexion() as con:
         con.execute(
-            "update fabrica.publicaciones set estado = 'cancelada'"
-            " where run_id = %s and estado = 'esperando_aprobacion'"
-            " and (%s::text is null or formato = %s)",
+            "update publicaciones set estado = 'cancelada'"
+            " where run_id = ? and estado = 'esperando_aprobacion'"
+            " and (? is null or formato = ?)",
             (run_id, formato, formato),
         )
 
@@ -309,11 +320,11 @@ def marcar_publicacion(
 ) -> None:
     with conexion() as con:
         con.execute(
-            "update fabrica.publicaciones set estado = %s, id_externo = coalesce(%s, id_externo),"
-            " programado_para = coalesce(%s, programado_para), error = %s,"
-            " aprobado_en = coalesce(aprobado_en, now())"
-            " where run_id = %s and red = %s and formato = %s",
-            (estado, id_externo, programado_para, error, run_id, red, formato),
+            "update publicaciones set estado = ?, id_externo = coalesce(?, id_externo),"
+            " programado_para = coalesce(?, programado_para), error = ?,"
+            f" aprobado_en = coalesce(aprobado_en, {AHORA_SQL})"
+            " where run_id = ? and red = ? and formato = ?",
+            (estado, id_externo, a_iso(programado_para), error, run_id, red, formato),
         )
 
 
@@ -321,19 +332,17 @@ def artefactos_de(run_id: str, tipo: str) -> list[tuple[str, dict]]:
     """(ruta relativa a la carpeta de artefactos, meta) de un tipo de artefacto, en orden de página."""
     with conexion() as con:
         filas = con.execute(
-            "select ruta, meta from fabrica.artefactos where run_id = %s and tipo = %s"
-            " order by coalesce((meta->>'pagina')::int, 0), ruta",
+            "select ruta, meta from artefactos where run_id = ? and tipo = ?"
+            " order by coalesce(cast(json_extract(meta, '$.pagina') as integer), 0), ruta",
             (run_id, tipo),
         ).fetchall()
-    return [(f[0], f[1]) for f in filas]
+    return [(f[0], de_json(f[1], {})) for f in filas]
 
 
 def estado_de(run_id: str) -> str | None:
     """Estado de la corrida; None si no existe."""
     with conexion() as con:
-        fila = con.execute(
-            "select estado from fabrica.runs where run_id = %s", (run_id,)
-        ).fetchone()
+        fila = con.execute("select estado from runs where run_id = ?", (run_id,)).fetchone()
     return fila[0] if fila else None
 
 
@@ -343,19 +352,20 @@ def tomar_para_enviar(run_id: str, desde: tuple[str, ...]) -> str | None:
     Devuelve el estado que tenía; None si no estaba en ninguno (otro envío en marcha, o no existe).
     """
     with conexion() as con:
-        fila = con.execute(
-            "update fabrica.runs r set estado = 'publicando', terminado = null"
-            " from (select estado from fabrica.runs where run_id = %s for update) antes"
-            " where r.run_id = %s and r.estado = any(%s) returning antes.estado",
-            (run_id, run_id, list(desde)),
-        ).fetchone()
+        # `conexion` abre la transacción con `begin immediate`: nadie más escribe entre la lectura y el cambio.
+        fila = con.execute("select estado from runs where run_id = ?", (run_id,)).fetchone()
+        if fila is None or fila[0] not in desde:
+            return None
+        con.execute(
+            "update runs set estado = 'publicando', terminado = null where run_id = ?", (run_id,)
+        )
     return fila[0] if fila else None
 
 
 def titulo_elegido(run_id: str) -> str | None:
     with conexion() as con:
         fila = con.execute(
-            "select titulo from fabrica.angulos where run_id = %s and elegido", (run_id,)
+            "select titulo from angulos where run_id = ? and elegido = 1", (run_id,)
         ).fetchone()
     return fila[0] if fila else None
 
@@ -364,7 +374,7 @@ def consejo_elegido(run_id: str) -> str | None:
     """El consejo del ángulo elegido de la corrida; None si no lo trae (corridas anteriores)."""
     with conexion() as con:
         fila = con.execute(
-            "select evidencia->>'consejo' from fabrica.angulos where run_id = %s and elegido",
+            "select json_extract(evidencia, '$.consejo') from angulos where run_id = ? and elegido = 1",
             (run_id,),
         ).fetchone()
     return fila[0] if fila and fila[0] else None
@@ -374,19 +384,21 @@ def articulo_elegido(run_id: str) -> dict | None:
     """El artículo del blog del que parte la corrida (url, titulo, texto); None si no lo trae."""
     with conexion() as con:
         fila = con.execute(
-            "select evidencia->'articulo' from fabrica.angulos where run_id = %s and elegido",
+            "select json_extract(evidencia, '$.articulo') from angulos where run_id = ? and elegido = 1",
             (run_id,),
         ).fetchone()
-    return fila[0] if fila and isinstance(fila[0], dict) else None
+    articulo = de_json(fila[0]) if fila else None
+    return articulo if isinstance(articulo, dict) else None
 
 
 def ultimos_runs(limite: int = 5) -> list[tuple]:
     with conexion() as con:
-        return con.execute(
-            "select run_id, estado, iniciado from fabrica.runs where perfil = %s"
-            " order by iniciado desc limit %s",
+        filas = con.execute(
+            "select run_id, estado, iniciado from runs where perfil = ?"
+            " order by iniciado desc limit ?",
             (perfil_activo(), limite),
         ).fetchall()
+    return [(f[0], f[1], de_iso(f[2])) for f in filas]
 
 
 def guardar_consumo(
@@ -400,10 +412,10 @@ def guardar_consumo(
     perfil = perfil_de_run_id(run_id) if run_id else perfil_activo()
     with conexion() as con:
         con.execute(
-            "insert into fabrica.consumo_llm"
+            "insert into consumo_llm"
             " (run_id, estacion, modelo, tokens_entrada, tokens_salida, coste_usd, perfil)"
-            " values (%s, %s, %s, %s, %s, %s, %s)",
-            (run_id, estacion, modelo, tokens_entrada, tokens_salida, coste_usd, perfil),
+            " values (?, ?, ?, ?, ?, ?, ?)",
+            (run_id, estacion, modelo, tokens_entrada, tokens_salida, a_real(coste_usd), perfil),
         )
 
 
@@ -411,29 +423,31 @@ def coste_por_estacion(run_id: str) -> dict[str, Decimal]:
     """Coste en USD de la corrida por estación; las llamadas sin coste conocido suman cero."""
     with conexion() as con:
         filas = con.execute(
-            "select estacion, coalesce(sum(coste_usd), 0) from fabrica.consumo_llm"
-            " where run_id = %s group by estacion order by 2 desc, 1",
+            "select estacion, coalesce(sum(coste_usd), 0) from consumo_llm"
+            " where run_id = ? group by estacion order by 2 desc, 1",
             (run_id,),
         ).fetchall()
-    return {f[0]: f[1] for f in filas}
+    return {f[0]: a_decimal(f[1]) for f in filas}
 
 
 def coste_del_dia(dia: date, zona: str, perfil: str | None = None) -> Decimal:
     """Coste del perfil (el activo por defecto) en ese día natural, en la zona horaria indicada."""
+    inicio = datetime.combine(dia, datetime.min.time(), tzinfo=ZoneInfo(zona))
+    fin = datetime.combine(dia + timedelta(days=1), datetime.min.time(), tzinfo=ZoneInfo(zona))
     with conexion() as con:
         fila = con.execute(
-            "select coalesce(sum(coste_usd), 0) from fabrica.consumo_llm"
-            " where (creado at time zone %s)::date = %s and perfil = %s",
-            (zona, dia, perfil or perfil_activo()),
+            "select coalesce(sum(coste_usd), 0) from consumo_llm"
+            " where creado >= ? and creado < ? and perfil = ?",
+            (a_iso(inicio), a_iso(fin), perfil or perfil_activo()),
         ).fetchone()
-    return fila[0]
+    return a_decimal(fila[0])
 
 
 def guardar_motivo(run_id: str, motivo: str) -> bool:
     with conexion() as con:
         cur = con.execute(
-            "update fabrica.aprobaciones set motivo = %s"
-            " where run_id = %s and decision = 'rechazado' and motivo is null",
+            "update aprobaciones set motivo = ?"
+            " where run_id = ? and decision = 'rechazado' and motivo is null",
             (motivo, run_id),
         )
         return cur.rowcount == 1
@@ -443,8 +457,8 @@ def motivos_de_rechazo(limite: int = 8) -> list[str]:
     """Los últimos motivos que Paulo dio al rechazar: reglas que las próximas piezas deben cumplir."""
     with conexion() as con:
         filas = con.execute(
-            "select motivo from fabrica.aprobaciones where decision = 'rechazado' and motivo is not null"
-            " order by decidido_en desc limit %s",
+            "select motivo from aprobaciones where decision = 'rechazado' and motivo is not null"
+            " order by decidido_en desc limit ?",
             (limite,),
         ).fetchall()
     return [f[0] for f in filas]
