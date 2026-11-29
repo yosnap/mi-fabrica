@@ -206,7 +206,7 @@ def test_la_confirmacion_explica_que_pasa_y_no_cambia_nada(f):
 @pytest.mark.parametrize(
     "ruta",
     [
-        "/p/prueba/ajustes/database_url/confirmar?valor=on",
+        "/p/prueba/ajustes/sqlite_ruta/confirmar?valor=on",
         "/p/prueba/ajustes/telegram_bot_token/confirmar?valor=on",
         "/p/prueba/ajustes/publicacion_modo/confirmar?valor=on",  # valor que no corresponde al ajuste
         "/p/prueba/ajustes/shorts_automaticos/confirmar?valor=programar",
@@ -241,7 +241,7 @@ def test_poner_lo_que_ya_estaba_no_escribe_nada(f):
 @pytest.mark.parametrize(
     ("clave", "cuerpo"),
     [
-        ("database_url", "valor=on"),
+        ("sqlite_ruta", "valor=on"),
         ("telegram_bot_token", "valor=on"),
         ("shorts_automaticos", "valor=programar"),
         ("shorts_automaticos", "valor=1"),
