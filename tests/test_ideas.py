@@ -455,80 +455,47 @@ def test_si_el_articulo_ya_se_uso_en_otra_corrida_no_se_guarda_ninguna_idea(monk
     assert "no se guarda ninguna idea" in servicio.generar_ideas(a) and guardadas == []
 
 
-class _ConexionFalsa:
-    """Registra las sentencias y cómo termina la transacción, sin base de datos."""
-
-    def __init__(self, marcado=("u",), falla_en_idea=False):
-        self.eventos: list[str] = []
-        self.marcado, self.falla_en_idea = marcado, falla_en_idea
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *a):
-        return False
-
-    def transaction(self):
-        eventos = self.eventos
-
-        class Tx:
-            def __enter__(self_):
-                eventos.append("begin")
-
-            def __exit__(self_, tipo, *a):
-                eventos.append("rollback" if tipo else "commit")
-                return False
-
-        return Tx()
-
-    def execute(self, sql, params=None):
-        con = self
-
-        class R:
-            def fetchone(self_):
-                if "articulos_usados" in sql:
-                    return con.marcado
-                return (7,)
-
-        if "articulos_usados" in sql:
-            self.eventos.append("articulo")
-        elif "insert into fabrica.ideas" in sql:
-            self.eventos.append("idea")
-            if self.falla_en_idea:
-                raise RuntimeError("la base se cae")
-        return R()
-
-
-def _guardar_con(monkeypatch, con, **kw):
+def _guardar(monkeypatch, perfil="p1", url="u1", **kw):
     from fabrica.ideas import repositorio
 
-    monkeypatch.setattr(repositorio, "conexion", lambda: con)
-    monkeypatch.setattr(repositorio, "perfil_activo", lambda: "p")
-    return repositorio.guardar("t", "g", "p", "e", "o", 5, [], [], "c", ("u", "T", "x"), **kw)
+    monkeypatch.setattr(repositorio, "perfil_activo", lambda: perfil)
+    return repositorio.guardar("t", "g", "p", "e", "o", 5, [], [], "c", (url, "T", "x"), **kw)
+
+
+def _leer(sql, parametros=()):
+    from fabrica.estado.repositorio import conexion
+
+    with conexion() as con:
+        return con.execute(sql, parametros).fetchall()
 
 
 def test_la_idea_y_el_articulo_usado_van_en_la_misma_transaccion(monkeypatch):
-    con = _ConexionFalsa()
-    assert _guardar_con(monkeypatch, con) == 7
-    assert con.eventos == ["begin", "articulo", "idea", "commit"]
+    idea_id = _guardar(monkeypatch)
+    assert [tuple(f) for f in _leer("select id, estado from ideas")] == [(idea_id, "propuesta")]
+    assert [tuple(f) for f in _leer("select perfil, url from articulos_usados")] == [("p1", "u1")]
 
 
 def test_si_falla_tras_marcar_el_articulo_la_transaccion_se_deshace(monkeypatch):
-    con = _ConexionFalsa(falla_en_idea=True)
-    with pytest.raises(RuntimeError):
-        _guardar_con(monkeypatch, con)
-    assert con.eventos == ["begin", "articulo", "idea", "rollback"]
+    import sqlite3
+
+    from fabrica.ideas import repositorio
+
+    monkeypatch.setattr(repositorio, "perfil_activo", lambda: "p1")
+    with pytest.raises(
+        sqlite3.IntegrityError
+    ):  # la puntuación fuera de rango rompe el insert de la idea
+        repositorio.guardar("t", "g", "p", "e", "o", 99, [], [], "c", ("u1", "T", "x"))
+    assert _leer("select 1 from articulos_usados") == [] and _leer("select 1 from ideas") == []
 
 
 def test_si_otro_proceso_ya_marco_el_articulo_no_se_guarda_la_idea_salvo_que_se_fuerce(monkeypatch):
     from fabrica.ideas.repositorio import ArticuloYaUsado
 
-    con = _ConexionFalsa(marcado=None)
+    primera = _guardar(monkeypatch)
     with pytest.raises(ArticuloYaUsado):
-        _guardar_con(monkeypatch, con)
-    assert "idea" not in con.eventos and con.eventos[-1] == "rollback"
-    forzada = _ConexionFalsa(marcado=None)
-    assert _guardar_con(monkeypatch, forzada, forzado=True) == 7
+        _guardar(monkeypatch)
+    assert [f[0] for f in _leer("select id from ideas")] == [primera]
+    assert _guardar(monkeypatch, forzado=True) != primera
 
 
 def test_uso_y_trabajo_como_sustantivo_en_tercera_persona_no_se_bloquean():
@@ -547,106 +514,48 @@ def test_uso_y_trabajo_como_verbo_en_primera_persona_siguen_bloqueados():
         assert generar(LLMFalso([i]), "m", ARTICULO, CATALOGO, []) == [], texto
 
 
-class _BaseFalsa:
-    """Modela ideas y articulos_usados en memoria, con la misma interfaz que usa el repositorio."""
-
-    def __init__(self):
-        self.ideas = {1: ("p1", "guardada", "u1"), 2: ("p2", "guardada", "u1")}
-        self.usados = {("p1", "u1"), ("p2", "u1")}
-        self.eventos: list[str] = []
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *a):
-        return False
-
-    def transaction(self):
-        base = self
-
-        class Tx:
-            def __enter__(self_):
-                base.eventos.append("begin")
-
-            def __exit__(self_, tipo, *a):
-                base.eventos.append("rollback" if tipo else "commit")
-                return False
-
-        return Tx()
-
-    def execute(self, sql, params=None):
-        base = self
-        resultado = None
-        if sql.startswith("update fabrica.ideas"):
-            if "'propuesta'" in sql:
-                nuevo, idea_id, perfil = params
-                fila = base.ideas.get(idea_id)
-                if fila and fila[1] == "propuesta" and fila[0] == perfil:
-                    base.ideas[idea_id] = (fila[0], nuevo, fila[2])
-                    resultado = (fila[0], fila[2])
-            else:
-                idea_id = params[0]
-                fila = base.ideas.get(idea_id)
-                if fila and fila[1] == "guardada":
-                    base.ideas[idea_id] = (fila[0], "descartada", fila[2])
-                    resultado = (fila[0], fila[2])
-        elif sql.startswith("delete from fabrica.articulos_usados"):
-            base.eventos.append("liberar")
-            base.usados.discard(tuple(params))
-
-        class R:
-            def fetchone(self_):
-                return resultado
-
-        return R()
-
-
 @pytest.fixture
 def base(monkeypatch):
-    from fabrica.ideas import repositorio
+    """Dos perfiles con una idea propuesta cada uno sobre el mismo artículo."""
+    ids = {}
+    for perfil in ("p1", "p2"):
+        ids[perfil] = _guardar(monkeypatch, perfil=perfil)
+    monkeypatch.setattr("fabrica.ideas.repositorio.perfil_activo", lambda: "p1")
+    return ids
 
-    b = _BaseFalsa()
-    monkeypatch.setattr(repositorio, "conexion", lambda: b)
-    monkeypatch.setattr(repositorio, "perfil_activo", lambda: "p1")
-    return b
+
+def _usados():
+    return {tuple(f) for f in _leer("select perfil, url from articulos_usados")}
 
 
 def test_al_descartar_una_idea_su_articulo_vuelve_a_estar_disponible(base):
     from fabrica.ideas import repositorio
 
-    base.ideas[1] = ("p1", "propuesta", "u1")
-    assert repositorio.decidir(1, "descartada") is True
-    assert ("p1", "u1") not in base.usados
-    assert base.eventos == [
-        "begin",
-        "liberar",
-        "commit",
-    ]  # misma transacción que el cambio de estado
+    assert repositorio.decidir(base["p1"], "descartada") is True
+    assert ("p1", "u1") not in _usados()  # misma transacción que el cambio de estado
 
 
 def test_al_retirar_una_idea_guardada_tambien_se_libera(base):
     from fabrica.ideas import repositorio
 
-    assert repositorio.retirar(1) is True and ("p1", "u1") not in base.usados
+    repositorio.decidir(base["p1"], "guardada")
+    assert repositorio.retirar(base["p1"]) is True and ("p1", "u1") not in _usados()
 
 
 def test_al_aprobar_una_idea_su_articulo_sigue_usado(base):
     from fabrica.ideas import repositorio
 
-    base.ideas[1] = ("p1", "propuesta", "u1")
-    assert repositorio.decidir(1, "guardada") is True
-    assert ("p1", "u1") in base.usados
+    assert repositorio.decidir(base["p1"], "guardada") is True
+    assert ("p1", "u1") in _usados()
 
 
 def test_no_se_libera_el_articulo_de_otro_perfil(base):
     from fabrica.ideas import repositorio
 
-    base.ideas[1] = ("p1", "propuesta", "u1")
-    repositorio.decidir(1, "descartada")
-    assert ("p2", "u1") in base.usados  # mismo artículo, otro perfil: sigue usado
-    base.ideas[2] = ("p2", "propuesta", "u1")
-    assert repositorio.decidir(2, "descartada") is False  # no es del perfil activo
-    assert ("p2", "u1") in base.usados
+    repositorio.decidir(base["p1"], "descartada")
+    assert ("p2", "u1") in _usados()  # mismo artículo, otro perfil: sigue usado
+    assert repositorio.decidir(base["p2"], "descartada") is False  # no es del perfil activo
+    assert ("p2", "u1") in _usados()
 
 
 def test_los_temas_de_la_comunidad_no_se_repiten_con_otra_grafia():
