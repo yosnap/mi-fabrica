@@ -20,7 +20,7 @@ create table runs (
 create index runs_perfil_idx on runs (perfil, iniciado desc);
 
 create table estaciones (
-  id integer primary key,
+  id integer primary key autoincrement,
   run_id text not null references runs(run_id) on delete cascade,
   nombre text not null,
   intento integer not null default 1,
@@ -38,7 +38,7 @@ create table estaciones (
 -- ── Datos de entrada: cuentas, posts, hooks ────────────────────────────────
 
 create table cuentas (
-  id integer primary key,
+  id integer primary key autoincrement,
   red text not null,
   handle text not null,
   propia integer not null default 0,
@@ -50,7 +50,7 @@ create table cuentas (
 );
 
 create table posts_origen (
-  id integer primary key,
+  id integer primary key autoincrement,
   cuenta_id integer not null references cuentas(id) on delete cascade,
   id_externo text not null,
   url text,
@@ -78,7 +78,7 @@ create table seguidores (
 );
 
 create table hooks (
-  id integer primary key,
+  id integer primary key autoincrement,
   post_origen_id integer references posts_origen(id) on delete set null,
   texto text not null unique,
   patron text,                                   -- pregunta, cifra, error común...
@@ -90,7 +90,7 @@ create table hooks (
 -- ── Razonamiento: ángulos, enfoques, guion ─────────────────────────────────
 
 create table angulos (
-  id integer primary key,
+  id integer primary key autoincrement,
   run_id text not null references runs(run_id) on delete cascade,
   titulo text not null,
   evidencia text not null,                       -- JSON
@@ -101,7 +101,7 @@ create table angulos (
 );
 
 create table enfoques (
-  id integer primary key,
+  id integer primary key autoincrement,
   run_id text not null references runs(run_id) on delete cascade,
   angulo_id integer not null references angulos(id) on delete cascade,
   titulo text not null,
@@ -111,7 +111,7 @@ create table enfoques (
 );
 
 create table guiones (
-  id integer primary key,
+  id integer primary key autoincrement,
   run_id text not null references runs(run_id) on delete cascade,
   enfoque_id integer not null references enfoques(id),
   version integer not null default 1,
@@ -127,7 +127,7 @@ create table guiones (
 -- ── Producción, aprobación y publicación ───────────────────────────────────
 
 create table artefactos (
-  id integer primary key,
+  id integer primary key autoincrement,
   run_id text not null references runs(run_id) on delete cascade,
   tipo text not null,                            -- carrusel, guia_pdf_1, reel, youtube, miniatura...
   ruta text not null,                            -- relativa a la carpeta de artefactos
@@ -138,7 +138,7 @@ create table artefactos (
 );
 
 create table aprobaciones (
-  id integer primary key,
+  id integer primary key autoincrement,
   run_id text not null references runs(run_id) on delete cascade,
   canal text not null default 'telegram',
   decision text not null check (decision in ('aprobado','rechazado','aprobado_sin_video','caducado')),
@@ -148,7 +148,7 @@ create table aprobaciones (
 );
 
 create table publicaciones (
-  id integer primary key,
+  id integer primary key autoincrement,
   run_id text not null references runs(run_id) on delete cascade,
   red text not null,
   formato text not null,
@@ -193,7 +193,7 @@ create table predicciones (
 );
 
 create table comentarios (
-  id integer primary key,
+  id integer primary key autoincrement,
   publicacion_id integer not null references publicaciones(id) on delete cascade,
   id_externo text not null,
   autor text,
@@ -211,7 +211,7 @@ create table comentarios (
 -- son null cuando el proveedor no informa del uso o el modelo no tiene precio.
 
 create table consumo_llm (
-  id integer primary key,
+  id integer primary key autoincrement,
   run_id text references runs(run_id) on delete cascade,
   estacion text not null,
   modelo text not null,
@@ -229,7 +229,7 @@ create index consumo_llm_perfil_estacion_idx on consumo_llm (perfil, estacion, c
 -- ── Competencia vigilada ────────────────────────────────────────────────────
 
 create table competidores (
-  id integer primary key,
+  id integer primary key autoincrement,
   plataforma text not null check (plataforma in ('youtube', 'reddit', 'tiktok', 'x', 'instagram')),
   identificador text not null,
   nombre text not null,
@@ -247,7 +247,7 @@ create index competidores_estado_idx on competidores (estado);
 create index competidores_perfil_estado_idx on competidores (perfil, estado);
 
 create table piezas_vigiladas (
-  id integer primary key,
+  id integer primary key autoincrement,
   competidor_id integer not null references competidores(id) on delete cascade,
   plataforma text not null,
   id_externo text not null,
@@ -270,7 +270,7 @@ create index piezas_vigiladas_perfil_idx on piezas_vigiladas (perfil);
 -- clasificarlo en cada recogida.
 
 create table senales (
-  id integer primary key,
+  id integer primary key autoincrement,
   fuente text not null check (fuente in ('youtube', 'web')),
   id_externo text not null,
   url text not null,
@@ -291,7 +291,7 @@ create index senales_perfil_idx on senales (perfil, capturada_en desc);
 -- menos dos piezas salvo que parta de un artículo del blog.
 
 create table ideas (
-  id integer primary key,
+  id integer primary key autoincrement,
   titulo text not null,
   gancho text not null,
   por_que_funciona text not null,
@@ -328,7 +328,7 @@ create table articulos_usados (
 -- ── Radar semanal de la competencia ─────────────────────────────────────────
 
 create table radar_juicios (
-  id integer primary key,
+  id integer primary key autoincrement,
   perfil text not null,
   pieza_id integer not null references piezas_vigiladas(id) on delete cascade,
   semana text not null,
