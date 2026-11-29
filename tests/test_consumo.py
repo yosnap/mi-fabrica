@@ -93,17 +93,19 @@ def test_un_fallo_al_registrar_no_tumba_la_llamada(monkeypatch, caplog):
     assert "No se pudo registrar el consumo" in caplog.text
 
 
-def test_un_fallo_de_conexion_avisa_sin_el_host_ni_el_usuario(monkeypatch, caplog):
-    import psycopg
+def test_un_fallo_de_la_base_avisa_sin_la_ruta(monkeypatch, caplog):
+    import sqlite3
 
     def sin_base(*a):
-        raise psycopg.OperationalError('connection to server at "pooler.test", user "usuario.x"')
+        raise sqlite3.OperationalError(
+            "unable to open database file /casa/usuario.x/fabrica.sqlite"
+        )
 
     monkeypatch.setattr("fabrica.estado.repositorio.guardar_consumo", sin_base)
     with caplog.at_level("WARNING", logger="fabrica.consumo"):
         consumo.registrar_uso("m", 1, 2)  # no lanza
     assert "OperationalError" in caplog.text
-    assert "pooler.test" not in caplog.text and "usuario.x" not in caplog.text
+    assert "usuario.x" not in caplog.text
 
 
 def test_el_consumo_de_la_suscripcion_no_tiene_coste():
