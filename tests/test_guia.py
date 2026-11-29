@@ -1,9 +1,11 @@
+from datetime import date
+
 import httpx
 import pytest
 
 from fabrica.canales.telegram import ErrorTelegram, Telegram
 from fabrica.estaciones.guia import Guia, Paso, Seccion, redactar_guia, revisar
-from fabrica.produccion.guia_pdf import renderizar
+from fabrica.produccion.guia_pdf import html_guia, renderizar
 
 
 def _guia(
@@ -69,6 +71,32 @@ def test_renderiza_un_pdf_con_texto_seleccionable_y_las_fuentes(tmp_path):
     texto = "".join(p.extract_text() for p in lector.pages)
     assert 3 <= len(lector.pages) <= 8
     assert "Checklist de revisión" in texto and "https://fuente.test/a" in texto
+
+
+def test_el_html_conserva_secciones_pasos_y_casillas_y_suma_portada_con_indice():
+    g = _guia(secciones=4, casillas=9)
+    html = html_guia(g, ["https://fuente.test/a"], date(2026, 11, 29), "Perfil de prueba")
+    assert html.count('class="seccion"') == 4 and html.count('class="paso"') == 12
+    assert html.count('class="caja"') == 9 and "https://fuente.test/a" in html
+    assert html.count('<li><span class="n">') == 4  # índice de la portada
+    assert "29/11/2026" in html and "Perfil de prueba" in html
+
+
+def test_el_pdf_lleva_folio_y_pie_en_cada_pagina(tmp_path):
+    from pypdf import PdfReader
+
+    lector = PdfReader(renderizar(_guia(), [], tmp_path / "guia.pdf"))
+    total = len(lector.pages)
+    for i, pagina in enumerate(lector.pages, 1):
+        texto = pagina.extract_text()
+        assert f"{i} / {total}" in texto and "codeia.dev · Checklist de revisión" in texto
+
+
+def test_un_titulo_extremo_no_rompe_la_maqueta(tmp_path):
+    g = _guia()
+    g.titulo = "Titulo" + "extraordinariamente" * 8
+    g.checklist = ["Casilla larga que envuelve sin romper la fila " * 3] * 12
+    assert renderizar(g, ["https://x.test/" + "a" * 150], tmp_path / "g.pdf").exists()
 
 
 def test_renderizar_rechaza_un_pdf_demasiado_largo(tmp_path):
