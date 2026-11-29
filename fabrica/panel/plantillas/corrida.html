@@ -1,11 +1,36 @@
 {% extends "base.html" %}
 {% block titulo %}Corrida{% endblock %}
 {% block contenido %}
-{% if error %}<h1>Corrida</h1><p class="aviso aviso-error" role="alert">{{ error }}</p>{% else %}
-<p class="nota"><a href="{{ b }}/corridas">Volver a todas las corridas</a></p>
+{% if error %}
+<h1>Corrida</h1>
+<p class="aviso aviso-error" role="alert">{{ error }}</p>
+<p class="nota"><a href="{{ b }}/corridas">Volver a las corridas</a></p>
+{% else %}
+<p class="nota"><a href="{{ b }}/corridas">← Corridas</a></p>
 <h1>{{ c.angulo.titulo if c.angulo else c.id }}</h1>
-<p class="nota">{{ c.id }} · <span class="etiqueta etiqueta-{{ c.estado }}">{{ c.estado|icono }} {{ c.estado|estado }}</span> · inicio {{ c.inicio|fecha(true) }}{% if c.fin %} · fin {{ c.fin|fecha(true) }}{% endif %}</p>
+<p class="nota dato-id">{{ c.id }} · inicio {{ c.inicio|fecha(true) }}{% if c.fin %} · fin {{ c.fin|fecha(true) }}{% endif %}</p>
 {% if aviso %}<p class="aviso aviso-{{ aviso[0] }}">{{ aviso[1] }}</p>{% endif %}
+
+<dl class="veredicto">
+  <div>
+    <dt>Estado</dt>
+    <dd><span class="etiqueta etiqueta-{{ c.estado }}">{{ c.estado|icono }} {{ c.estado|estado }}</span></dd>
+  </div>
+  <div>
+    <dt>Control de calidad</dt>
+    <dd>{% if veredicto.control %}<span class="etiqueta {{ 'etiqueta-ok' if veredicto.control.superado else 'etiqueta-falta' }}">{{ veredicto.control.media|nota }}/10 · {{ "superado" if veredicto.control.superado else "no superado" }}</span>{% else %}<span class="vacio">Sin guion valorado</span>{% endif %}</dd>
+  </div>
+  <div>
+    <dt>Coste</dt>
+    <dd class="veredicto-cifra">{{ veredicto.coste|usd }}</dd>
+  </div>
+  {% if veredicto.falta %}
+  <div>
+    <dt>Falta</dt>
+    <dd>{{ veredicto.falta|join(", ") }}</dd>
+  </div>
+  {% endif %}
+</dl>
 
 {% if esperando %}
 <section class="barra-acciones" aria-label="Decisión">
@@ -14,36 +39,82 @@
 </section>
 {% endif %}
 
-{% if c.guion %}
-<section aria-labelledby="t-guion">
-  <h2 id="t-guion">Guion (versión {{ c.guion.version }})</h2>
-  <p><strong>Gancho:</strong> {{ c.guion.hook }}</p>
-  {% if c.guion.qc %}
-  <p class="nota">Control de calidad: {{ "superado" if c.guion.aprobado_qc else "no superado" }}{% if c.guion.qc.notas %} ·
-    {% for k, v in c.guion.qc.notas.items() %}{{ k.replace("_", " ") }} {{ v }}/10{{ ", " if not loop.last }}{% endfor %}{% endif %}</p>
-  {% if c.guion.qc.problemas %}<details><summary>Pendiente de corregir ({{ c.guion.qc.problemas|length }})</summary><ul>{% for p in c.guion.qc.problemas %}<li>{{ p }}</li>{% endfor %}</ul></details>{% endif %}
-  {% if c.guion.qc.por_verificar %}<details open><summary>Verifica antes de grabar ({{ c.guion.qc.por_verificar|length }})</summary><ul>{% for p in c.guion.qc.por_verificar %}<li><code>{{ p }}</code></li>{% endfor %}</ul></details>{% endif %}
-  {% if c.guion.qc.mejoras %}<details><summary>Mejoras sugeridas ({{ c.guion.qc.mejoras|length }})</summary><ul>{% for p in c.guion.qc.mejoras %}<li>{{ p }}</li>{% endfor %}</ul></details>{% endif %}
-  {% endif %}
-  <details><summary>Texto completo del guion</summary><pre class="resultado">{{ c.guion.texto }}</pre></details>
-</section>
-{% endif %}
-
 {% set imagenes = c.archivos|selectattr("tipo", "in", ["carrusel", "carrusel_reel", "miniatura_A", "miniatura_B"])|list %}
 {% set videos = c.archivos|selectattr("tipo", "in", ["reel", "short"])|list %}
 {% set otros = c.archivos|rejectattr("tipo", "in", ["carrusel", "carrusel_reel", "miniatura_A", "miniatura_B", "reel", "short"])|list %}
-{% if videos %}<section aria-labelledby="t-video"><h2 id="t-video">Vídeo</h2>
-  {% for f in videos %}<figure><video controls preload="none" width="320" src="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}"><a href="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}">Descargar {{ f.tipo }}</a></video><figcaption class="nota">{{ f.tipo }} · {{ f.ruta.rsplit("/", 1)[-1] }}</figcaption></figure>{% endfor %}
-</section>{% endif %}
-{% if imagenes %}<section aria-labelledby="t-img"><h2 id="t-img">Imágenes ({{ imagenes|length }})</h2>
-  <ul class="galeria">{% for f in imagenes %}<li><a href="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}"><img loading="lazy" width="180" src="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}" alt="{{ f.tipo.replace('_', ' ') }}: {{ f.ruta.rsplit('/', 1)[-1] }}"></a></li>{% endfor %}</ul>
-</section>{% endif %}
-{% if otros %}<section aria-labelledby="t-otros"><h2 id="t-otros">Otros ficheros</h2>
-  <ul>{% for f in otros %}<li><a href="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}">{{ f.tipo }} · {{ f.ruta.rsplit("/", 1)[-1] }}</a></li>{% endfor %}</ul>
-</section>{% endif %}
+
+<section class="plano plano-tarjeta" aria-labelledby="t-art">
+  <h2 id="t-art">Artefactos</h2>
+  {% if videos or otros %}
+  <div class="rejilla">
+    {% if videos %}
+    <div class="col-8">
+      {% for f in videos %}
+      <figure class="figura-video">
+        <video controls preload="none" playsinline src="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}"><a href="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}">Descargar {{ f.tipo }}</a></video>
+        <figcaption class="nota">{{ f.tipo|estado }} · {{ f.ruta.rsplit("/", 1)[-1] }}</figcaption>
+      </figure>
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% if otros %}
+    <div class="col-4">
+      <h3>Otros ficheros</h3>
+      <ul class="lista-config">
+        {% for f in otros %}<li><a href="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}">{{ f.tipo }} · {{ f.ruta.rsplit("/", 1)[-1] }}</a></li>{% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+  </div>
+  {% else %}
+  <p class="vacio">Esta corrida no tiene artefactos registrados.</p>
+  {% endif %}
+</section>
+
+{% if c.guion %}
+<section class="plano" aria-labelledby="t-guion">
+  <h2 id="t-guion">Guion <span class="nota">versión {{ c.guion.version }}</span></h2>
+  <div class="prosa">
+    <p class="gancho"><span class="solo-lectores">Gancho: </span>{{ c.guion.hook }}</p>
+    {% if veredicto.control %}
+    <div class="qc">
+      <dl class="qc-notas">
+        {% for n in veredicto.control.notas %}<div><dt>{{ n.indicador }}</dt><dd>{{ n.valor|nota }}/10</dd></div>{% endfor %}
+      </dl>
+      <p class="qc-media"><span class="nota">Media</span> <strong>{{ veredicto.control.media|nota }}/10</strong></p>
+    </div>
+    {% endif %}
+    {% if c.guion.qc %}
+    {% if c.guion.qc.problemas %}<details><summary>Pendiente de corregir ({{ c.guion.qc.problemas|length }})</summary><ul>{% for p in c.guion.qc.problemas %}<li>{{ p }}</li>{% endfor %}</ul></details>{% endif %}
+    {% if c.guion.qc.por_verificar %}<details open><summary>Verifica antes de grabar ({{ c.guion.qc.por_verificar|length }})</summary><ul>{% for p in c.guion.qc.por_verificar %}<li><code>{{ p }}</code></li>{% endfor %}</ul></details>{% endif %}
+    {% if c.guion.qc.mejoras %}<details><summary>Mejoras sugeridas ({{ c.guion.qc.mejoras|length }})</summary><ul>{% for p in c.guion.qc.mejoras %}<li>{{ p }}</li>{% endfor %}</ul></details>{% endif %}
+    {% endif %}
+    <details><summary>Texto completo del guion</summary><pre class="resultado">{{ c.guion.texto }}</pre></details>
+  </div>
+</section>
+{% endif %}
+
+{% if imagenes %}
+<section class="plano" aria-labelledby="t-img">
+  <h2 id="t-img">Imágenes <span class="nota">{{ imagenes|length }}</span></h2>
+  <ul class="galeria">
+    {% set papeles = {"carrusel": "Diapositiva del carrusel", "carrusel_reel": "Diapositiva del reel", "miniatura_A": "Miniatura A", "miniatura_B": "Miniatura B"} %}
+    {% for f in imagenes %}
+    {% set papel = papeles.get(f.tipo, f.tipo|replace("_", " ")) %}
+    <li>
+      <figure>
+        <a href="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}"><img loading="lazy" width="180" height="225" src="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}" alt="{{ papel }} {{ loop.index }} de {{ imagenes|length }}"></a>
+        <figcaption class="nota">{{ papel }} {{ loop.index }}/{{ imagenes|length }}</figcaption>
+      </figure>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 
 {% if c.publicaciones %}
-<section aria-labelledby="t-pub"><h2 id="t-pub">Textos y publicaciones ({{ c.publicaciones|length }})</h2>
+<section class="plano" aria-labelledby="t-pub">
+  <h2 id="t-pub">Publicaciones <span class="nota">{{ c.publicaciones|length }}</span></h2>
   {% for p in c.publicaciones %}
   <details><summary>{{ p.red }} · {{ p.formato }} · <span class="etiqueta etiqueta-{{ p.estado }}">{{ p.estado|icono }} {{ p.estado|estado }}</span></summary>
     <pre class="resultado">{{ p.texto }}</pre>{% if p.error %}<p class="nota">Error: {{ p.error }}</p>{% endif %}</details>
@@ -51,12 +122,35 @@
 </section>
 {% endif %}
 
-{% if c.aprobaciones %}<section aria-labelledby="t-apr"><h2 id="t-apr">Decisiones</h2><ul>
-  {% for a in c.aprobaciones %}<li>{{ a.decision|estado }} por {{ a.por or a.canal }} ({{ a.canal }}) · {{ a.cuando|fecha(true) }}</li>{% endfor %}
-</ul></section>{% endif %}
-
-{% if c.costes %}<section aria-labelledby="t-cos"><h2 id="t-cos">Coste por estación</h2><ul class="lista-config">
-  {% for k in c.costes %}<li>{{ k.estacion }}: {{ k.coste|usd }}</li>{% endfor %}
-</ul></section>{% endif %}
+{% if c.costes or c.aprobaciones %}
+<section class="plano plano-tarjeta" aria-labelledby="t-cont">
+  <h2 id="t-cont">Contabilidad</h2>
+  <div class="rejilla">
+    {% if c.costes %}
+    <div class="col-8">
+      <h3>Coste por estación</h3>
+      <div class="tabla tabla-desliza">
+        <table class="tabla-num">
+          <caption class="solo-lectores">Coste de la corrida por estación</caption>
+          <thead><tr><th scope="col">Estación</th><th scope="col" class="num">Coste</th></tr></thead>
+          <tbody>
+            {% for k in c.costes %}<tr><th scope="row">{{ k.estacion }}</th><td class="num">{{ k.coste|usd }}</td></tr>{% endfor %}
+          </tbody>
+          <tfoot><tr><th scope="row">Total</th><td class="num">{{ veredicto.coste|usd }}</td></tr></tfoot>
+        </table>
+      </div>
+    </div>
+    {% endif %}
+    {% if c.aprobaciones %}
+    <div class="col-4">
+      <h3>Decisiones</h3>
+      <ul class="lista-config">
+        {% for a in c.aprobaciones %}<li>{{ a.decision|estado }} por {{ a.por or a.canal }} ({{ a.canal }}) · {{ a.cuando|fecha(true) }}</li>{% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
 {% endif %}
 {% endblock %}

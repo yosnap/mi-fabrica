@@ -99,6 +99,8 @@ def crear_app(
         tipo=formato.tipo,
         numero=formato.numero,
         fecha=formato.fecha,
+        fecha_corta=formato.fecha_corta,
+        nota=formato.nota,
     )
     app.mount("/estaticos", StaticFiles(directory=AQUI / "estaticos"), name="estaticos")
 

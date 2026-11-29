@@ -99,7 +99,7 @@ def test_la_pagina_de_inicio_muestra_los_cuatro_bloques_en_orden():
     assert r.status_code == 200
     t = r.text
     orden = [
-        t.index(x) for x in ('id="t-pendiente"', 'id="t-salud"', 'id="t-gasto"', 'id="t-radar"')
+        t.index(x) for x in ('id="t-pendiente"', 'id="t-gasto"', 'id="t-salud"', 'id="t-radar"')
     ]
     assert orden == sorted(orden)
     assert "Esperando aprobación" in t and "Flujo parado" in t and "con reel" in t

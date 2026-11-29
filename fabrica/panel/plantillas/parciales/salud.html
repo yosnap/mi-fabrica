@@ -8,7 +8,13 @@
     {% if datos is defined and datos %}
     <div><dt>Corrida nocturna</dt><dd>{{ "Activa" if datos.nocturna_activa else "En pausa" }} <span class="nota">(publicación en modo «{{ datos.modo_publicacion }}»)</span></dd></div>
     {% endif %}
-    <div><dt>Bot de Telegram</dt><dd>{{ salud.bot.texto }}{% if salud.bot.segundos is not none %} <span class="nota">(último latido hace {{ salud.bot.segundos }} s)</span>{% endif %}</dd></div>
+    <div><dt>Bot de Telegram</dt><dd>
+      {% if salud.bot.estado == "escuchando" %}<span class="etiqueta etiqueta-ok">✓ {{ salud.bot.texto }}</span>
+      {% elif salud.bot.estado == "sin_latido" %}<span class="etiqueta etiqueta-falta">! {{ salud.bot.texto }}</span>
+      {% elif salud.bot.estado == "claves_invalidas" %}<span class="etiqueta etiqueta-falta">✕ {{ salud.bot.texto }}</span>
+      {% else %}<span class="etiqueta">{{ salud.bot.texto }}</span>{% endif %}
+      {% if salud.bot.segundos is not none %} <span class="nota">(último latido hace {{ salud.bot.segundos }} s)</span>{% endif %}
+    </dd></div>
     <div><dt>Última corrida</dt><dd>
       {% if salud.ultima %}<a href="{{ b }}/corridas/{{ salud.ultima.id }}">{{ salud.ultima.estado|estado }}</a> <span class="nota">{{ salud.ultima.inicio|fecha(true) }}</span>
       {% else %}<span class="vacio">Todavía no hay corridas.</span>{% endif %}

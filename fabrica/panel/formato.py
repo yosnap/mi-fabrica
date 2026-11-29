@@ -93,3 +93,22 @@ def fecha(valor: Any, con_hora: bool = False) -> str:
     if valor is None:
         return ""
     return valor.strftime("%d/%m/%Y %H:%M" if con_hora else "%d/%m/%Y")
+
+
+MESES_CORTOS = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
+
+
+def fecha_corta(valor: Any) -> str:
+    """«29 nov»: la fecha que cabe en una lista sin arrastrar el año."""
+    if valor is None:
+        return ""
+    return f"{valor.day} {MESES_CORTOS[valor.month - 1]}"
+
+
+def nota(valor: Any) -> str:
+    """Nota de 0 a 10 con coma y sin decimal cuando es entera: «7», «6,5». Sin dato, vacío."""
+    if valor is None:
+        return ""
+    numero = Decimal(str(valor)).quantize(Decimal("0.1"))
+    texto = f"{numero:.1f}".replace(".", ",")
+    return texto.removesuffix(",0")

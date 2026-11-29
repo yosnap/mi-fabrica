@@ -29,6 +29,7 @@ from fabrica.settings import Settings
 log = logging.getLogger("fabrica.panel")
 BLOQUES = ("pendiente", "salud", "gasto", "radar")
 MAX_PENDIENTES = 5
+MAX_PIEZAS_PORTADA = 3
 ESTADO_ESPERA = "esperando_aprobacion"
 Fuente = Callable[[str, Settings, datetime], Any]
 # Mientras una portada se lee con la base caída, `_salud` no la consulta (solo `ultima` depende de ella).
@@ -193,7 +194,7 @@ def _gasto(perfil: str, a: Settings, ahora: datetime) -> dict:
     }
 
 
-def _radar(perfil: str, a: Settings, ahora: datetime, maximo: int = MAX_PENDIENTES) -> dict:
+def _radar(perfil: str, a: Settings, ahora: datetime, maximo: int = MAX_PIEZAS_PORTADA) -> dict:
     from fabrica.radar import repositorio
     from fabrica.radar.servicio import lunes_de
 

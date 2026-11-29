@@ -16,7 +16,7 @@ from fabrica.orquestacion.eventos import (
     mensaje_aprobacion,
     perfil_de_run_id,
 )
-from fabrica.panel import consultas
+from fabrica.panel import consultas, veredicto
 from fabrica.panel.lectura import Lecturas
 from fabrica.panel.perfil import autor_de
 from fabrica.settings import Settings
@@ -207,6 +207,7 @@ def crear_router(
             esperando=esperando,
             decisiones=decisiones_admitidas(run_id, datos) if esperando else (),
             etiquetas=ETIQUETAS_DECISION,
+            veredicto=veredicto.resumen(datos),
             modo=ajustes().publicacion_modo,
         )
 

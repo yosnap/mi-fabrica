@@ -158,6 +158,19 @@ def test_la_lista_de_corridas_muestra_estado_y_escapa(f):
     assert r.status_code == 200 and RUN in r.text
     assert "Tema &lt;b&gt;" in r.text and "Tema <b>" not in r.text
     assert "0,07 USD" in r.text and "Página 1 de 3" in r.text
+    assert "10 nov" in r.text  # fecha corta en la lista
+
+
+def test_el_detalle_abre_con_el_veredicto_y_sin_huecos(f):
+    r = f.cliente().get(f"/p/prueba/corridas/{RUN}")
+    assert "<dt>Estado</dt>" in r.text and "<dt>Control de calidad</dt>" in r.text
+    assert "7/10 · no superado" in r.text and "0,05 USD" in r.text
+    assert "<dt>Falta</dt>" not in r.text  # esta corrida lo tiene todo
+
+
+def test_el_veredicto_dice_lo_que_falta_si_no_hay_artefactos(f):
+    r = f.cliente().get(f"/p/prueba/corridas/{SHORT}")
+    assert "<dt>Falta</dt>" in r.text and "vídeo" in r.text and "PDF" in r.text
 
 
 def test_el_detalle_muestra_guion_textos_y_ficheros_con_todo_escapado(f):

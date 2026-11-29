@@ -9,3 +9,4 @@ __pycache__/
 *.key
 artefactos/
 .DS_Store
+.pi/
