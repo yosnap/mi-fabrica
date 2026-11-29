@@ -1,0 +1,10 @@
+{% from "parciales/_previa.html" import texto, avatar, medio, marco %}
+{% call marco(m, "previa-generica") %}
+  <p class="previa-red">{{ m.nombre_red }} · {{ m.formato }}</p>
+  <div class="previa-cabecera">
+    {{ avatar(m) }}
+    <p class="previa-quien"><strong>{{ m.handle or m.perfil }}</strong></p>
+  </div>
+  <p class="previa-texto">{{ texto(m.segmentos) }}</p>
+  {{ medio(m, "ancha") }}
+{% endcall %}

@@ -16,9 +16,9 @@ from fabrica.orquestacion.eventos import (
     mensaje_aprobacion,
     perfil_de_run_id,
 )
-from fabrica.panel import consultas, veredicto
+from fabrica.panel import consultas, previsualizaciones, veredicto
 from fabrica.panel.lectura import Lecturas
-from fabrica.panel.perfil import autor_de
+from fabrica.panel.perfil import PREFIJO, autor_de, marca_de
 from fabrica.settings import Settings
 
 log = logging.getLogger("fabrica.panel")
@@ -131,6 +131,18 @@ class OperacionesCorridas:
     lecturas: Lecturas = field(default_factory=Lecturas)
 
 
+def _maquetas(datos: dict, perfil: str) -> list[previsualizaciones.Maqueta]:
+    """Maquetas de las publicaciones; si algo falla la ficha se ve igual, con los textos de siempre."""
+    try:
+        marca = marca_de(perfil)
+        return previsualizaciones.maquetas(
+            datos, perfil, f"{PREFIJO}/{perfil}", marca["nombre"], marca["logo"]
+        )
+    except Exception:
+        log.exception("El panel no pudo preparar las maquetas de %s", datos.get("id"))
+        return []
+
+
 def _pagina(valor: str | None) -> int:
     try:
         return min(max(int(valor or 1), 1), 10_000)
@@ -208,6 +220,7 @@ def crear_router(
             decisiones=decisiones_admitidas(run_id, datos) if esperando else (),
             etiquetas=ETIQUETAS_DECISION,
             veredicto=veredicto.resumen(datos),
+            maquetas=_maquetas(datos, perfil),
             modo=ajustes().publicacion_modo,
         )
 

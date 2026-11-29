@@ -130,6 +130,14 @@
 {% if c.publicaciones %}
 <section class="plano" aria-labelledby="t-pub">
   <h2 id="t-pub">Publicaciones <span class="nota">{{ c.publicaciones|length }}</span></h2>
+  {% if maquetas %}
+  <h3 id="t-previa">Cómo se verá</h3>
+  <p class="nota previa-aviso">Aproximación: cada red dibuja las publicaciones a su manera y puede cortar el texto en otro punto. Revisa sobre todo el texto.</p>
+  <div class="previas" role="group" aria-labelledby="t-previa">
+    {% for m in maquetas %}{% include m.plantilla %}{% endfor %}
+  </div>
+  <h3>Texto completo</h3>
+  {% endif %}
   {% for p in c.publicaciones %}
   <details><summary>{{ p.red }} · {{ p.formato }} · <span class="etiqueta etiqueta-{{ p.estado }}">{{ p.estado|icono }} {{ p.estado|estado }}</span></summary>
     <pre class="resultado">{{ p.texto }}</pre>{% if p.error %}<p class="nota">Error: {{ p.error }}</p>{% endif %}</details>
