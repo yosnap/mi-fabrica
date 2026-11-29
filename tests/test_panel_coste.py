@@ -1,4 +1,4 @@
-"""El coste detallado de la ficha: una fila por estación, con tokens nulos tratados como cero."""
+"""El coste detallado de la ficha: una fila por estación, con los valores nulos tratados como cero."""
 
 from datetime import date
 from decimal import Decimal
@@ -12,6 +12,7 @@ from fabrica.settings import Settings
 
 RUN = "fabrica-prueba-2026-11-26"
 OTRA = "fabrica-prueba-2026-11-27"
+COMPLETO = {"entrada": "completo", "salida": "completo", "coste": "completo"}
 
 
 @pytest.fixture
@@ -32,12 +33,12 @@ def test_dos_estaciones_y_dos_modelos_con_cifras_exactas(runs):
         {
             "estacion": "guion", "peticiones": 2, "modelos": ["modelo-a"],
             "tokens_entrada": 1500, "tokens_salida": 300, "coste": Decimal("0.4"),
-            "tokens": "completo",
+            "datos": COMPLETO, "parciales": [], "incompleto": False,
         },
         {
             "estacion": "juez", "peticiones": 1, "modelos": ["modelo-b"],
             "tokens_entrada": 40, "tokens_salida": 10, "coste": Decimal("0.05"),
-            "tokens": "completo",
+            "datos": COMPLETO, "parciales": [], "incompleto": False,
         },
     ]  # fmt: skip
     total = veredicto.coste({"costes": costes()})
@@ -69,16 +70,26 @@ def test_el_orden_es_por_coste_descendente_y_a_igualdad_por_estacion(runs):
     assert [c["estacion"] for c in costes()] == ["guion", "carrusel", "reel"]
 
 
-def test_los_tokens_nulos_suman_cero_y_se_distinguen_de_un_cero(runs):
+def test_cada_campo_se_clasifica_por_separado_y_un_cero_informado_no_es_sin_dato(runs):
     consumo(RUN, "guion", "m", None, None, Decimal("0.2"))
-    consumo(RUN, "juez", "m", 5, None, Decimal("0.1"))
-    consumo(RUN, "reel", "m", 0, 0, Decimal("0.05"))
+    consumo(RUN, "juez", "m", 5, None, None)
+    consumo(RUN, "juez", "m", 7, None, Decimal("0.1"))
+    consumo(RUN, "reel", "m", 0, 0, Decimal(0))
     por = {c["estacion"]: c for c in costes()}
-    assert por["guion"]["tokens"] == "ninguno"
-    assert por["guion"]["tokens_entrada"] == 0
-    assert por["juez"]["tokens"] == "parcial"
-    assert por["juez"]["tokens_entrada"] == 5
-    assert por["reel"]["tokens"] == "completo"
+    assert por["guion"]["datos"] == {"entrada": "ninguno", "salida": "ninguno", "coste": "completo"}
+    assert por["guion"]["tokens_entrada"] == 0 and por["guion"]["incompleto"]
+    assert por["juez"]["datos"] == {"entrada": "completo", "salida": "ninguno", "coste": "parcial"}
+    assert por["juez"]["parciales"] == ["coste"]
+    assert (por["juez"]["tokens_entrada"], por["juez"]["coste"]) == (12, Decimal("0.1"))
+    assert por["reel"]["datos"] == COMPLETO and not por["reel"]["incompleto"]
+
+
+def test_los_modelos_se_recortan_antes_de_deduplicar(runs):
+    consumo(RUN, "hechos", "a", 1, 1, Decimal("0.01"))
+    consumo(RUN, "hechos", "a ", 1, 1, Decimal("0.01"))
+    consumo(RUN, "hechos", "   ", 1, 1, Decimal("0.01"))
+    (fila,) = costes()
+    assert fila["modelos"] == ["a"] and fila["peticiones"] == 3
 
 
 def test_sin_consumo_no_hay_costes(runs):

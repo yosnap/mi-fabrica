@@ -164,7 +164,6 @@ tbody th { font-weight: 600; }
 tbody tr:hover { background: var(--superficie-2); }
 tfoot th, tfoot td { background: var(--superficie-2); font-weight: 700; }
 td.num, th.num { text-align: right; white-space: nowrap; }
-.tabla-coste { min-width: 560px; }
 .tabla-coste th.num { white-space: normal; }
 .tabla-coste .celda-modelos { overflow-wrap: anywhere; min-width: 14ch; }
 .col-tema { width: auto; }
@@ -326,10 +325,6 @@ progress::-moz-progress-bar { background: var(--acento); border-radius: 999px; }
   .visor-pdf { height: 60vh; min-height: 360px; }
   .qc-notas { grid-template-columns: 1fr; }
   .tabla-num th, .tabla-num td { padding: 10px 12px; }
-  /* El importe es lo que se compara: se queda a la vista mientras se desliza el resto. */
-  .tabla-coste th:last-child, .tabla-coste td:last-child { position: sticky; right: 0; box-shadow: -1px 0 0 var(--borde); }
-  .tabla-coste tbody td:last-child { background: var(--superficie); }
-
   /* Lista apilada: título, estado a la derecha y dos datos en una segunda línea. */
   .tabla-lista { border: 0; border-radius: 0; background: none; overflow: visible; }
   .tabla-lista table { font-size: var(--t-cuerpo); }
@@ -348,5 +343,32 @@ progress::-moz-progress-bar { background: var(--acento); border-radius: 999px; }
   .tabla-radar .celda-nota { grid-column: 2; grid-row: 1 / span 2; align-self: start; }
   .tabla-radar .celda-motivo { grid-column: 1 / -1; grid-row: 3; }
   .bloque-radar:not(.radar-completo) .motivo-recorte { -webkit-line-clamp: 2; }
+}
+/* Coste por estación: por debajo de este ancho la tabla ya no cabe en columnas. Estación, peticiones y coste
+   en la primera línea; modelos y tokens debajo. */
+@media (max-width: 800px) {
+  .tabla-coste, .tabla-coste thead, .tabla-coste tbody, .tabla-coste tfoot { display: block; }
+  .tabla-coste tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--e3); row-gap: var(--e1); padding: var(--e3) 0; border-bottom: 1px solid var(--borde); }
+  .tabla-coste tbody tr:last-child { border-bottom: 1px solid var(--borde); }
+  .tabla-coste tfoot tr { border-bottom: 0; }
+  .tabla-coste th, .tabla-coste td { display: block; padding: 0; border: 0; min-width: 0; }
+  .tabla-coste .c-estacion { order: 1; flex: 1 1 0; overflow-wrap: anywhere; }
+  .tabla-coste .c-peticiones { order: 2; flex: 0 0 11ch; text-align: right; }
+  .tabla-coste .c-coste { order: 3; flex: 0 0 13ch; text-align: right; white-space: normal; }
+  .tabla-coste .c-modelos { order: 4; flex: 1 1 100%; color: var(--suave); font-size: var(--t-nota); font-weight: 400; }
+  .tabla-coste .c-entrada, .tabla-coste .c-salida { order: 5; flex: 0 1 auto; text-align: left; white-space: normal; color: var(--suave); font-size: var(--t-nota); font-weight: 400; }
+  .tabla-coste .c-salida { order: 6; }
+  .tabla-coste td.c-entrada::after { content: " entrada"; }
+  .tabla-coste td.c-entrada.sin-dato::after { content: " de entrada"; }
+  .tabla-coste td.c-salida::before { content: "· "; content: "· " / ""; }
+  .tabla-coste td.c-salida::after { content: " salida"; }
+  .tabla-coste td.c-salida.sin-dato::after { content: " de salida"; }
+  .tabla-coste tfoot .c-modelos { height: 0; }
+  .tabla-coste thead tr { padding: var(--e2) 0; background: var(--superficie-2); }
+  .tabla-coste thead .c-extra { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; padding: 0; }
+  .tabla-coste tbody tr:hover { background: none; }
+  .tabla-coste tfoot tr { background: var(--superficie-2); }
+  .tabla-coste tfoot th, .tabla-coste tfoot td { background: none; }
+  .tabla-coste tfoot .c-entrada, .tabla-coste tfoot .c-salida { font-weight: 700; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

@@ -151,44 +151,45 @@
   <div class="rejilla">
     {% if c.costes %}
     <div class="col-12">
-      <h3 id="t-coste">Coste por estación</h3>
-      <div class="tabla tabla-desliza" role="region" aria-labelledby="t-coste" tabindex="0">
-        <table class="tabla-num tabla-coste">
+      <h3>Coste por estación</h3>
+      {% macro dato(k, campo, valor) -%}
+        {%- if k.datos[campo] == 'ninguno' %}<span class="vacio">Sin dato</span>{% else %}{{ valor }}{% endif -%}
+      {%- endmacro %}
+      <div class="tabla">
+        <table class="tabla-num tabla-coste" role="table">
           <caption class="solo-lectores">Peticiones, modelos, tokens y coste de la corrida por estación</caption>
-          <thead><tr>
-            <th scope="col">Estación</th>
-            <th scope="col" class="num">Peticiones</th>
-            <th scope="col">Modelos</th>
-            <th scope="col" class="num">Tokens de entrada</th>
-            <th scope="col" class="num">Tokens de salida</th>
-            <th scope="col" class="num">Coste</th>
+          <thead role="rowgroup"><tr role="row">
+            <th scope="col" role="columnheader" class="c-estacion">Estación</th>
+            <th scope="col" role="columnheader" class="num c-peticiones">Peticiones</th>
+            <th scope="col" role="columnheader" class="c-modelos c-extra">Modelos</th>
+            <th scope="col" role="columnheader" class="num c-entrada c-extra">Tokens de entrada</th>
+            <th scope="col" role="columnheader" class="num c-salida c-extra">Tokens de salida</th>
+            <th scope="col" role="columnheader" class="num c-coste">Coste</th>
           </tr></thead>
-          <tbody>
-            {% for k in c.costes %}<tr>
-              <th scope="row">{{ k.estacion }}</th>
-              <td class="num">{{ k.peticiones|numero }}</td>
-              <td class="celda-modelos">{% if k.modelos %}{{ k.modelos|join(", ") }}{% else %}<span class="vacio">Sin dato de modelo</span>{% endif %}</td>
-              <td class="num">{{ k.tokens_entrada|numero }}</td>
-              <td class="num">{{ k.tokens_salida|numero }}</td>
-              <td class="num">{{ k.coste|usd }}</td>
+          <tbody role="rowgroup">
+            {% for k in c.costes %}<tr role="row">
+              <th scope="row" role="rowheader" class="c-estacion">{{ k.estacion }}</th>
+              <td role="cell" class="num c-peticiones">{{ k.peticiones|numero }}</td>
+              <td role="cell" class="c-modelos celda-modelos">{% if k.modelos %}{{ k.modelos|join(", ") }}{% else %}<span class="vacio">Sin dato de modelo</span>{% endif %}</td>
+              <td role="cell" class="num c-entrada{% if k.datos.entrada == 'ninguno' %} sin-dato{% endif %}">{{ dato(k, 'entrada', k.tokens_entrada|numero) }}</td>
+              <td role="cell" class="num c-salida{% if k.datos.salida == 'ninguno' %} sin-dato{% endif %}">{{ dato(k, 'salida', k.tokens_salida|numero) }}</td>
+              <td role="cell" class="num c-coste">{{ dato(k, 'coste', k.coste|usd) }}</td>
             </tr>{% endfor %}
           </tbody>
-          <tfoot><tr>
-            <th scope="row">Total</th>
-            <td class="num">{{ c.costes|sum(attribute='peticiones')|numero }}</td>
-            <td></td>
-            <td class="num">{{ c.costes|sum(attribute='tokens_entrada')|numero }}</td>
-            <td class="num">{{ c.costes|sum(attribute='tokens_salida')|numero }}</td>
-            <td class="num">{{ veredicto.coste|usd }}</td>
+          <tfoot role="rowgroup"><tr role="row">
+            <th scope="row" role="rowheader" class="c-estacion">Total</th>
+            <td role="cell" class="num c-peticiones">{{ c.costes|sum(attribute='peticiones')|numero }}</td>
+            <td role="cell" class="c-modelos"></td>
+            <td role="cell" class="num c-entrada">{{ c.costes|sum(attribute='tokens_entrada')|numero }}</td>
+            <td role="cell" class="num c-salida">{{ c.costes|sum(attribute='tokens_salida')|numero }}</td>
+            <td role="cell" class="num c-coste">{{ veredicto.coste|usd }}</td>
           </tr></tfoot>
         </table>
       </div>
-      {% set sin = c.costes|selectattr('tokens', 'equalto', 'ninguno')|map(attribute='estacion')|list %}
-      {% set parcial = c.costes|selectattr('tokens', 'equalto', 'parcial')|map(attribute='estacion')|list %}
-      {% if sin or parcial %}
-      <p class="nota">Los tokens que el proveedor no informa cuentan como cero.
-        {% if sin %}No informan tokens: {{ sin|join(", ") }}.{% endif %}
-        {% if parcial %}Informan solo parte de los tokens: {{ parcial|join(", ") }}.{% endif %}</p>
+      {% set sin = c.costes|selectattr('parciales')|list %}
+      {% if c.costes|selectattr('incompleto')|list %}
+      <p class="nota">Lo que el proveedor no informa cuenta como cero en los totales.
+        {% if sin %}Informan solo una parte: {% for k in sin %}{{ k.estacion }} ({{ k.parciales|join(", ") }}){{ ", " if not loop.last else "." }}{% endfor %}{% endif %}</p>
       {% endif %}
     </div>
     {% endif %}

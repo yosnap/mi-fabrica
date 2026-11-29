@@ -15,6 +15,18 @@ RUN = "fabrica-prueba-2026-11-09-124344"
 SHORT = "short-2026-11-09-1"
 
 
+COMPLETO = {"entrada": "completo", "salida": "completo", "coste": "completo"}
+
+
+def fila_coste(estacion, peticiones, entrada, salida, coste, **extra):
+    base = {
+        "estacion": estacion, "peticiones": peticiones, "modelos": ["m"], "tokens_entrada": entrada,
+        "tokens_salida": salida, "coste": Decimal(coste), "datos": COMPLETO, "parciales": [],
+        "incompleto": False,
+    }  # fmt: skip
+    return {**base, **extra}
+
+
 def detalle(estado="esperando_aprobacion", **extra):
     base = {
         "id": RUN,
@@ -57,7 +69,9 @@ def detalle(estado="esperando_aprobacion", **extra):
                 "tokens_entrada": 12345,
                 "tokens_salida": 678,
                 "coste": Decimal("0.05"),
-                "tokens": "completo",
+                "datos": COMPLETO,
+                "parciales": [],
+                "incompleto": False,
             }
         ],
     }
@@ -179,27 +193,68 @@ def test_el_detalle_abre_con_el_veredicto_y_sin_huecos(f):
     assert "<dt>Falta</dt>" not in r.text  # esta corrida lo tiene todo
 
 
-def test_la_ficha_detalla_el_coste_por_estacion_con_su_total(f):
+def _tfoot(html):
+    return html[html.index("<tfoot") : html.index("</tfoot>")]
+
+
+def test_la_ficha_detalla_el_coste_por_estacion(f):
     html = f.cliente().get(f"/p/prueba/corridas/{RUN}").text
-    assert '<th scope="col" class="num">Tokens de entrada</th>' in html
+    assert 'class="num c-entrada c-extra">Tokens de entrada</th>' in html
     assert "modelo-a, modelo-b" in html and "12.345" in html and "678" in html
-    assert "<tfoot>" in html and html.count("0,05 USD") >= 2  # la fila y el total
-    assert "no informa" not in html and "No informan" not in html
+    assert "Sin dato" not in html and "Informan solo" not in html
 
 
-def test_la_ficha_avisa_de_las_estaciones_que_no_informan_tokens(f):
+def test_el_total_suma_cada_columna_y_su_cabecera_de_fila(f):
+    costes = [fila_coste("guion", 3, 1000, 20, "0.05"), fila_coste("juez", 4, 200, 3000, "0.02")]
+    f.detalles[RUN] = lambda: detalle(costes=costes)
+    html = f.cliente().get(f"/p/prueba/corridas/{RUN}").text
+    pie = _tfoot(html)
+    assert '<th scope="row" role="rowheader" class="c-estacion">Total</th>' in pie
+    assert 'c-peticiones">7</td>' in pie
+    assert 'c-entrada">1.200</td>' in pie
+    assert 'c-salida">3.020</td>' in pie
+    assert 'c-coste">0,07 USD</td>' in pie
+
+
+def test_la_tabla_no_deja_una_region_deslizable_ni_un_tabindex_inutil(f):
+    html = f.cliente().get(f"/p/prueba/corridas/{RUN}").text
+    seccion = html[html.index("Coste por estación") : html.index("</table>")]
+    assert 'role="region"' not in seccion and "tabindex" not in seccion
+    assert "tabla-desliza" not in seccion
+
+
+def test_la_tabla_lleva_roles_explicitos_para_el_modo_apilado(f):
+    html = f.cliente().get(f"/p/prueba/corridas/{RUN}").text
+    tabla = html[html.index('<table class="tabla-num tabla-coste"') : html.index("</table>")]
+    assert 'role="table"' in tabla and tabla.count('role="rowgroup"') == 3
+    assert tabla.count('role="row"') == 3 and tabla.count('role="columnheader"') == 6
+    assert tabla.count('role="rowheader"') == 2 and tabla.count('role="cell"') == 10
+
+
+def test_la_celda_dice_sin_dato_por_campo_y_la_nota_nombra_las_parciales(f):
     costes = [
-        {"estacion": "guion", "peticiones": 1, "modelos": [], "tokens_entrada": 0,
-         "tokens_salida": 0, "coste": Decimal(0), "tokens": "ninguno"},
-        {"estacion": "juez", "peticiones": 1, "modelos": ["m"], "tokens_entrada": 5,
-         "tokens_salida": 0, "coste": Decimal(0), "tokens": "parcial"},
+        fila_coste("guion", 1, 0, 0, 0, modelos=[], datos={"entrada": "ninguno", "salida": "ninguno", "coste": "ninguno"}, incompleto=True),
+        fila_coste("juez", 1, 5, 0, "0.03", datos={"entrada": "completo", "salida": "ninguno", "coste": "parcial"}, parciales=["coste"], incompleto=True),
+        fila_coste("reel", 1, 0, 0, 0),
     ]  # fmt: skip
     f.detalles[RUN] = lambda: detalle(costes=costes)
     html = f.cliente().get(f"/p/prueba/corridas/{RUN}").text
-    assert "Sin dato de modelo" in html
-    assert "No informan tokens: guion." in html
-    assert "Informan solo parte de los tokens: juez." in html
-    assert "0,00 USD" in html  # un consumo de coste cero sí se pinta
+    cuerpo = html[
+        html.index("<tbody", html.index("tabla-coste")) : html.index(
+            "</tbody>", html.index("tabla-coste")
+        )
+    ]
+    filas = cuerpo.split("</tr>")
+    assert filas[0].count("sin-dato") == 2
+    assert filas[0].count(">Sin dato</span>") == 3 and "Sin dato de modelo" in filas[0]
+    assert (
+        filas[1].count("Sin dato</span>") == 1
+        and filas[1].count("sin-dato") == 1
+        and "0,03 USD" in filas[1]
+    )
+    assert "Sin dato" not in filas[2] and "0,00 USD" in filas[2]  # un cero informado no es sin dato
+    assert "Informan solo una parte: juez (coste)." in html
+    assert "cuenta como cero en los totales" in html
 
 
 def test_sin_consumo_no_hay_tabla_de_coste_ni_total(f):
