@@ -201,3 +201,21 @@ def test_el_informe_dice_que_coincide(tmp_path):
     assert "Coinciden todas las tablas y los perfiles." in texto
     assert "| runs | 2 | 2 | 2 |" in texto
     assert "| angulos | codeia | 1 | 1 |" in texto
+
+
+def test_la_secuencia_no_reutiliza_ids_que_el_origen_ya_gasto(tmp_path):
+    origen = _base(tmp_path / "origen.sqlite")
+    _muestra(origen)
+    destino = tmp_path / "destino.sqlite"
+    copia.copiar(_lector(origen), destino, secuencias_origen={"angulos": 40})
+    con = _base(destino)
+    try:
+        assert (
+            con.execute("select seq from sqlite_sequence where name = 'angulos'").fetchone()[0]
+            == 40
+        )
+        con.execute("insert into angulos (run_id, titulo, evidencia) values ('r1', 'c', '{}')")
+        assert con.execute("select max(id) from angulos").fetchone()[0] == 41
+    finally:
+        con.close()
+    origen.close()

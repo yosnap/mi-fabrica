@@ -186,8 +186,13 @@ def comparar(origen: Any, destino: Any) -> list[str]:
     return diferencias
 
 
-def copiar(leer: Lector, ruta_destino: Path) -> dict[str, int]:
-    """Aplica el esquema y copia todas las tablas en una transacción. Devuelve filas por tabla."""
+def copiar(
+    leer: Lector, ruta_destino: Path, secuencias_origen: dict[str, int] | None = None
+) -> dict[str, int]:
+    """Aplica el esquema y copia todas las tablas en una transacción. Devuelve filas por tabla.
+
+    `secuencias_origen` lleva el último valor de cada secuencia de Postgres por tabla: se copia el mayor
+    entre ese y el id máximo, para no reutilizar ids que el origen ya gastó y liberó con borrados."""
     ruta_destino = Path(ruta_destino)
     ruta_destino.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(ruta_destino, isolation_level=None)
@@ -212,7 +217,7 @@ def copiar(leer: Lector, ruta_destino: Path) -> dict[str, int]:
                         ([convertir(fila[c]) for c in columnas] for fila in filas),
                     )
                 copiadas[tabla] = len(filas)
-            _ajustar_secuencias(con)
+            _ajustar_secuencias(con, secuencias_origen)
             _verificar_integridad(con)
         except BaseException:
             if con.in_transaction:
@@ -240,14 +245,30 @@ def _tablas_autoincrement(con: sqlite3.Connection) -> Iterator[str]:
             yield nombre
 
 
-def _ajustar_secuencias(con: sqlite3.Connection) -> None:
-    """Deja `sqlite_sequence` por encima del id mayor copiado, para no reutilizar ninguno."""
+def _ajustar_secuencias(
+    con: sqlite3.Connection, secuencias_origen: dict[str, int] | None = None
+) -> None:
+    """Deja `sqlite_sequence` por encima del id mayor copiado y del último que gastó Postgres."""
     for tabla in _tablas_autoincrement(con):
-        maximo = con.execute(f"select max(id) from {tabla}").fetchone()[0]
-        if maximo is None:
+        maximo = con.execute(f"select max(id) from {tabla}").fetchone()[0] or 0
+        gastado = (secuencias_origen or {}).get(tabla, 0)
+        secuencia = max(maximo, gastado)
+        if not secuencia:
             continue
         con.execute("delete from sqlite_sequence where name = ?", (tabla,))
-        con.execute("insert into sqlite_sequence (name, seq) values (?, ?)", (tabla, maximo))
+        con.execute("insert into sqlite_sequence (name, seq) values (?, ?)", (tabla, secuencia))
+
+
+def secuencias_postgres(con: Any) -> dict[str, int]:
+    """Último valor de cada secuencia de identidad del origen, por tabla."""
+    filas = con.execute(
+        "select sequencename, last_value from pg_sequences where schemaname = 'fabrica'"
+    ).fetchall()
+    return {
+        nombre.removesuffix("_id_seq"): int(valor)
+        for nombre, valor in filas
+        if nombre.endswith("_id_seq") and valor is not None
+    }
 
 
 def _verificar_integridad(con: sqlite3.Connection) -> None:
@@ -276,10 +297,11 @@ def lector_postgres(dsn: str) -> tuple[Lector, Any]:
 
 
 def validar_columnas(origen: Any, destino: sqlite3.Connection) -> None:
-    """Las columnas del origen y del destino tienen que ser las mismas, en el mismo orden."""
+    """Las columnas del origen y del destino tienen que ser las mismas (el orden no importa: se
+    escribe por nombre)."""
     for tabla in TABLAS:
-        en_origen = columnas_de(origen, tabla)
-        en_destino = columnas_de(destino, tabla)
+        en_origen = sorted(columnas_de(origen, tabla))
+        en_destino = sorted(columnas_de(destino, tabla))
         if en_origen != en_destino:
             raise ErrorDeCopia(
                 f"{tabla}: columnas {en_origen} en el origen y {en_destino} en SQLite"
@@ -332,6 +354,8 @@ def main(argv: list[str] | None = None) -> int:
     leer, origen = lector_postgres(args.origen)
     try:
         if args.comprobar:
+            if not args.destino.is_file():
+                raise ErrorDeCopia(f"No existe el destino {args.destino}")
             destino = sqlite3.connect(f"file:{args.destino}?mode=ro", uri=True)
             try:
                 diferencias = comparar(origen, destino)
@@ -339,7 +363,7 @@ def main(argv: list[str] | None = None) -> int:
                 destino.close()
             print("\n".join(diferencias) if diferencias else "Recuentos idénticos")
             return 1 if diferencias else 0
-        copiadas = copiar(leer, args.destino)
+        copiadas = copiar(leer, args.destino, secuencias_postgres(origen))
         destino = sqlite3.connect(f"file:{args.destino}?mode=ro", uri=True)
         try:
             validar_columnas(origen, destino)
@@ -352,6 +376,9 @@ def main(argv: list[str] | None = None) -> int:
         print(texto)
         return 0
     except ErrorDeCopia as error:
+        print(f"No se ha copiado: {error}", file=sys.stderr)
+        return 1
+    except (sqlite3.Error, OSError) as error:
         print(f"No se ha copiado: {error}", file=sys.stderr)
         return 1
     finally:
