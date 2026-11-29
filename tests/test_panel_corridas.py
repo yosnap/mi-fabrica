@@ -198,16 +198,30 @@ def test_corrida_inexistente_o_con_id_raro_da_404(f):
     assert c.get("/p/prueba/corridas/" + "a" * 200).status_code == 404
 
 
-def test_sirve_imagenes_y_video_y_descarga_el_pdf(f):
+def test_sirve_imagenes_y_video_y_hojea_el_pdf_en_la_ficha(f):
     c = f.cliente()
     assert c.get(f"/p/prueba/corridas/{RUN}/archivos/1").headers["content-type"] == "image/png"
     assert c.get(f"/p/prueba/corridas/{RUN}/archivos/2").headers["content-type"] == "video/mp4"
     pdf = c.get(f"/p/prueba/corridas/{RUN}/archivos/3")
     assert pdf.headers["content-type"] == "application/pdf"
-    assert pdf.headers["content-disposition"].startswith("attachment")
+    assert pdf.headers["content-disposition"] == "inline"
+    # El visor del navegador enmarca el PDF: si la política lo prohíbe, la ficha muestra el fallback.
+    assert pdf.headers["content-security-policy"] == "frame-ancestors 'self'"
+    descarga = c.get(f"/p/prueba/corridas/{RUN}/archivos/3?descargar=1")
+    assert descarga.headers["content-disposition"] == 'attachment; filename="guia.pdf"'
     assert (
         c.get(f"/p/prueba/corridas/{RUN}/archivos/1").headers["x-content-type-options"] == "nosniff"
     )
+
+
+def test_la_ficha_pinta_la_guia_solo_cuando_hay_pdf(f):
+    c = f.cliente()
+    ficha = c.get(f"/p/prueba/corridas/{RUN}").text
+    assert '<h2 id="t-guia">Guía</h2>' in ficha and 'type="application/pdf"' in ficha
+    assert f"/p/prueba/corridas/{RUN}/archivos/3?descargar=1" in ficha
+    assert "guia.pdf · 10 B" in ficha
+    sin_pdf = c.get(f"/p/prueba/corridas/{SHORT}").text
+    assert 'id="t-guia"' not in sin_pdf and "application/pdf" not in sin_pdf
 
 
 def test_no_sirve_ficheros_de_fuera_ni_de_tipos_no_permitidos_ni_de_otra_corrida(f):

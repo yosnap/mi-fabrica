@@ -221,6 +221,11 @@ progress::-moz-progress-bar { background: var(--acento); border-radius: 999px; }
 .figura-video { margin: 0; }
 .figura-video video { display: block; width: 100%; max-width: 880px; max-height: 70vh; aspect-ratio: 16 / 9; background: var(--fondo-video); border-radius: var(--radio-grande); object-fit: contain; }
 .figura-video figcaption { margin-top: var(--e2); }
+.figura-pdf { margin: 0; }
+.visor-pdf { display: grid; place-items: center; width: 100%; height: 70vh; min-height: 420px; border: 1px solid var(--borde); border-radius: var(--radio-grande); overflow: hidden; background: var(--superficie-2); }
+.visor-pdf object { display: block; width: 100%; height: 100%; }
+.visor-pdf p { max-width: 44ch; margin: var(--e5); text-align: center; }
+.figura-pdf figcaption { margin-top: var(--e2); display: flex; gap: var(--e3); flex-wrap: wrap; align-items: baseline; }
 .prosa { max-width: 68ch; }
 .prosa p, .prosa li { font-size: var(--t-prosa); line-height: 1.6; }
 .gancho { font-size: var(--t-prosa); line-height: 1.6; font-weight: 600; }
@@ -251,6 +256,7 @@ progress::-moz-progress-bar { background: var(--acento); border-radius: 999px; }
   .rejilla { grid-template-columns: 1fr; }
   .col-8, .col-4 { grid-column: span 1; }
   .galeria { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .visor-pdf { height: 60vh; min-height: 360px; }
   .qc-notas { grid-template-columns: 1fr; }
   .tabla-num th, .tabla-num td { padding: 10px 12px; }
 

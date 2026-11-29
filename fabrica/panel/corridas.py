@@ -212,7 +212,7 @@ def crear_router(
         )
 
     @r.get("/corridas/{run_id}/archivos/{archivo_id}")
-    def descargar(perfil: str, run_id: str, archivo_id: str):
+    def descargar(perfil: str, run_id: str, archivo_id: str, descargar: str | None = None):
         if not RUN_ID.match(run_id) or not archivo_id.isdigit():
             return Response("No existe.", status_code=404)
         try:
@@ -224,8 +224,22 @@ def crear_router(
         if ruta is None or tipo is None:
             return Response("No existe.", status_code=404)
         if tipo == "application/pdf":
+            # En la ficha se hojea dentro de la página; con `?descargar=1` se baja con su nombre.
+            if descargar == "1":
+                return FileResponse(
+                    ruta,
+                    media_type=tipo,
+                    filename=ruta.name,
+                    content_disposition_type="attachment",
+                )
             return FileResponse(
-                ruta, media_type=tipo, filename=ruta.name, content_disposition_type="attachment"
+                ruta,
+                media_type=tipo,
+                headers={
+                    "Content-Disposition": "inline",
+                    # El visor del navegador enmarca el propio PDF: puede enmarcarse desde el panel.
+                    "Content-Security-Policy": "frame-ancestors 'self'",
+                },
             )
         return FileResponse(ruta, media_type=tipo)
 

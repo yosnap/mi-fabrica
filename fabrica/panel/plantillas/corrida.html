@@ -41,11 +41,12 @@
 
 {% set imagenes = c.archivos|selectattr("tipo", "in", ["carrusel", "carrusel_reel", "miniatura_A", "miniatura_B"])|list %}
 {% set videos = c.archivos|selectattr("tipo", "in", ["reel", "short"])|list %}
-{% set otros = c.archivos|rejectattr("tipo", "in", ["carrusel", "carrusel_reel", "miniatura_A", "miniatura_B", "reel", "short"])|list %}
+{% set guias = c.archivos|selectattr("tipo", "in", ["guia_pdf_1"])|list %}
+{% set otros = c.archivos|rejectattr("tipo", "in", ["carrusel", "carrusel_reel", "miniatura_A", "miniatura_B", "reel", "short", "guia_pdf_1"])|list %}
 
+{% if videos or otros %}
 <section class="plano plano-tarjeta" aria-labelledby="t-art">
   <h2 id="t-art">Artefactos</h2>
-  {% if videos or otros %}
   <div class="rejilla">
     {% if videos %}
     <div class="col-8">
@@ -66,10 +67,24 @@
     </div>
     {% endif %}
   </div>
-  {% else %}
-  <p class="vacio">Esta corrida no tiene artefactos registrados.</p>
-  {% endif %}
 </section>
+{% endif %}
+
+{% if guias %}
+<section class="plano" aria-labelledby="t-guia">
+  <h2 id="t-guia">Guía</h2>
+  {% for f in guias %}
+  <figure class="figura-pdf">
+    <div class="visor-pdf">
+      <object data="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}" type="application/pdf" title="Guía en PDF: {{ f.ruta.rsplit("/", 1)[-1] }}">
+        <p class="nota">Tu navegador no muestra el PDF dentro de la página. <a href="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}">Ábrelo en una pestaña</a> o <a href="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}?descargar=1">descárgalo</a>.</p>
+      </object>
+    </div>
+    <figcaption class="nota">{{ f.ruta.rsplit("/", 1)[-1] }} · {{ f.bytes|tamano }} · <a href="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}">Abrir</a> · <a href="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}?descargar=1">Descargar</a></figcaption>
+  </figure>
+  {% endfor %}
+</section>
+{% endif %}
 
 {% if c.guion %}
 <section class="plano" aria-labelledby="t-guion">

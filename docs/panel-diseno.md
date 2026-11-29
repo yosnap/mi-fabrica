@@ -34,6 +34,10 @@ propósito), movimiento 1 (solo el cambio de estado al pasar el ratón).
   qué falta) y sigue en planos: artefactos, guion, imágenes, publicaciones y contabilidad. Entre planos, filete de 1 px
   con 40 px arriba y 16 abajo; dentro, 24 entre bloques y 12 dentro de un bloque. «Qué falta» se deriva de artefactos,
   guion y textos, no se escribe a mano. El vídeo se revisa a tamaño real (16:9, máximo 880 px y 70vh), no en miniatura.
+- **La guía se hojea dentro de la ficha.** El PDF se sirve `inline` y se enmarca en un visor de alto cómodo; con
+  `?descargar=1` se baja con su nombre. La respuesta del PDF lleva su propia CSP `frame-ancestors 'self'` porque el visor
+  del navegador enmarca el propio fichero; el resto del panel mantiene `frame-ancestors 'none'`. Sin PDF no se pinta
+  el visor, y el fallback del `<object>` deja abrir o descargar el fichero si el navegador no lo pinta.
 - **Una sola caja.** Las tablas dentro de una tarjeta o de un plano no repiten borde ni fondo: la caja es la tarjeta.
   Las tablas sueltas (listas) sí llevan la suya con radio 8.
 - **Tablas:** un solo estilo, cabecera en `--superficie-2`, primera columna como `th`, números a la derecha con cifras

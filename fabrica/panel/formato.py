@@ -1,6 +1,6 @@
 """Cómo se escriben en el panel los estados, los importes y las cifras: texto para personas, no de máquina."""
 
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 ESTADOS = {
@@ -109,6 +109,18 @@ def nota(valor: Any) -> str:
     """Nota de 0 a 10 con coma y sin decimal cuando es entera: «7», «6,5». Sin dato, vacío."""
     if valor is None:
         return ""
-    numero = Decimal(str(valor)).quantize(Decimal("0.1"))
+    numero = Decimal(str(valor)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
     texto = f"{numero:.1f}".replace(".", ",")
     return texto.removesuffix(",0")
+
+
+def tamano(valor: Any) -> str:
+    """Tamaño de un fichero para leerlo: «512 KB», «1,2 MB». Sin dato, vacío."""
+    if valor is None:
+        return ""
+    n = int(valor)
+    if n >= 1024**2:
+        return f"{n / 1024**2:.1f}".replace(".", ",").removesuffix(",0") + " MB"
+    if n >= 1024:
+        return f"{n / 1024:.1f}".replace(".", ",").removesuffix(",0") + " KB"
+    return f"{n} B"
