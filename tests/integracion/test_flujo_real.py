@@ -1,4 +1,4 @@
-"""Flujo completo contra la base de datos real. Se salta si no hay DATABASE_URL.
+"""Flujo completo contra un SQLite temporal (la base y la orquestación son reales).
 
 Usa corridas con prefijo 'prueba-' y borra sus filas al terminar.
 """
@@ -11,10 +11,6 @@ from dbos import DBOS, SetWorkflowID
 
 from fabrica.estado.repositorio import conexion
 from fabrica.orquestacion.eventos import TEMA_APROBACION, mensaje_aprobacion
-from fabrica.settings import cargar
-
-pytestmark = pytest.mark.skipif(not cargar().database_url, reason="sin DATABASE_URL")
-
 
 ANGULO = {
     "titulo": "Ángulo de prueba",
@@ -60,6 +56,9 @@ def dbos_activo():
     )
     parches.setattr(flujo, "enviar_mensaje", lambda run_id, texto: False)
     parches.setattr(
+        flujo, "_reel_no_fatal", lambda run_id, consejo=None: None
+    )  # el reel se prueba aparte
+    parches.setattr(
         flujo,
         "publicar",
         lambda run_id, titulo: {"modo": "borrador", "ok": [], "fallidas": {}, "inciertas": []},
@@ -84,17 +83,17 @@ def run_id():
     rid = f"fabrica-prueba-{date.today()}-{uuid.uuid4().hex[:8]}"
     yield rid
     with conexion() as con:
-        con.execute("delete from fabrica.runs where run_id = %s", (rid,))
+        con.execute("delete from runs where run_id = ?", (rid,))
 
 
 def estado_y_decisiones(rid: str):
     with conexion() as con:
-        estado = con.execute("select estado from fabrica.runs where run_id = %s", (rid,)).fetchone()
+        estado = con.execute("select estado from runs where run_id = ?", (rid,)).fetchone()
         decisiones = con.execute(
-            "select decision, canal, decidido_por from fabrica.aprobaciones where run_id = %s",
+            "select decision, canal, decidido_por from aprobaciones where run_id = ?",
             (rid,),
         ).fetchall()
-    return estado[0], decisiones
+    return estado[0], [tuple(d) for d in decisiones]
 
 
 def lanzar(rid: str):
@@ -139,17 +138,17 @@ def test_persistencia_de_angulos_enfoques_y_guiones(run_id):
         repo.guardar_guion(run_id, id_hoy, 2, "gancho2", [], "tp2", {"notas": {}}, True)
     with conexion() as con:
         elegidos = con.execute(
-            "select titulo from fabrica.angulos where run_id = %s and elegido", (run_id,)
+            "select titulo from angulos where run_id = ? and elegido", (run_id,)
         ).fetchall()
         estados = con.execute(
-            "select estado, count(*) from fabrica.enfoques where run_id = %s group by estado order by 1",
+            "select estado, count(*) from enfoques where run_id = ? group by estado order by 1",
             (run_id,),
         ).fetchall()
         guiones = con.execute(
-            "select version, aprobado_qc from fabrica.guiones where run_id = %s order by version",
+            "select version, aprobado_qc from guiones where run_id = ? order by version",
             (run_id,),
         ).fetchall()
-    assert elegidos == [("Ángulo de prueba",)]
-    assert estados == [("banco", 2), ("hoy", 1)]
-    assert guiones == [(1, False), (2, True)]
+    assert [tuple(e) for e in elegidos] == [("Ángulo de prueba",)]
+    assert [tuple(e) for e in estados] == [("banco", 2), ("hoy", 1)]
+    assert [tuple(g) for g in guiones] == [(1, False), (2, True)]
     assert {"Ángulo de prueba", "Otro"} <= set(repo.titulos_recientes())

@@ -82,23 +82,6 @@ def _ficha_de_prueba(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _integracion_sin_servicio_en_marcha(request):
-    """Los de integración comparten base de datos y cola de DBOS con `fabrica servir`: con el servicio
-    en marcha, el proceso de los tests puede coger una corrida real y ejecutarla con código de prueba."""
-    if "integracion" not in request.node.path.parts:
-        return
-    import subprocess
-
-    if (
-        subprocess.run(
-            ["pgrep", "-f", "fabrica servir"], check=False, capture_output=True
-        ).returncode
-        == 0
-    ):
-        pytest.fail("Para `fabrica servir` antes de pasar los tests de integración.")
-
-
-@pytest.fixture(autouse=True)
 def _sqlite_temporal(tmp_path, monkeypatch):
     """Ningún test toca la base real de ~/.config/mi-fabrica: cada uno trabaja con su fichero SQLite."""
     from fabrica.estado import repositorio
