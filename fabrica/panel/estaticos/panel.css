@@ -164,6 +164,9 @@ tbody th { font-weight: 600; }
 tbody tr:hover { background: var(--superficie-2); }
 tfoot th, tfoot td { background: var(--superficie-2); font-weight: 700; }
 td.num, th.num { text-align: right; white-space: nowrap; }
+.tabla-coste { min-width: 560px; }
+.tabla-coste th.num { white-space: normal; }
+.tabla-coste .celda-modelos { overflow-wrap: anywhere; min-width: 14ch; }
 .col-tema { width: auto; }
 .col-estado, .col-fecha { width: 12ch; }
 .col-importe { width: 9ch; }
@@ -217,6 +220,7 @@ progress::-moz-progress-bar { background: var(--acento); border-radius: 999px; }
 .plano-tarjeta { border: 1px solid var(--borde); border-radius: var(--radio-grande); background: var(--superficie); padding: var(--e5); }
 .rejilla { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--e4); }
 .col-8 { grid-column: span 8; }
+.col-12 { grid-column: span 12; }
 .col-4 { grid-column: span 4; }
 .figura-video { margin: 0; }
 .figura-video video { display: block; width: 100%; max-width: 880px; max-height: 70vh; aspect-ratio: 16 / 9; background: var(--fondo-video); border-radius: var(--radio-grande); object-fit: contain; }
@@ -315,13 +319,16 @@ progress::-moz-progress-bar { background: var(--acento); border-radius: 999px; }
   .tarjeta, .plano-tarjeta { padding: var(--e4); }
   .veredicto > div { flex: 1 1 45%; }
   .veredicto > div:nth-child(odd) { border-left: 0; padding-left: 0; }
-  .rejilla { grid-template-columns: 1fr; }
-  .col-8, .col-4 { grid-column: span 1; }
+  .rejilla { grid-template-columns: minmax(0, 1fr); }
+  .col-8, .col-4, .col-12 { grid-column: span 1; }
   .galeria { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .previas { grid-template-columns: minmax(0, 1fr); }
   .visor-pdf { height: 60vh; min-height: 360px; }
   .qc-notas { grid-template-columns: 1fr; }
   .tabla-num th, .tabla-num td { padding: 10px 12px; }
+  /* El importe es lo que se compara: se queda a la vista mientras se desliza el resto. */
+  .tabla-coste th:last-child, .tabla-coste td:last-child { position: sticky; right: 0; box-shadow: -1px 0 0 var(--borde); }
+  .tabla-coste tbody td:last-child { background: var(--superficie); }
 
   /* Lista apilada: título, estado a la derecha y dos datos en una segunda línea. */
   .tabla-lista { border: 0; border-radius: 0; background: none; overflow: visible; }

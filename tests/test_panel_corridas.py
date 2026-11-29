@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -48,7 +49,17 @@ def detalle(estado="esperando_aprobacion", **extra):
             {"id": 3, "tipo": "guia_pdf_1", "ruta": f"{RUN}/guia/guia.pdf", "bytes": 10},
         ],
         "aprobaciones": [],
-        "costes": [{"estacion": "guion", "coste": 0.05}],
+        "costes": [
+            {
+                "estacion": "guion",
+                "peticiones": 3,
+                "modelos": ["modelo-a", "modelo-b"],
+                "tokens_entrada": 12345,
+                "tokens_salida": 678,
+                "coste": Decimal("0.05"),
+                "tokens": "completo",
+            }
+        ],
     }
     return {**base, **extra}
 
@@ -166,6 +177,35 @@ def test_el_detalle_abre_con_el_veredicto_y_sin_huecos(f):
     assert "<dt>Estado</dt>" in r.text and "<dt>Control de calidad</dt>" in r.text
     assert "7/10 · no superado" in r.text and "0,05 USD" in r.text
     assert "<dt>Falta</dt>" not in r.text  # esta corrida lo tiene todo
+
+
+def test_la_ficha_detalla_el_coste_por_estacion_con_su_total(f):
+    html = f.cliente().get(f"/p/prueba/corridas/{RUN}").text
+    assert '<th scope="col" class="num">Tokens de entrada</th>' in html
+    assert "modelo-a, modelo-b" in html and "12.345" in html and "678" in html
+    assert "<tfoot>" in html and html.count("0,05 USD") >= 2  # la fila y el total
+    assert "no informa" not in html and "No informan" not in html
+
+
+def test_la_ficha_avisa_de_las_estaciones_que_no_informan_tokens(f):
+    costes = [
+        {"estacion": "guion", "peticiones": 1, "modelos": [], "tokens_entrada": 0,
+         "tokens_salida": 0, "coste": Decimal(0), "tokens": "ninguno"},
+        {"estacion": "juez", "peticiones": 1, "modelos": ["m"], "tokens_entrada": 5,
+         "tokens_salida": 0, "coste": Decimal(0), "tokens": "parcial"},
+    ]  # fmt: skip
+    f.detalles[RUN] = lambda: detalle(costes=costes)
+    html = f.cliente().get(f"/p/prueba/corridas/{RUN}").text
+    assert "Sin dato de modelo" in html
+    assert "No informan tokens: guion." in html
+    assert "Informan solo parte de los tokens: juez." in html
+    assert "0,00 USD" in html  # un consumo de coste cero sí se pinta
+
+
+def test_sin_consumo_no_hay_tabla_de_coste_ni_total(f):
+    f.detalles[RUN] = lambda: detalle(costes=[])
+    html = f.cliente().get(f"/p/prueba/corridas/{RUN}").text
+    assert "Coste por estación" not in html and "<tfoot>" not in html
 
 
 def test_el_veredicto_dice_lo_que_falta_si_no_hay_artefactos(f):
