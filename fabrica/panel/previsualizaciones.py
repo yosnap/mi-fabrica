@@ -7,6 +7,7 @@ la plantilla los escapa; nunca se construye HTML con él.
 
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 from fabrica.publicacion import destinos
@@ -49,7 +50,15 @@ PREFERENCIA = {
     "carrusel": ("carrusel", "carrusel_reel", "miniatura_A", "miniatura_B"),
     "reel": ("carrusel_reel", "miniatura_A", "miniatura_B", "carrusel"),
 }
-TOKEN = re.compile(r"(?<![\w@#])([@#])(\w{1,50})", re.UNICODE)
+# Una dirección se deja como texto; una mención o etiqueta no puede ir pegada a una palabra ni a una barra.
+TOKEN = re.compile(
+    r"(?P<url>(?:https?://|www\.)\S+)|(?<![\w@#/])(?P<marca>[@#])\w{1,50}",
+    re.UNICODE,
+)
+ZWJ = "\u200d"
+# Caracteres que continúan al anterior: unirlos o cortarlos de él parte un emoji o una letra con acento.
+CONTINUACION = {ZWJ, "\ufe0e", "\ufe0f", *(chr(c) for c in range(0x1F3FB, 0x1F400))}
+PUNTOS = ".…"
 
 
 @dataclass(frozen=True)
@@ -74,6 +83,18 @@ class Maqueta:
     vertical: bool = False
     caracteres: int = 0
     recortado: bool = False
+    solo_video: bool = False
+
+
+def _corte_seguro(texto: str, limite: int) -> int:
+    """Retrocede hasta una posición que no parta un emoji unido ni un carácter combinado."""
+    while limite > 0 and (
+        texto[limite] in CONTINUACION
+        or texto[limite - 1] == ZWJ
+        or unicodedata.combining(texto[limite])
+    ):
+        limite -= 1
+    return limite
 
 
 def recortar(texto: str, limite: int) -> tuple[str, bool]:
@@ -81,10 +102,14 @@ def recortar(texto: str, limite: int) -> tuple[str, bool]:
     texto = texto.strip()
     if len(texto) <= limite:
         return texto, False
+    limite = _corte_seguro(texto, limite)
     corte = texto[:limite]
-    if not texto[limite].isspace() and " " in corte:
-        corte = corte.rsplit(" ", 1)[0]
-    return corte.rstrip() + "…", True
+    if not texto[limite].isspace():
+        espacios = list(re.finditer(r"\s", corte))
+        if espacios:
+            corte = corte[: espacios[-1].start()]
+    # Si el texto ya acababa en puntos, no se acumulan con los suspensivos.
+    return corte.rstrip().rstrip(PUNTOS).rstrip() + "…", True
 
 
 def segmentos(texto: str) -> list[tuple[str, str]]:
@@ -92,9 +117,11 @@ def segmentos(texto: str) -> list[tuple[str, str]]:
     salida: list[tuple[str, str]] = []
     pos = 0
     for m in TOKEN.finditer(texto):
+        if m.group("url"):
+            continue
         if m.start() > pos:
             salida.append(("texto", texto[pos : m.start()]))
-        salida.append(("mencion" if m.group(1) == "@" else "etiqueta", m.group(0)))
+        salida.append(("mencion" if m.group("marca") == "@" else "etiqueta", m.group(0)))
         pos = m.end()
     if pos < len(texto):
         salida.append(("texto", texto[pos:]))
@@ -112,25 +139,36 @@ def elegir_medio(red: str, formato: str, archivos: list[dict], base: str) -> Med
     for tipo in (*orden, *IMAGENES):
         if por_tipo[tipo]:
             elegido = por_tipo[tipo][0]
+            nombre = NOMBRES.get(red) or red.capitalize() or "Red"
             return Medio(
-                f"{base}/{elegido['id']}", f"Imagen de la corrida: {tipo.replace('_', ' ')}"
+                f"{base}/{elegido['id']}",
+                f"Imagen de la corrida para {nombre}, {formato}: {tipo.replace('_', ' ')}",
             )
     return None
 
 
-def _cuenta(perfil: str, red: str, formato: str) -> str:
-    """Nombre de la cuenta de la red en los destinos del perfil; vacío si no está configurada."""
-    for f in dict.fromkeys((formato, *destinos.FORMATOS)):
-        if f not in destinos.FORMATOS:
-            continue
-        try:
-            cuentas = destinos.destinos_de(perfil, f).get(red)
-        except (destinos.SinDestinos, OSError, ValueError) as e:
-            log.debug("Sin destinos para la maqueta de %s: %s", perfil, e)
+class Cuentas:
+    """Cuentas de cada red según los destinos del perfil; cada formato se lee una sola vez por petición."""
+
+    def __init__(self, perfil: str) -> None:
+        self.perfil = perfil
+        self._por_formato: dict[str, destinos.Destinos] = {}
+
+    def _destinos(self, formato: str) -> destinos.Destinos:
+        if formato not in self._por_formato:
+            try:
+                self._por_formato[formato] = destinos.destinos_de(self.perfil, formato)
+            except (destinos.SinDestinos, OSError, ValueError) as e:
+                log.debug("Sin destinos para la maqueta de %s: %s", self.perfil, e)
+                self._por_formato[formato] = {}
+        return self._por_formato[formato]
+
+    def de(self, red: str, formato: str) -> str:
+        """Cuenta de la red en el formato de la publicación; vacía si ese formato no la tiene."""
+        if formato not in destinos.FORMATOS:
             return ""
-        if cuentas:
-            return cuentas[0][1]
-    return ""
+        cuentas = self._destinos(formato).get(red)
+        return cuentas[0][1] if cuentas else ""
 
 
 def _handle(red: str, cuenta: str) -> str:
@@ -147,6 +185,7 @@ def maqueta(
     perfil: str,
     nombre_perfil: str,
     avatar: str | None,
+    cuentas: Cuentas | None = None,
 ) -> Maqueta:
     red = str(publicacion["red"] or "").lower()
     formato = str(publicacion["formato"] or "")
@@ -155,11 +194,15 @@ def maqueta(
     titulo: list[tuple[str, str]] = []
     if red == "youtube":
         # En YouTube lo que se ve es el título: la primera línea del texto.
-        primera = texto.strip().partition("\n")[0]
+        primera, _, resto = texto.strip().partition("\n")
         corto, cortado = recortar(primera, limite)
+        if resto.strip() and not cortado:
+            # Las líneas siguientes no se ven: se avisa de que el texto sigue.
+            corto, cortado = corto.rstrip(PUNTOS) + "…", True
         titulo, cuerpo = segmentos(corto), ""
     else:
         cuerpo, cortado = recortar(texto, limite)
+    medio = elegir_medio(red, formato, archivos, f"{base}/corridas/{run_id}/archivos")
     return Maqueta(
         red=red,
         nombre_red=NOMBRES.get(red) or red.capitalize() or "Red",
@@ -167,21 +210,32 @@ def maqueta(
         estado=str(publicacion["estado"] or ""),
         plantilla=PLANTILLAS.get(red, GENERICA),
         perfil=nombre_perfil,
-        handle=_handle(red, _cuenta(perfil, red, formato)),
+        handle=_handle(red, (cuentas or Cuentas(perfil)).de(red, formato)),
         avatar=avatar,
         segmentos=segmentos(cuerpo),
         titulo=titulo,
-        medio=elegir_medio(red, formato, archivos, f"{base}/corridas/{run_id}/archivos"),
+        medio=medio,
         vertical=red == "tiktok" or formato in ("reel", "short"),
         caracteres=len(texto),
         recortado=cortado,
+        solo_video=not medio and any(a["tipo"] == "reel" for a in archivos),
     )
 
 
 def maquetas(datos: dict, perfil: str, base: str, nombre_perfil: str, logo: bool) -> list[Maqueta]:
-    """Una maqueta por publicación de la corrida, en el mismo orden que la lista."""
+    """Una maqueta por publicación de la corrida, en el mismo orden; la que falle se omite y se registra."""
     avatar = f"{base}/logo" if logo else None
-    return [
-        maqueta(p, datos["archivos"], datos["id"], base, perfil, nombre_perfil, avatar)
-        for p in datos["publicaciones"]
-    ]
+    cuentas = Cuentas(perfil)
+    salida: list[Maqueta] = []
+    for p in datos["publicaciones"]:
+        try:
+            salida.append(
+                maqueta(
+                    p, datos["archivos"], datos["id"], base, perfil, nombre_perfil, avatar, cuentas
+                )
+            )
+        except Exception:
+            log.exception(
+                "No se pudo preparar la maqueta de %s en la corrida %s", p.get("red"), datos["id"]
+            )
+    return salida

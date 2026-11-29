@@ -1,3 +1,6 @@
+import logging
+from pathlib import Path
+
 import pytest
 
 from fabrica.panel import previsualizaciones as pv
@@ -79,8 +82,7 @@ def test_cada_red_recorta_a_su_longitud():
     cortos = {r: hecha(r, texto=largo) for r in REDES}
     assert all(m.recortado for m in cortos.values())
     total = {r: sum(len(t) for _, t in m.segmentos or m.titulo) for r, m in cortos.items()}
-    assert total["x"] <= pv.LIMITES["x"] + 1 and total["instagram"] <= pv.LIMITES["instagram"] + 1
-    assert total["youtube"] <= pv.LIMITES["youtube"] + 1
+    assert all(total[r] <= pv.LIMITES[r] + 1 for r in REDES)
     assert cortos["x"].caracteres == len(largo)
 
 
@@ -160,3 +162,128 @@ def test_un_fallo_al_preparar_las_maquetas_no_rompe_la_ficha(f, monkeypatch):
     monkeypatch.setattr(pv, "maquetas", roto)
     r = f.cliente().get(f"/p/prueba/corridas/{RUN}")
     assert r.status_code == 200 and "Cómo se verá" not in r.text and "Texto &lt;b&gt;x" in r.text
+
+
+def test_recortar_corta_en_cualquier_espacio_en_blanco():
+    texto, cortado = pv.recortar("hola\nmundo\nlargo\nmuy", 12)
+    assert cortado and texto == "hola\nmundo…"
+    assert pv.recortar("uno\tdos\ttres", 9)[0] == "uno\tdos…"
+
+
+def test_recortar_no_parte_un_emoji_unido():
+    familia = "\U0001f468\u200d\U0001f469\u200d\U0001f467\u200d\U0001f466"
+    for limite in range(1, 30):
+        texto, _ = pv.recortar(familia * 30, limite)
+        assert "\u200d…" not in texto and texto.count("\u200d") % 3 == 0
+
+
+def test_recortar_no_acumula_puntos_con_los_suspensivos():
+    assert pv.recortar("típicos... y mucho más texto aquí", 10)[0] == "típicos…"
+    assert pv.recortar("típicos…. y mucho más texto aquí", 9)[0] == "típicos…"
+    assert not pv.recortar("a" * 30 + "....", 31)[0].endswith("....")
+
+
+def test_las_direcciones_no_se_pintan_como_menciones_ni_etiquetas():
+    texto = "Mira https://ejemplo.es/@ana/#parte y www.ejemplo.es/#x con #IA"
+    segs = pv.segmentos(texto)
+    assert [t for t, _ in segs if t != "texto"] == ["etiqueta"]
+    assert "".join(x for _, x in segs) == texto
+    assert pv.segmentos("a/#b @c")[0] == ("texto", "a/#b ")
+
+
+def test_los_enlaces_de_imagen_tienen_nombres_distintos_por_red():
+    arch = [archivo(1, "carrusel")]
+    nombres = {hecha(r, "reel", archivos=arch).medio.alt for r in REDES}
+    assert len(nombres) == len(REDES)
+    assert (
+        hecha("x", "carrusel", archivos=arch).medio.alt
+        != hecha("x", "reel", archivos=arch).medio.alt
+    )
+
+
+def test_con_solo_video_el_hueco_lo_dice():
+    solo_reel = [{"id": 9, "tipo": "reel", "ruta": "a/reel.mp4", "bytes": 1}]
+    assert hecha("x", archivos=solo_reel).solo_video
+    assert not hecha("x", archivos=[]).solo_video
+    assert not hecha("x", archivos=[archivo(1, "carrusel")]).solo_video
+
+
+def test_la_ficha_con_solo_video_no_promete_imagen(f):
+    f.detalles[RUN] = lambda: detalle(
+        archivos=[{"id": 2, "tipo": "reel", "ruta": "a/r.mp4", "bytes": 1}]
+    )
+    html = f.cliente().get(f"/p/prueba/corridas/{RUN}").text
+    assert "solo tiene vídeo" in html and "no tiene imagen" not in html
+
+
+def test_youtube_avisa_de_que_el_texto_sigue():
+    corto = hecha("youtube", texto="Título corto\nresto del texto")
+    assert corto.recortado and corto.titulo[-1][1].endswith("Título corto…")
+    entero = hecha("youtube", texto="Título corto")
+    assert not entero.recortado and entero.titulo[-1][1] == "Título corto"
+    largo = hecha("youtube", texto="palabra " * 40)
+    assert largo.titulo[-1][1].endswith("…") and not largo.titulo[-1][1].endswith("……")
+
+
+def test_la_cuenta_sale_solo_del_formato_de_la_publicacion():
+    # En el perfil de prueba YouTube solo tiene cuenta en reel y short, no en carrusel.
+    assert hecha("youtube", "reel").handle == "Canal"
+    assert hecha("youtube", "carrusel").handle == ""
+    assert hecha("youtube", "formato-raro").handle == ""
+    assert hecha("linkedin", "carrusel").handle == "Empresa"
+    assert hecha("linkedin", "reel").handle == ""
+
+
+def test_sin_cuenta_la_maqueta_enseña_el_nombre_del_perfil(f):
+    f.detalles[RUN] = lambda: detalle(publicaciones=[publicacion("youtube", "carrusel", "Hola")])
+    html = f.cliente().get(f"/p/prueba/corridas/{RUN}").text
+    previa = html[html.index("Cómo se verá") :]
+    assert "Canal" not in previa.split("Texto completo")[0] and "Prueba" in previa
+
+
+def datos_de(pubs):
+    return {"id": RUN, "publicaciones": pubs, "archivos": []}
+
+
+def test_un_fallo_en_una_publicacion_conserva_las_demas_y_se_registra(caplog):
+    pubs = [publicacion("x"), {"red": "instagram"}, publicacion("facebook")]
+    with caplog.at_level(logging.ERROR, logger="fabrica.panel"):
+        hechas = pv.maquetas(datos_de(pubs), "prueba", "/p/prueba", "Prueba", False)
+    assert [m.red for m in hechas] == ["x", "facebook"]
+    assert any("instagram" in r.getMessage() for r in caplog.records)
+
+
+def test_los_destinos_se_leen_una_vez_por_formato_y_peticion(monkeypatch):
+    llamadas = []
+    original = pv.destinos.destinos_de
+
+    def contada(perfil, formato):
+        llamadas.append(formato)
+        return original(perfil, formato)
+
+    monkeypatch.setattr(pv.destinos, "destinos_de", contada)
+    pubs = [publicacion(r, "reel") for r in REDES] + [publicacion("x", "carrusel")]
+    pv.maquetas(datos_de(pubs), "prueba", "/p/prueba", "Prueba", False)
+    assert sorted(llamadas) == ["carrusel", "reel"]
+
+
+def test_el_foco_del_enlace_de_imagen_va_hacia_dentro():
+    css = Path(pv.__file__).with_name("estaticos").joinpath("panel.css").read_text(encoding="utf-8")
+    regla = next(
+        linea
+        for linea in css.splitlines()
+        if linea.startswith(".previa .previa-medio:focus-visible {")
+    )
+    assert "outline-offset: -" in regla
+
+
+def test_los_parciales_de_las_maquetas_no_cargan_nada_de_fuera():
+    carpeta = Path(pv.__file__).with_name("plantillas") / "parciales"
+    ficheros = [carpeta / "_previa.html", *carpeta.glob("previa-*.html")]
+    assert len(ficheros) == 7
+    for fichero in ficheros:
+        contenido = fichero.read_text(encoding="utf-8")
+        assert "http://" not in contenido and "https://" not in contenido, fichero.name
+        assert "//" not in contenido.replace("{#", "").replace("#}", "").replace("</", ""), (
+            fichero.name
+        )

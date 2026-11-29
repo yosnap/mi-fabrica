@@ -264,6 +264,9 @@ progress::-moz-progress-bar { background: var(--acento); border-radius: 999px; }
 .previa-mencion, .previa-etiqueta { color: var(--previa-enlace); }
 .previa-etiqueta { font-weight: 600; }
 .previa-medio { display: block; width: 100%; overflow: hidden; border-radius: var(--radio); background: var(--previa-hueco); }
+/* Foco hacia dentro (el recorte del contenedor lo taparía) y en dos tonos para verse sobre cualquier imagen. */
+.previa .previa-medio:focus-visible { position: relative; outline-offset: -3px; }
+.previa .previa-medio:focus-visible::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 3px var(--previa-texto), inset 0 0 0 6px var(--previa-fondo); pointer-events: none; }
 .previa-medio img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .previa-r-cuadrada { aspect-ratio: 1 / 1; }
 .previa-r-ancha { aspect-ratio: 16 / 10; }
