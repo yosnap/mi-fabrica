@@ -5,7 +5,7 @@ Todas las consultas llevan el perfil por parámetro: un perfil nunca ve juicios 
 from datetime import date, datetime
 from decimal import Decimal
 
-from fabrica.estado.repositorio import conexion
+from fabrica.estado.repositorio import conexion, lectura
 from fabrica.estado.valores import AHORA_SQL, a_decimal, a_iso, a_real, de_iso
 from fabrica.radar.modelos import Juicio, JuicioGuardado, PiezaPendiente
 
@@ -14,7 +14,7 @@ PLATAFORMA = "youtube"
 
 def pendientes(perfil: str, semana: date, desde: datetime) -> list[PiezaPendiente]:
     """Piezas de competidores aprobados publicadas desde `desde` que no tienen juicio esa semana."""
-    with conexion() as con:
+    with lectura() as con:
         filas = con.execute(
             "select p.id, c.nombre, p.titulo, p.url, p.publicado, p.vistas, p.likes, p.comentarios,"
             " coalesce(p.descripcion, '')"
@@ -68,13 +68,13 @@ def listar(perfil: str, semana: date, maximo: int | None = None) -> list[JuicioG
     if maximo is not None:
         consulta += " limit ?"
         parametros += (maximo,)
-    with conexion() as con:
+    with lectura() as con:
         filas = con.execute(consulta, parametros).fetchall()
     return [JuicioGuardado(*f[:7], None if f[7] is None else a_decimal(f[7])) for f in filas]
 
 
 def contar(perfil: str, semana: date) -> int:
-    with conexion() as con:
+    with lectura() as con:
         fila = con.execute(
             "select count(*) from radar_juicios where perfil = ? and semana = ?",
             (perfil, a_iso(semana)),
@@ -84,13 +84,13 @@ def contar(perfil: str, semana: date) -> int:
 
 def ahora_bd() -> datetime:
     """Hora de la base: con ella se mide el gasto de una corrida sin depender del reloj local."""
-    with conexion() as con:
+    with lectura() as con:
         return datetime.fromisoformat(con.execute(f"select {AHORA_SQL}").fetchone()[0])
 
 
 def gasto_desde(perfil: str, inicio: datetime) -> Decimal:
     """Coste anotado por el radar de ese perfil desde `inicio` (estación `radar` de consumo_llm)."""
-    with conexion() as con:
+    with lectura() as con:
         fila = con.execute(
             "select coalesce(sum(coste_usd), 0) from consumo_llm"
             " where perfil = ? and estacion = 'radar' and creado >= ?",

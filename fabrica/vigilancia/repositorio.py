@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from fabrica.estado.repositorio import conexion
+from fabrica.estado.repositorio import conexion, lectura
 from fabrica.estado.valores import AHORA_SQL, a_iso, de_iso
 from fabrica.perfiles.ficha import activo as perfil_activo
 from fabrica.vigilancia.modelos import Candidato, Competidor, Pieza
@@ -120,7 +120,7 @@ def guardar_piezas(competidor_id: int, piezas: list[Pieza]) -> int:
 
 def resumen() -> dict[str, int]:
     """Recuentos para `fabrica estado`."""
-    with conexion() as con:
+    with lectura() as con:
         por = dict(
             con.execute(
                 "select estado, count(*) from competidores where perfil = ? group by estado",

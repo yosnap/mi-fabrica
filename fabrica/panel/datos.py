@@ -57,7 +57,7 @@ def configuracion(a: Settings, perfil: str | None = None) -> list[tuple[str, boo
 
 
 def corridas(a: Settings, perfil: str) -> list[dict]:
-    from fabrica.estado.repositorio import conexion, ultimos_runs
+    from fabrica.estado.repositorio import lectura, ultimos_runs
     from fabrica.estado.valores import a_decimal
     from fabrica.perfiles.ficha import en_perfil
 
@@ -67,7 +67,7 @@ def corridas(a: Settings, perfil: str) -> list[dict]:
     costes: dict[str, Decimal] = {}
     if runs:
         # Una sola consulta para todas las corridas, no una por fila.
-        with conexion() as con:
+        with lectura() as con:
             filas = con.execute(
                 "select run_id, coalesce(sum(coste_usd), 0) from consumo_llm"
                 " where run_id in (select value from json_each(?)) group by run_id",

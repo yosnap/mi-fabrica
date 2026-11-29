@@ -463,7 +463,7 @@ def test_listar_filtra_por_el_perfil_del_juicio_de_la_pieza_y_del_competidor(mon
     def conexion():
         yield Con()
 
-    monkeypatch.setattr(repositorio, "conexion", conexion)
+    monkeypatch.setattr(repositorio, "lectura", conexion)
     repositorio.listar("uno", date(2026, 11, 23), 5)
     for filtro in ("j.perfil = ?", "p.perfil = ?", "c.perfil = ?"):
         assert filtro in visto["sql"]

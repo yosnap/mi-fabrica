@@ -83,7 +83,7 @@ def test_cada_pagina_filtra_las_consultas_por_su_perfil(monkeypatch):
     def falsa():
         yield Con()
 
-    monkeypatch.setattr(consultas, "conexion", falsa)
+    monkeypatch.setattr(consultas, "lectura", falsa)
     consultas.corridas("prueba", 1)
     consultas.publicaciones("prueba", None, 1)
     consultas.piezas("prueba", 1)

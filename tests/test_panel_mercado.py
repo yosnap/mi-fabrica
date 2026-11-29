@@ -248,7 +248,7 @@ def test_consulta_de_senales_filtra_por_tipo_y_oculta_el_ruido_por_defecto(monke
     def falsa():
         yield Con()
 
-    monkeypatch.setattr(consultas, "conexion", falsa)
+    monkeypatch.setattr(consultas, "lectura", falsa)
     consultas.senales("prueba", tipo, 1)
     primera = sqls[0]
     if tipo:
@@ -342,6 +342,6 @@ def test_la_vista_por_defecto_pone_primero_las_propuestas(monkeypatch):
     def falsa():
         yield Con()
 
-    monkeypatch.setattr(consultas, "conexion", falsa)
+    monkeypatch.setattr(consultas, "lectura", falsa)
     consultas.ideas("prueba", None, 1)
     assert "order by (estado = 'propuesta') desc, puntuacion desc, id limit" in sqls[0]

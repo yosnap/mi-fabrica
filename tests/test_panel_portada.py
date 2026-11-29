@@ -101,7 +101,7 @@ def con_filas(monkeypatch, filas, sqls):
     def falsa():
         yield Con()
 
-    monkeypatch.setattr("fabrica.estado.repositorio.conexion", falsa)
+    monkeypatch.setattr("fabrica.estado.repositorio.lectura", falsa)
 
 
 def test_el_gasto_suma_hoy_y_la_semana_por_estacion_con_una_sola_consulta(monkeypatch):
@@ -314,7 +314,7 @@ def test_la_salud_sin_base_conserva_bot_y_programaciones(monkeypatch):
         raise OSError("base caída")
         yield
 
-    monkeypatch.setattr("fabrica.estado.repositorio.conexion", caida)
+    monkeypatch.setattr("fabrica.estado.repositorio.lectura", caida)
     monkeypatch.setattr(
         portada, "_proximas", lambda perfil, ahora: [{"nombre": "x", "cuando": JUEVES}]
     )

@@ -494,7 +494,7 @@ def test_el_detalle_de_una_corrida_usa_una_sola_conexion(monkeypatch):
         aperturas.append(1)
         yield Con()
 
-    monkeypatch.setattr(consultas, "conexion", falsa)
+    monkeypatch.setattr(consultas, "lectura", falsa)
     d = consultas.corrida("prueba", RUN)
     assert d["id"] == RUN and d["archivos"] == [] and d["guion"] is None
     assert len(aperturas) == 1

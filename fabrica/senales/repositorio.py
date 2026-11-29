@@ -3,7 +3,7 @@
 import json
 from datetime import UTC, datetime, timedelta
 
-from fabrica.estado.repositorio import conexion
+from fabrica.estado.repositorio import conexion, lectura
 from fabrica.estado.valores import a_iso
 from fabrica.perfiles.ficha import activo as perfil_activo
 from fabrica.senales.modelos import TIPOS, Senal, SenalRef
@@ -80,7 +80,7 @@ def videos_con_comentarios(dias: int = 90, limite: int = 15) -> list[tuple[str, 
 
 
 def resumen() -> dict[str, int]:
-    with conexion() as con:
+    with lectura() as con:
         por = dict(
             con.execute(
                 "select tipo, count(*) from senales where perfil = ? group by tipo",

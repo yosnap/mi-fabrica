@@ -51,12 +51,12 @@ def porcentaje(gastado: Decimal, tope: Decimal | None) -> int | None:
 
 
 def _pendiente(perfil: str, a: Settings, ahora: datetime, maximo: int = MAX_PENDIENTES) -> dict:
-    from fabrica.estado.repositorio import conexion
+    from fabrica.estado.repositorio import lectura
     from fabrica.estado.valores import de_iso
     from fabrica.panel import consultas
     from fabrica.panel.corridas import _flujo_activo
 
-    with conexion() as con:
+    with lectura() as con:
         filas = con.execute(
             "select r.run_id, r.estado, r.iniciado, exists("
             " select 1 from artefactos x where x.run_id = r.run_id and x.tipo = 'reel')"
@@ -125,14 +125,14 @@ def _proximas(perfil: str, ahora: datetime) -> list[dict]:
 
 
 def _salud(perfil: str, a: Settings, ahora: datetime) -> dict:
-    from fabrica.estado.repositorio import conexion
+    from fabrica.estado.repositorio import lectura
     from fabrica.estado.valores import de_iso
     from fabrica.panel.datos import bot_de_perfil
 
     fila = None
     if not _base_caida.get():
         try:
-            with conexion() as con:
+            with lectura() as con:
                 fila = con.execute(
                     "select run_id, estado, iniciado from runs where perfil = ?"
                     " order by iniciado desc limit 1",
@@ -154,12 +154,12 @@ def _salud(perfil: str, a: Settings, ahora: datetime) -> dict:
 
 
 def _gasto(perfil: str, a: Settings, ahora: datetime) -> dict:
-    from fabrica.estado.repositorio import conexion
+    from fabrica.estado.repositorio import lectura
     from fabrica.estado.valores import a_decimal, a_iso
     from fabrica.perfiles import ficha
 
     hoy, lunes = inicio_de_hoy(ahora), inicio_de_semana(ahora)
-    with conexion() as con:
+    with lectura() as con:
         filas = con.execute(
             "select estacion,"
             " coalesce(sum(coste_usd) filter (where creado >= ?), 0),"
@@ -227,10 +227,10 @@ FUENTES: dict[str, Fuente] = {
 
 
 def probar_base() -> None:
-    """Una conexión mínima: falla (tras los reintentos de `conexion`) si la base no responde."""
-    from fabrica.estado.repositorio import conexion
+    """Una conexión mínima: falla (tras los reintentos de `lectura`) si la base no responde."""
+    from fabrica.estado.repositorio import lectura
 
-    with conexion() as con:
+    with lectura() as con:
         con.execute("select 1")
 
 

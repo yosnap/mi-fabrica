@@ -71,3 +71,23 @@ def test_dos_conexiones_escribiendo_a_la_vez_no_se_bloquean(ruta):
     assert errores == []
     with repositorio.conexion() as con:
         assert con.execute("select count(*) from t").fetchone()[0] == 200
+
+
+def test_una_lectura_no_espera_a_una_escritura_abierta(ruta):
+    errores = []
+    with repositorio.conexion() as con:
+        con.execute("insert into runs (run_id, fecha) values ('r1', '2026-11-29')")
+
+        def leer():
+            try:
+                with repositorio.lectura() as otra:
+                    # Sin commit, la lectura no ve la corrida y no espera al bloqueo de escritura.
+                    assert otra.execute("select count(*) from runs").fetchone()[0] == 0
+            except BaseException as error:  # noqa: BLE001 - se comprueba en el hilo principal
+                errores.append(error)
+
+        hilo = threading.Thread(target=leer)
+        hilo.start()
+        hilo.join(timeout=2)
+        assert not hilo.is_alive(), "la lectura se quedó esperando a la escritura"
+    assert errores == []

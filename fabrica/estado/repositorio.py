@@ -1,6 +1,7 @@
 """Acceso a las tablas de la fábrica en SQLite. Una conexión corta por operación, sin ORM."""
 
 import json
+import logging
 import sqlite3
 import time
 from collections.abc import Iterator
@@ -24,6 +25,8 @@ from fabrica.orquestacion.eventos import perfil_de_run_id
 from fabrica.perfiles.ficha import activo as perfil_activo
 from fabrica.settings import cargar
 
+log = logging.getLogger("fabrica.estado")
+
 BUSY_TIMEOUT_MS = 5000
 # Activar WAL cambia el modo del fichero: si dos procesos lo hacen a la vez al crearlo, uno puede
 # recibir "database is locked". Se reintenta unas pocas veces y se hace una vez por proceso y ruta.
@@ -34,10 +37,14 @@ _BASES_PREPARADAS: set[Path] = set()
 
 def _preparar_base(ruta: Path) -> None:
     """Crea la carpeta, deja el fichero en modo WAL (persiste en el fichero) y aplica el esquema."""
+    nueva = not ruta.is_file()
     ruta.parent.mkdir(parents=True, exist_ok=True)
     _activar_wal(ruta)
     _aplicar_esquema(ruta)
     _BASES_PREPARADAS.add(ruta)
+    if nueva:
+        # Una ruta mal escrita crearía una base vacía sin avisar: que quede en el registro.
+        log.info("Base SQLite nueva en %s", ruta)
 
 
 def _activar_wal(ruta: Path) -> None:
@@ -75,11 +82,11 @@ def _abrir(ruta: Path) -> sqlite3.Connection:
 
 
 @contextmanager
-def conexion() -> Iterator[sqlite3.Connection]:
+def _transaccion(comienzo: str) -> Iterator[sqlite3.Connection]:
     """Conexión corta con una transacción: commit al salir, rollback si hay excepción."""
     con = _abrir(cargar().sqlite_ruta)
     try:
-        con.execute("begin immediate")
+        con.execute(comienzo)
         try:
             yield con
         except BaseException:
@@ -89,6 +96,20 @@ def conexion() -> Iterator[sqlite3.Connection]:
             con.execute("commit")
     finally:
         con.close()
+
+
+@contextmanager
+def conexion() -> Iterator[sqlite3.Connection]:
+    """Transacción de escritura: pide el bloqueo al empezar, así dos escritores esperan su turno."""
+    with _transaccion("begin immediate") as con:
+        yield con
+
+
+@contextmanager
+def lectura() -> Iterator[sqlite3.Connection]:
+    """Transacción de solo lectura: no pide el bloqueo de escritura ni espera al servicio."""
+    with _transaccion("begin") as con:
+        yield con
 
 
 def crear_run(run_id: str, fecha: date, nicho: str | None = None) -> None:
@@ -392,7 +413,7 @@ def articulo_elegido(run_id: str) -> dict | None:
 
 
 def ultimos_runs(limite: int = 5) -> list[tuple]:
-    with conexion() as con:
+    with lectura() as con:
         filas = con.execute(
             "select run_id, estado, iniciado from runs where perfil = ?"
             " order by iniciado desc limit ?",

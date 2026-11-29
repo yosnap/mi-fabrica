@@ -3,14 +3,14 @@
 import json
 from typing import Any
 
-from fabrica.estado.repositorio import ORDEN_GUION, conexion
+from fabrica.estado.repositorio import ORDEN_GUION, lectura
 from fabrica.estado.valores import a_decimal, de_iso, de_json
 
 POR_PAGINA = 25
 
 
 def _filas(sql: str, parametros: tuple = ()) -> list[tuple]:
-    with conexion() as con:
+    with lectura() as con:
         return con.execute(sql, parametros).fetchall()
 
 
@@ -46,7 +46,7 @@ def corridas(perfil: str, pagina: int) -> tuple[list[dict], int]:
 
 def corrida(perfil: str, run_id: str) -> dict[str, Any] | None:
     """Todo lo de una corrida con una sola conexión; `None` si no existe."""
-    with conexion() as con:
+    with lectura() as con:
 
         def filas(sql: str, parametros: tuple) -> list[tuple]:
             return con.execute(sql, parametros).fetchall()
@@ -188,7 +188,7 @@ def ideas(perfil: str, estado: str | None, pagina: int) -> tuple[list[dict], int
         if estado
         else ("where perfil = ?", (perfil,))
     )
-    with conexion() as con:
+    with lectura() as con:
         filas = con.execute(
             "select id, titulo, gancho, por_que_funciona, encaje, oferta, puntuacion, piezas, senales,"
             " estado, run_id, creada_en from ideas"
@@ -268,7 +268,7 @@ def senales(perfil: str, tipo: str | None, pagina: int) -> tuple[list[dict], int
         if tipo
         else ("where perfil = ? and tipo <> 'ruido'", (perfil,))
     )
-    with conexion() as con:
+    with lectura() as con:
         filas = con.execute(
             "select id, fuente, url, origen, substr(texto, 1, 400), tipo, tema, publicado, capturada_en"
             f" from senales {donde} order by coalesce(publicado, capturada_en) desc, id desc"
