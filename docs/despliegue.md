@@ -2,6 +2,13 @@
 
 La fábrica corre como servicio de launchd (`com.sn4p.fabrica`) y se gestiona con `fabrica servicio instalar` y `fabrica servicio desinstalar`.
 
+## Base de datos
+
+- Todo vive en dos ficheros SQLite de `~/.config/mi-fabrica/`: `fabrica.sqlite` (datos de la fábrica) y `dbos.sqlite` (estado de DBOS: flujos, cola y programación). Se crean solos al arrancar; no hay que instalar ni configurar ninguna base de datos. `SQLITE_RUTA` y `DBOS_SQLITE_RUTA` los cambian de sitio.
+- Los dos ficheros van en modo WAL y cada proceso abre conexiones cortas: el servicio y el panel pueden escribir a la vez.
+- `scripts/copiar_de_supabase.py` es de una sola vez: traspasó los datos que quedaron en Supabase el 29/11/2026. No se usa en una instalación nueva. Para repetirlo, con el servicio parado: `pg_dump` del esquema `fabrica` con el binario de la misma versión mayor que el servidor, restaurarlo en un Postgres local, y `uv run --with "psycopg[binary]" python scripts/copiar_de_supabase.py --origen <dsn> --destino ~/.config/mi-fabrica/fabrica.sqlite.nuevo --informe <ruta>`. El script no escribe si el destino tiene filas y compara los recuentos por tabla y por perfil antes de dar la copia por buena. El respaldo de Supabase está en `~/.config/mi-fabrica/respaldos/supabase-2026-11-29.dump`.
+- `migraciones/postgres_historico/` es histórico: el esquema vigente es `fabrica/estado/esquema/0001_inicial.sql`.
+
 ## Reglas para actualizar el servicio
 
 - El esquema de la base SQLite (`fabrica/estado/esquema/`) se aplica solo al abrirla: no hay migraciones que ejecutar a mano. Las migraciones de Postgres antiguas quedan como histórico en `migraciones/postgres_historico/`.
