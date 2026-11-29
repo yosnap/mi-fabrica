@@ -52,15 +52,16 @@ def porcentaje(gastado: Decimal, tope: Decimal | None) -> int | None:
 
 def _pendiente(perfil: str, a: Settings, ahora: datetime, maximo: int = MAX_PENDIENTES) -> dict:
     from fabrica.estado.repositorio import conexion
+    from fabrica.estado.valores import de_iso
     from fabrica.panel import consultas
     from fabrica.panel.corridas import _flujo_activo
 
     with conexion() as con:
         filas = con.execute(
             "select r.run_id, r.estado, r.iniciado, exists("
-            " select 1 from fabrica.artefactos x where x.run_id = r.run_id and x.tipo = 'reel')"
-            " from fabrica.runs r where r.perfil = %s and r.estado = %s"
-            " order by r.iniciado desc limit %s",
+            " select 1 from artefactos x where x.run_id = r.run_id and x.tipo = 'reel')"
+            " from runs r where r.perfil = ? and r.estado = ?"
+            " order by r.iniciado desc limit ?",
             (perfil, ESTADO_ESPERA, maximo),
         ).fetchall()
     corridas = []
@@ -71,7 +72,13 @@ def _pendiente(perfil: str, a: Settings, ahora: datetime, maximo: int = MAX_PEND
             log.warning("El panel no pudo comprobar el flujo de %s: %s", run_id, e)
             activo = None
         corridas.append(
-            {"id": run_id, "estado": estado, "inicio": inicio, "reel": reel, "activo": activo}
+            {
+                "id": run_id,
+                "estado": estado,
+                "inicio": de_iso(inicio),
+                "reel": bool(reel),
+                "activo": activo,
+            }
         )
     ideas, total, _ = consultas.ideas(perfil, "propuesta", 1)
     return {
@@ -119,6 +126,7 @@ def _proximas(perfil: str, ahora: datetime) -> list[dict]:
 
 def _salud(perfil: str, a: Settings, ahora: datetime) -> dict:
     from fabrica.estado.repositorio import conexion
+    from fabrica.estado.valores import de_iso
     from fabrica.panel.datos import bot_de_perfil
 
     fila = None
@@ -126,7 +134,7 @@ def _salud(perfil: str, a: Settings, ahora: datetime) -> dict:
         try:
             with conexion() as con:
                 fila = con.execute(
-                    "select run_id, estado, iniciado from fabrica.runs where perfil = %s"
+                    "select run_id, estado, iniciado from runs where perfil = ?"
                     " order by iniciado desc limit 1",
                     (perfil,),
                 ).fetchone()
@@ -140,27 +148,28 @@ def _salud(perfil: str, a: Settings, ahora: datetime) -> dict:
     return {
         "servicio": True,  # esta misma respuesta sale del proceso del servicio
         "bot": bot_de_perfil(perfil),
-        "ultima": {"id": fila[0], "estado": fila[1], "inicio": fila[2]} if fila else None,
+        "ultima": {"id": fila[0], "estado": fila[1], "inicio": de_iso(fila[2])} if fila else None,
         "proximas": proximas,
     }
 
 
 def _gasto(perfil: str, a: Settings, ahora: datetime) -> dict:
     from fabrica.estado.repositorio import conexion
+    from fabrica.estado.valores import a_decimal, a_iso
     from fabrica.perfiles import ficha
 
     hoy, lunes = inicio_de_hoy(ahora), inicio_de_semana(ahora)
     with conexion() as con:
         filas = con.execute(
             "select estacion,"
-            " coalesce(sum(coste_usd) filter (where creado >= %s), 0),"
+            " coalesce(sum(coste_usd) filter (where creado >= ?), 0),"
             " coalesce(sum(coste_usd), 0)"
-            " from fabrica.consumo_llm where perfil = %s and creado >= %s"
+            " from consumo_llm where perfil = ? and creado >= ?"
             " group by estacion order by 3 desc",
-            (hoy, perfil, lunes),
+            (a_iso(hoy), perfil, a_iso(lunes)),
         ).fetchall()
-    por_hoy = {e: Decimal(h) for e, h, _ in filas if h}
-    por_semana = {e: Decimal(s) for e, _, s in filas if s}
+    por_hoy = {e: a_decimal(h) for e, h, _ in filas if h}
+    por_semana = {e: a_decimal(s) for e, _, s in filas if s}
     total_hoy, total_semana = (
         sum(por_hoy.values(), Decimal(0)),
         sum(por_semana.values(), Decimal(0)),

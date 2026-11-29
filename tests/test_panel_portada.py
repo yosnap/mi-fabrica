@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from fabrica.estado.valores import a_iso
 from fabrica.panel import portada
 from fabrica.panel.portada import Portada
 from fabrica.settings import Settings
@@ -111,7 +112,7 @@ def test_el_gasto_suma_hoy_y_la_semana_por_estacion_con_una_sola_consulta(monkey
         sqls,
     )
     g = portada._gasto("prueba", Settings(), JUEVES)
-    assert len(sqls) == 1 and "perfil = %s" in sqls[0][0] and "prueba" in sqls[0][1]
+    assert len(sqls) == 1 and "perfil = ?" in sqls[0][0] and "prueba" in sqls[0][1]
     assert g["hoy"] == {"guion": Decimal("0.50")}
     assert g["semana"] == {"guion": Decimal("1.50"), "radar": Decimal("0.25")}
     assert g["total_hoy"] == Decimal("0.50") and g["total_semana"] == Decimal("1.75")
@@ -138,7 +139,7 @@ def test_sin_tope_en_la_ficha_no_hay_porcentaje(monkeypatch):
 
 
 def test_la_salud_dice_si_el_bot_escucha_y_cuando_fue_la_ultima_corrida(monkeypatch):
-    con_filas(monkeypatch, [("fabrica-prueba-2026-11-25", "completada", JUEVES)], [])
+    con_filas(monkeypatch, [("fabrica-prueba-2026-11-25", "completada", a_iso(JUEVES))], [])
     monkeypatch.setattr(portada, "_proximas", lambda perfil, ahora: [])
     monkeypatch.setattr(
         "fabrica.panel.datos.bot_de_perfil",
@@ -238,7 +239,9 @@ def test_lo_pendiente_lista_corridas_en_espera_con_reel_y_flujo_y_las_ideas_prop
 
     sqls = []
     con_filas(
-        monkeypatch, [("fabrica-prueba-2026-11-25", "esperando_aprobacion", JUEVES, True)], sqls
+        monkeypatch,
+        [("fabrica-prueba-2026-11-25", "esperando_aprobacion", a_iso(JUEVES), True)],
+        sqls,
     )
     monkeypatch.setattr(corridas, "_flujo_activo", lambda run_id: True)
     monkeypatch.setattr(
@@ -256,7 +259,9 @@ def test_si_no_se_puede_comprobar_el_flujo_la_corrida_sigue_en_la_lista(monkeypa
     from fabrica.panel import consultas, corridas
 
     con_filas(
-        monkeypatch, [("fabrica-prueba-2026-11-25", "esperando_aprobacion", JUEVES, False)], []
+        monkeypatch,
+        [("fabrica-prueba-2026-11-25", "esperando_aprobacion", a_iso(JUEVES), False)],
+        [],
     )
 
     def cae(run_id):

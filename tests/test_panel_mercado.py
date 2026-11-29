@@ -241,9 +241,7 @@ def test_consulta_de_senales_filtra_por_tipo_y_oculta_el_ruido_por_defecto(monke
         def execute(self, sql, par=()):
             sqls.append((sql, par))
             return Cursor(
-                [(0,)]
-                if "count(*) from fabrica.senales where" in sql and "group by" not in sql
-                else []
+                [(0,)] if "count(*) from senales where" in sql and "group by" not in sql else []
             )
 
     @contextmanager
@@ -254,7 +252,7 @@ def test_consulta_de_senales_filtra_por_tipo_y_oculta_el_ruido_por_defecto(monke
     consultas.senales("prueba", tipo, 1)
     primera = sqls[0]
     if tipo:
-        assert "tipo = %s" in primera[0] and primera[1][:2] == ("prueba", tipo)
+        assert "tipo = ?" in primera[0] and primera[1][:2] == ("prueba", tipo)
     else:
         assert "tipo <> 'ruido'" in primera[0]
 

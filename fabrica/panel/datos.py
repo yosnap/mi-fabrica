@@ -1,5 +1,6 @@
 """Datos que enseña la página de estado. Cada bloque falla por separado: sin una tabla, el resto se ve."""
 
+import json
 import logging
 from decimal import Decimal
 from typing import Any
@@ -56,6 +57,7 @@ def configuracion(a: Settings, perfil: str | None = None) -> list[tuple[str, boo
 
 def corridas(a: Settings, perfil: str) -> list[dict]:
     from fabrica.estado.repositorio import conexion, ultimos_runs
+    from fabrica.estado.valores import a_decimal
     from fabrica.perfiles.ficha import en_perfil
 
     zona = ZoneInfo(a.zona_horaria)
@@ -65,13 +67,12 @@ def corridas(a: Settings, perfil: str) -> list[dict]:
     if runs:
         # Una sola consulta para todas las corridas, no una por fila.
         with conexion() as con:
-            costes = dict(
-                con.execute(
-                    "select run_id, coalesce(sum(coste_usd), 0) from fabrica.consumo_llm"
-                    " where run_id = any(%s) group by run_id",
-                    ([r[0] for r in runs],),
-                ).fetchall()
-            )
+            filas = con.execute(
+                "select run_id, coalesce(sum(coste_usd), 0) from consumo_llm"
+                " where run_id in (select value from json_each(?)) group by run_id",
+                (json.dumps([r[0] for r in runs]),),
+            ).fetchall()
+        costes = {run_id: a_decimal(coste) for run_id, coste in filas}
     return [
         {
             "id": run_id,

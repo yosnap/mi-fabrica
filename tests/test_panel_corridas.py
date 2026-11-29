@@ -471,6 +471,7 @@ def test_enviar_usa_una_clave_de_idempotencia_por_corrida(monkeypatch):
 def test_el_detalle_de_una_corrida_usa_una_sola_conexion(monkeypatch):
     from contextlib import contextmanager
 
+    from fabrica.estado.valores import a_iso
     from fabrica.panel import consultas
 
     aperturas = []
@@ -484,8 +485,8 @@ def test_el_detalle_de_una_corrida_usa_una_sola_conexion(monkeypatch):
 
     class Con:
         def execute(self, sql, par=()):
-            if "from fabrica.runs" in sql:
-                return Cursor([(RUN, "esperando_aprobacion", AHORA, None, "IA")])
+            if "from runs" in sql:
+                return Cursor([(RUN, "esperando_aprobacion", a_iso(AHORA), None, "IA")])
             return Cursor([])
 
     @contextmanager
