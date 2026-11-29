@@ -96,3 +96,12 @@ def _integracion_sin_servicio_en_marcha(request):
         == 0
     ):
         pytest.fail("Para `fabrica servir` antes de pasar los tests de integración.")
+
+
+@pytest.fixture(autouse=True)
+def _sqlite_temporal(tmp_path, monkeypatch):
+    """Ningún test toca la base real de ~/.config/mi-fabrica: cada uno trabaja con su fichero SQLite."""
+    from fabrica.estado import repositorio
+
+    monkeypatch.setenv("SQLITE_RUTA", str(tmp_path / "fabrica-test.sqlite"))
+    repositorio._BASES_PREPARADAS.clear()

@@ -9,6 +9,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
+from fabrica.estado import migraciones
 from fabrica.orquestacion.eventos import perfil_de_run_id
 from fabrica.perfiles.ficha import activo as perfil_activo
 from fabrica.settings import cargar
@@ -22,8 +23,14 @@ _BASES_PREPARADAS: set[Path] = set()
 
 
 def _preparar_base(ruta: Path) -> None:
-    """Crea la carpeta y deja el fichero en modo WAL (el modo persiste en el fichero)."""
+    """Crea la carpeta, deja el fichero en modo WAL (persiste en el fichero) y aplica el esquema."""
     ruta.parent.mkdir(parents=True, exist_ok=True)
+    _activar_wal(ruta)
+    _aplicar_esquema(ruta)
+    _BASES_PREPARADAS.add(ruta)
+
+
+def _activar_wal(ruta: Path) -> None:
     for intento in range(INTENTOS_WAL):
         con = sqlite3.connect(ruta, timeout=BUSY_TIMEOUT_MS / 1000)
         try:
@@ -35,7 +42,15 @@ def _preparar_base(ruta: Path) -> None:
             time.sleep(ESPERA_WAL * (intento + 1))
         finally:
             con.close()
-    _BASES_PREPARADAS.add(ruta)
+
+
+def _aplicar_esquema(ruta: Path) -> None:
+    con = sqlite3.connect(ruta, timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None)
+    try:
+        con.execute(f"pragma busy_timeout = {BUSY_TIMEOUT_MS}")
+        migraciones.aplicar(con)
+    finally:
+        con.close()
 
 
 def _abrir(ruta: Path) -> sqlite3.Connection:
