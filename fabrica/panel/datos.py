@@ -7,6 +7,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from fabrica.settings import Settings
+from fabrica.settings import base_viva as _base_viva
 
 log = logging.getLogger("fabrica.panel")
 # Segundos sin sondeo de Telegram a partir de los cuales se considera que el bot no escucha.
@@ -46,7 +47,7 @@ def configuracion(a: Settings, perfil: str | None = None) -> list[tuple[str, boo
     from fabrica.settings import proveedor_listo
 
     return [
-        ("Base de datos", bool(a.database_url)),
+        ("Base de datos", _base_viva(a)),
         (
             f"Clave del proveedor activo ({a.llm_proveedor or 'sin elegir'})",
             proveedor_listo(a),
@@ -112,7 +113,7 @@ def resumen_estado(a: Settings, perfil: str) -> dict[str, Any]:
         v = version("mi-fabrica")
     except PackageNotFoundError:
         v = "desconocida"
-    base_viva = bool(a.database_url)
+    base_viva = _base_viva(a)
 
     def de_la_base(nombre: str, calcular):
         nonlocal base_viva

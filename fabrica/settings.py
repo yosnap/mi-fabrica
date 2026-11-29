@@ -12,11 +12,11 @@ FICHERO_USUARIO = Path.home() / ".config" / "mi-fabrica" / "env"
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=FICHERO_USUARIO, extra="ignore")
 
-    # Pooler de Supabase en modo sesión (puerto 5432, IPv4). La conexión directa es solo IPv6 y el
-    # modo transacción rompe DBOS.
-    database_url: str = ""
     # Fichero SQLite de la fábrica (SQLITE_RUTA para cambiarlo); en la carpeta de datos del usuario.
     sqlite_ruta: Path = FICHERO_USUARIO.parent / "fabrica.sqlite"
+    # Fichero SQLite del sistema de DBOS (DBOS_SQLITE_RUTA); aparte del de la fábrica para que no se
+    # serialicen sus escrituras.
+    dbos_sqlite_ruta: Path = FICHERO_USUARIO.parent / "dbos.sqlite"
     # Un perfil por proveedor de modelos; `llm_proveedor` elige el activo (vacío: claude_sdk).
     llm_proveedor: str = ""
     anthropic_api_key: str = ""
@@ -206,3 +206,23 @@ def ajustes_del_panel() -> dict:
 
 def cargar() -> Settings:
     return Settings(**ajustes_del_panel())
+
+
+def url_dbos(a: Settings) -> str:
+    """URL SQLite del sistema de DBOS; crea la carpeta del fichero si no existe."""
+    a.dbos_sqlite_ruta.parent.mkdir(parents=True, exist_ok=True)
+    return f"sqlite:///{a.dbos_sqlite_ruta.resolve()}"
+
+
+def base_viva(a: Settings) -> bool:
+    """Si el fichero SQLite de la fábrica existe y se puede abrir en lectura."""
+    import sqlite3
+
+    if not a.sqlite_ruta.is_file():
+        return False
+    try:
+        con = sqlite3.connect(f"{a.sqlite_ruta.resolve().as_uri()}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return False
+    con.close()
+    return True

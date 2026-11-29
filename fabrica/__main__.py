@@ -21,7 +21,7 @@ from fabrica.orquestacion.eventos import (
 from fabrica.perfiles.ficha import PERFIL_POR_DEFECTO
 from fabrica.perfiles.ficha import activo as perfil_activo
 from fabrica.perfiles.ficha import cargar as cargar_ficha
-from fabrica.settings import cargar, proveedor_listo
+from fabrica.settings import cargar, proveedor_listo, url_dbos
 
 app = typer.Typer(help="Fábrica de contenido automática.")
 telegram_app = typer.Typer(help="Bot de Telegram para aprobar paquetes.")
@@ -49,7 +49,7 @@ for _nombre in ("httpx", "httpx2", "httpcore"):
 def _cliente_dbos():
     from dbos import DBOSClient
 
-    return DBOSClient(system_database_url=cargar().database_url)
+    return DBOSClient(system_database_url=url_dbos(cargar()))
 
 
 @app.callback()

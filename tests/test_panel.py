@@ -174,11 +174,19 @@ def test_estaticos_y_salud():
     assert c.get("/salud").text == "ok"
 
 
-def test_resumen_sin_base_de_datos_no_falla():
-    r = resumen_estado(Settings(database_url=""), "prueba")
+def test_resumen_sin_base_de_datos_no_falla(tmp_path):
+    r = resumen_estado(Settings(sqlite_ruta=tmp_path / "no-existe.sqlite"), "prueba")
     assert r["corridas"] is None and r["competencia"] is None
     assert r["nocturna_activa"] is False
     assert ("Base de datos", False) in r["configuracion"]
+
+
+def _base_vacia(tmp_path):
+    import sqlite3
+
+    ruta = tmp_path / "fabrica.sqlite"
+    sqlite3.connect(ruta).close()
+    return ruta
 
 
 def _sin_base(monkeypatch, llamadas: list[str] | None = None, falla: bool = False):
@@ -200,18 +208,18 @@ def _sin_base(monkeypatch, llamadas: list[str] | None = None, falla: bool = Fals
     monkeypatch.setattr(datos, "senales", hacer("senales", {}))
 
 
-def test_la_configuracion_nunca_incluye_valores(monkeypatch):
+def test_la_configuracion_nunca_incluye_valores(monkeypatch, tmp_path):
     _sin_base(monkeypatch)
     r = resumen_estado(
-        Settings(database_url="postgresql://u:x@h/db", youtube_api_key="CLAVE-SECRETA"), "prueba"
+        Settings(sqlite_ruta=_base_vacia(tmp_path), youtube_api_key="CLAVE-SECRETA"), "prueba"
     )
     assert "secreto" not in str(r) and "CLAVE-SECRETA" not in str(r)
 
 
-def test_si_la_base_falla_no_se_reintenta_en_cada_bloque(monkeypatch):
+def test_si_la_base_falla_no_se_reintenta_en_cada_bloque(monkeypatch, tmp_path):
     llamadas: list[str] = []
     _sin_base(monkeypatch, llamadas, falla=True)
-    r = resumen_estado(Settings(database_url="postgresql://u:p@h/db"), "prueba")
+    r = resumen_estado(Settings(sqlite_ruta=_base_vacia(tmp_path)), "prueba")
     assert llamadas == ["corridas"]
     assert r["corridas"] is None and r["senales"] is None
 

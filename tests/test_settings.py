@@ -4,7 +4,7 @@ from fabrica.settings import Settings
 def test_valores_por_defecto():
     ajustes = Settings(_env_file=None)
     assert ajustes.zona_horaria == "Europe/Madrid"
-    assert ajustes.database_url == ""
+    assert ajustes.dbos_sqlite_ruta.name == "dbos.sqlite"
 
 
 def test_la_ruta_de_sqlite_se_configura_por_entorno(monkeypatch, tmp_path):
