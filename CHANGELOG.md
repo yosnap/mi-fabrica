@@ -1,5 +1,28 @@
 # Cambios
 
+## 0.27.0 (30/11/2026)
+
+- Linkpost como servicio de publicación alternativo a SocialBu, elegible por perfil. Se elige en Ajustes
+  (`/p/<perfil>/ajustes/publicacion`), donde también se guarda la clave y hay un botón para probar la conexión; el
+  servicio queda escrito en `servicio` de `destinos.toml` (con copia `.bak` previa) y la clave, en el `env` del perfil
+  como `LINKPOST_API_KEY`. Los detalles están en `docs/publicacion-linkpost.md`.
+- Los envíos a Linkpost van siempre como borrador: nada sale hasta que se aprueba en Linkpost. Con Linkpost, el tipo de
+  cuenta de `destinos.toml` es su `platform` (instagram, tiktok, youtube, linkedin, x, facebook...).
+- La subida de medios lee la respuesta envuelta en `data` como la devuelve la API real; los tests simulan ahora esa forma.
+
+## 0.26.0 (30/11/2026)
+
+- Guías alojadas por perfil en Bunny Storage o Google Drive: la guía se sube al aprobar la entrega y su enlace se
+  muestra en la ficha. Drive tolera respuestas que no son JSON, reutiliza el fichero existente y borra el subido si
+  falla el permiso; Bunny exige https en la URL pública.
+- Llamada a la acción de la guía por red, con marcadores que se resuelven al enviar. La línea de la guía va antes de la
+  cola, la longitud se ajusta con la URL real y, sin guía alojada, una entrega aprobada no muestra el pendiente.
+- El almacén de guías se configura desde Ajustes del panel, y la lista de publicaciones enseña el texto con la guía
+  resuelta. Se arregla además que la sección de guías apareciera duplicada en Ajustes.
+- Desplegable propio y accesible en lugar de los `select` nativos del panel.
+- Los errores con rutas locales se guardan con un mensaje genérico para no filtrar rutas.
+- `CLAUDE.md` con los criterios del proyecto y aclaración de dónde están las migraciones.
+
 ## 0.25.1 (30/11/2026)
 
 - La programación nocturna y la del radar semanal vuelven a ajustarse al arrancar: DBOS 3.4 devuelve las programaciones
