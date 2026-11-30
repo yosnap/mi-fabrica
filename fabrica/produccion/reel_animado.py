@@ -20,7 +20,14 @@ from fabrica import marca
 from fabrica.estaciones.reel import TextoReel
 from fabrica.produccion import zona_segura as zona
 from fabrica.produccion.reel_escenas import _CENTRADAS, _ESCENAS, _logo
-from fabrica.produccion.reel_mp4 import _FFMPEG, FPS, ErrorMontaje, Verificacion, verificar
+from fabrica.produccion.reel_mp4 import (
+    _FFMPEG,
+    _FFPROBE,
+    FPS,
+    ErrorMontaje,
+    Verificacion,
+    verificar,
+)
 from fabrica.produccion.reel_tramos import tramos
 from fabrica.voz.elevenlabs import Palabra
 
@@ -34,6 +41,8 @@ SUBTITULOS_ALTO = 180
 ENCOGE_MIN = 0.72  # por debajo el texto de la escena ya no se lee bien en un móvil
 MUSICA = (".mp3", ".m4a", ".wav")
 VOLUMEN_MUSICA = 0.1
+AVATAR_ANCHO, AVATAR_ALTO, AVATAR_RADIO = 360, 480, 36  # el recuadro de «tú a cámara», opcional
+AVATAR_HUECO = 20  # aire entre el recuadro y los subtítulos que tiene debajo
 
 
 def _json(valor: object) -> str:
@@ -42,8 +51,20 @@ def _json(valor: object) -> str:
     return texto.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
 
 
-def html_reel(texto: TextoReel, palabras: list[Palabra], total: float) -> str:
-    """La página completa del reel, con los instantes de cada escena y elemento ya calculados."""
+def caja_avatar() -> tuple[int, int]:
+    """Esquina superior izquierda del recuadro del avatar: abajo a la derecha, sobre los subtítulos."""
+    x = zona.ANCHO - zona.MARGEN_DERECHO - AVATAR_ANCHO
+    y = zona.ALTO - zona.MARGEN_INFERIOR - SUBTITULOS_ALTO - AVATAR_HUECO - AVATAR_ALTO
+    return x, y
+
+
+def html_reel(
+    texto: TextoReel, palabras: list[Palabra], total: float, con_avatar: bool = False
+) -> str:
+    """La página completa del reel, con los instantes de cada escena y elemento ya calculados.
+
+    Con avatar, las escenas dejan libre el hueco que ocupará el recuadro encima de los subtítulos.
+    """
     previos: list[tuple[int, bool]] = []  # pasos ya contados, para seguir la numeración
     secciones = "\n".join(
         f'<section class="escena{_CENTRADAS.get(t.escena.tipo, "")}" data-de="{t.inicio:.2f}" '
@@ -51,6 +72,9 @@ def html_reel(texto: TextoReel, palabras: list[Palabra], total: float) -> str:
         for t in tramos(texto, palabras, total)
     )
     subtitulos_y = zona.ALTO - zona.MARGEN_INFERIOR - SUBTITULOS_ALTO
+    escena_alto = subtitulos_y - 20 - ESCENA_Y
+    if con_avatar:
+        escena_alto = caja_avatar()[1] - AVATAR_HUECO - ESCENA_Y
     valores = {
         "__ANCHO__": zona.ANCHO,
         "__ALTO__": zona.ALTO,
@@ -59,7 +83,8 @@ def html_reel(texto: TextoReel, palabras: list[Palabra], total: float) -> str:
         "__DER__": zona.MARGEN_DERECHO,
         "__ARRIBA__": BARRA_Y,
         "__ESC_Y__": ESCENA_Y,
-        "__ESC_ALTO__": subtitulos_y - 20 - ESCENA_Y,
+        "__ESC_ALTO__": escena_alto,
+        "__CLASE__": "con-avatar" if con_avatar else "",
         "__SUB_Y__": subtitulos_y,
         "__SUB_ALTO__": SUBTITULOS_ALTO,
         "__LOGO__": _logo(),
@@ -102,14 +127,57 @@ def _audio(total: float, musica: Path | None) -> list[str]:
     return ["-filter_complex", mezcla, "-map", "[a]"]
 
 
+def _filtro_avatar(entrada: int) -> str:
+    """Escala el avatar al recuadro, le redondea las esquinas y lo pone sobre el reel."""
+    x, y = caja_avatar()
+    r, a, h = AVATAR_RADIO, AVATAR_ANCHO, AVATAR_ALTO
+    redondeo = f"255*lte(hypot(max(abs(X-W/2)-({a}/2-{r}),0),max(abs(Y-H/2)-({h}/2-{r}),0)),{r})"
+    return (
+        f"[{entrada}:v]scale={a}:{h}:force_original_aspect_ratio=increase,crop={a}:{h},"
+        f"format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='{redondeo}'[av];"
+        f"[0:v][av]overlay=x={x}:y={y}:eof_action=repeat[v]"
+    )
+
+
+def _problema_avatar(avatar: Path) -> str | None:
+    """Por qué el avatar no sirve (o None si trae pista de vídeo y se puede usar)."""
+    if not avatar.is_file():
+        return "no existe"
+    r = subprocess.run(
+        [_FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_type",
+         "-of", "csv=p=0", str(avatar)],
+        capture_output=True, text=True, check=False,
+    )  # fmt: skip
+    if r.returncode != 0 or "video" not in r.stdout:
+        return "no tiene pista de vídeo"
+    return None
+
+
 def _ffmpeg(
-    cuadros: Path, audio: Path, destino: Path, total: float, musica: Path | None
+    cuadros: Path,
+    audio: Path,
+    destino: Path,
+    total: float,
+    musica: Path | None,
+    avatar: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     cmd = [_FFMPEG, "-y", "-v", "error", "-framerate", str(FPS), "-i", str(cuadros / "%05d.jpg"),
            "-i", str(audio)]  # fmt: skip
     if musica is not None:
         cmd += ["-stream_loop", "-1", "-i", str(musica)]
-    cmd += ["-map", "0:v", *_audio(total, musica), "-ac", "2", "-t", f"{total:.3f}",
+    sonido = _audio(total, musica)
+    if avatar is None:
+        video = ["-map", "0:v"]
+    else:
+        cmd += ["-i", str(avatar)]  # el audio del avatar no se mapea: suena solo la voz
+        video = ["-map", "[v]"]
+        complejo = _filtro_avatar(3 if musica is not None else 2)
+        if "-filter_complex" in sonido:
+            i = sonido.index("-filter_complex") + 1
+            sonido[i] = f"{complejo};{sonido[i]}"
+        else:
+            sonido = ["-filter_complex", complejo, *sonido]
+    cmd += [*video, *sonido, "-ac", "2", "-t", f"{total:.3f}",
             "-r", str(FPS), "-c:v", "libx264", "-preset", "medium", "-crf", "18",
             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
             str(destino)]  # fmt: skip
@@ -123,11 +191,19 @@ def montar_animado(
     destino: Path,
     total: float,
     musica: Path | None = None,
+    avatar: Path | None = None,
 ) -> Verificacion:
-    """Pinta cada fotograma con Chromium y compone el MP4 (H.264 + AAC, 1080x1920, 30 fps)."""
-    html = html_reel(texto, palabras, total)
-    destino.parent.mkdir(parents=True, exist_ok=True)
+    """Pinta cada fotograma con Chromium y compone el MP4 (H.264 + AAC, 1080x1920, 30 fps).
+
+    Con `avatar` (un vídeo de «tú a cámara») se añade en un recuadro abajo a la derecha; si no
+    sirve, el reel sale sin él y se avisa.
+    """
     avisos: list[str] = []
+    if avatar is not None and (motivo := _problema_avatar(avatar)):
+        avisos.append(f"El avatar {avatar.name} {motivo}; el reel sale sin él")
+        avatar = None
+    html = html_reel(texto, palabras, total, avatar is not None)
+    destino.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         with sync_playwright() as p:
             navegador = p.chromium.launch()
@@ -144,11 +220,15 @@ def montar_animado(
                     page.screenshot(path=Path(tmp) / f"{n:05d}.jpg", type="jpeg", quality=93)
             finally:
                 navegador.close()
-        r = _ffmpeg(Path(tmp), audio, destino, total, musica)
+        r = _ffmpeg(Path(tmp), audio, destino, total, musica, avatar)
+        if r.returncode != 0 and avatar is not None:
+            avisos.append(f"El avatar {avatar.name} no se pudo montar; el reel sale sin él")
+            avatar = None
+            r = _ffmpeg(Path(tmp), audio, destino, total, musica)
         if r.returncode != 0 and musica is not None:
             # Una pista dañada no debe costar el reel: se monta solo con la voz.
             avisos.append(f"La música {musica.name} no se pudo mezclar; el reel sale sin ella")
-            r = _ffmpeg(Path(tmp), audio, destino, total, None)
+            r = _ffmpeg(Path(tmp), audio, destino, total, None, avatar)
     if r.returncode != 0:
         raise ErrorMontaje(f"ffmpeg falló: {r.stderr.strip()[-500:]}")
     v = verificar(destino, DURACION_MIN, DURACION_MAX)

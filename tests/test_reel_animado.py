@@ -4,10 +4,11 @@ import re
 import subprocess
 
 import pytest
+from PIL import Image
 from playwright.sync_api import sync_playwright
 
 from fabrica.produccion import reel_animado as modulo
-from fabrica.produccion import reel_mp4, reel_tramos
+from fabrica.produccion import reel_mp4, reel_tramos, zona_segura
 from fabrica.produccion.reel_mp4 import ErrorMontaje
 from fabrica.voz.elevenlabs import Palabra
 from tests.guiones_reel import guion, guion_con_interfaz
@@ -203,3 +204,75 @@ def test_el_texto_de_la_interfaz_se_escapa():
     t.escenas[3].elementos[0].texto = "<b>hola</b>"
     html = modulo.html_reel(t, _voz(t), 90.0)
     assert "&lt;b&gt;hola" in html and "<b>hola" not in html
+
+
+def test_sin_avatar_el_comando_de_montaje_no_cambia(tmp_path, monkeypatch):
+    comandos = []
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda cmd, **_: comandos.append(cmd) or subprocess.CompletedProcess(cmd, 0, "", ""),
+    )
+    modulo._ffmpeg(tmp_path, tmp_path / "voz.mp3", tmp_path / "r.mp4", 10.0, None)
+    cmd = comandos[0]
+    assert "-filter_complex" not in cmd and cmd[cmd.index("-map") + 1] == "0:v"
+    assert cmd.count("-i") == 2
+    modulo._ffmpeg(tmp_path, tmp_path / "voz.mp3", tmp_path / "r.mp4", 10.0, tmp_path / "m.mp3")
+    assert comandos[1].count("-filter_complex") == 1
+
+
+def test_con_avatar_la_pagina_deja_libre_el_hueco_y_el_recuadro_cae_en_la_zona_segura():
+    t = guion()
+    sin = modulo.html_reel(t, _voz(t), 90.0)
+    con = modulo.html_reel(t, _voz(t), 90.0, con_avatar=True)
+    assert '<body class="">' in sin and '<body class="con-avatar">' in con
+    alto = lambda h: int(re.search(r"ALTO_ESCENA = (\d+)", h).group(1))
+    assert alto(con) < alto(sin)
+    x, y = modulo.caja_avatar()
+    assert x + modulo.AVATAR_ANCHO <= zona_segura.ANCHO - zona_segura.MARGEN_DERECHO
+    assert y + modulo.AVATAR_ALTO <= zona_segura.ALTO - zona_segura.MARGEN_INFERIOR
+    assert y >= zona_segura.MARGEN_SUPERIOR + modulo.ESCENA_Y - 70
+
+
+def _pixel(video, tmp_path, nombre, x, y):
+    png = tmp_path / f"{nombre}.png"
+    subprocess.run(
+        [reel_mp4._FFMPEG, "-y", "-v", "error", "-ss", "1.0", "-i", str(video), "-frames:v", "1",
+         str(png)],
+        check=True,
+    )  # fmt: skip
+    with Image.open(png) as im:
+        return im.convert("RGB").getpixel((x, y))
+
+
+def test_el_avatar_se_pone_en_su_recuadro_con_las_esquinas_redondeadas(tmp_path):
+    t = guion()
+    palabras = [Palabra(p.texto, p.inicio / 50, p.fin / 50) for p in _voz(t)]
+    total = 2.0
+    voz = _audio_de_prueba(tmp_path / "voz.mp3", total)
+    avatar = tmp_path / "avatar.mp4"
+    subprocess.run(
+        [reel_mp4._FFMPEG, "-y", "-v", "error", "-f", "lavfi", "-i",
+         "color=c=0x00c800:s=720x1280:d=1:r=30", "-pix_fmt", "yuv420p", str(avatar)],
+        check=True,
+    )  # fmt: skip
+    con = modulo.montar_animado(t, palabras, voz, tmp_path / "con.mp4", total, None, avatar)
+    assert (con.ancho, con.alto) == (1080, 1920)
+    assert not any("avatar" in a for a in con.avisos)
+    x, y = modulo.caja_avatar()
+    centro = _pixel(tmp_path / "con.mp4", tmp_path, "centro", x + 180, y + 240)
+    esquina = _pixel(tmp_path / "con.mp4", tmp_path, "esquina", x + 1, y + 1)
+    assert centro[1] > 150 and centro[0] < 60 and centro[2] < 60  # el verde del avatar
+    assert not (esquina[1] > 150 and esquina[0] < 60)  # la esquina redondeada deja ver la página
+
+
+def test_un_avatar_que_no_existe_o_no_es_vídeo_da_aviso_y_el_reel_sale_igual(tmp_path):
+    t = guion()
+    palabras = [Palabra(p.texto, p.inicio / 50, p.fin / 50) for p in _voz(t)]
+    voz = _audio_de_prueba(tmp_path / "voz.mp3", 2.0)
+    sin_video = tmp_path / "solo-audio.mp4"
+    sin_video.write_bytes(b"no es video")
+    for avatar in (tmp_path / "no-existe.mp4", sin_video):
+        v = modulo.montar_animado(t, palabras, voz, tmp_path / "r.mp4", 2.0, None, avatar)
+        assert (v.ancho, v.alto, v.con_audio) == (1080, 1920, True)
+        assert any("sale sin él" in a for a in v.avisos)
