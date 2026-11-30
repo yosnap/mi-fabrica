@@ -1,11 +1,23 @@
-"""Interfaz común de los servicios de publicación. Hoy solo SocialBu la implementa."""
+"""Interfaz común de los servicios de publicación: SocialBu y Linkpost la implementan."""
 
 from datetime import datetime
 from pathlib import Path
 from typing import Protocol
 
-from fabrica.publicacion.destinos import SinDestinos, clave_socialbu_de, servicio_de
+from fabrica.publicacion.destinos import (
+    SinDestinos,
+    clave_linkpost_de,
+    clave_socialbu_de,
+    servicio_de,
+)
+from fabrica.publicacion.linkpost import ErrorIncierto as ErrorInciertoLinkpost
+from fabrica.publicacion.linkpost import LinkPost
+from fabrica.publicacion.socialbu import ErrorIncierto as ErrorInciertoSocialBu
 from fabrica.publicacion.socialbu import SocialBu
+from fabrica.settings import cargar
+
+# Errores tras los que no se sabe si el post llegó a crearse, sea cual sea el servicio.
+ERRORES_INCIERTOS = (ErrorInciertoSocialBu, ErrorInciertoLinkpost)
 
 
 class Publicador(Protocol):
@@ -23,6 +35,7 @@ class Publicador(Protocol):
         adjuntos: list[str] | None = None,
         opciones: dict | None = None,
         borrador: bool = True,
+        formato: str = "reel",
     ) -> dict: ...
 
 
@@ -31,4 +44,6 @@ def publicador_de(perfil: str) -> Publicador:
     servicio = servicio_de(perfil)
     if servicio == "socialbu":
         return SocialBu(clave_socialbu_de(perfil))
+    if servicio == "linkpost":
+        return LinkPost(clave_linkpost_de(perfil), zona=cargar().zona_horaria)
     raise SinDestinos(f"Servicio de publicación sin implementar: {servicio}")

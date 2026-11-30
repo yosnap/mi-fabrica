@@ -83,6 +83,14 @@
     <figcaption class="nota">{{ f.ruta.rsplit("/", 1)[-1] }} · {{ f.bytes|tamano }} · <a href="{{ b }}/entregas/{{ c.id }}/archivos/{{ f.id }}">Abrir</a> · <a href="{{ b }}/entregas/{{ c.id }}/archivos/{{ f.id }}?descargar=1">Descargar</a></figcaption>
   </figure>
   {% endfor %}
+  {% set g = c.guia_alojada %}
+  {% if g and g.url and g.url.startswith("https://") %}
+  <p class="aviso aviso-ok">Guía publicada en {{ g.almacen }}: <a href="{{ g.url }}" rel="noopener noreferrer">{{ g.url }}</a></p>
+  {% elif g and g.error %}
+  <p class="aviso aviso-error" role="alert">La guía no se ha subido a {{ g.almacen }}: {{ g.error }}</p>
+  {% elif c.estado in ["aprobada", "publicando", "midiendo", "completada"] %}
+  <p class="nota">La guía no está alojada: este perfil no tiene almacén de guías configurado (<code>almacen_guias</code>).</p>
+  {% endif %}
 </section>
 {% endif %}
 

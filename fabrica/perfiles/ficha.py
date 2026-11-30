@@ -27,6 +27,8 @@ MAX_NOTAS_CEREBRO = 3
 COLOR_MARCA = re.compile(r"^#[0-9a-fA-F]{6}$")
 LOGO_MARCA = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\.(png|jpg|jpeg|webp)$")
 MAX_AUTOR_PANEL = 40
+# Almacenes donde se aloja la guía en PDF al aprobar; vacío: no se sube a ninguno.
+ALMACENES_GUIAS = ("bunny", "drive")
 
 # Perfil de la corrida en curso: tiene prioridad sobre FABRICA_PERFIL, que solo es el de las
 # tareas manuales y de los comandos.
@@ -111,6 +113,8 @@ class Ficha:
     marca: "Marca | None" = None
     # Conocimiento desde el MCP del cerebro de AgoraOne: None si no define [cerebro].
     cerebro: "ConfigCerebro | None" = None
+    # Dónde se aloja la guía al aprobar: "bunny", "drive" o vacío (no se sube).
+    almacen_guias: str = ""
 
 
 @dataclass(frozen=True)
@@ -232,6 +236,16 @@ def _autor_panel(datos: dict, ruta: Path) -> str:
     return autor
 
 
+def _almacen_guias(datos: dict, ruta: Path) -> str:
+    bruto = datos.get("almacen_guias", "")
+    almacen = bruto.strip().lower() if isinstance(bruto, str) else None
+    if almacen is None or (almacen and almacen not in ALMACENES_GUIAS):
+        raise FichaInvalida(
+            f"almacen_guias de {ruta} debe ser uno de: {', '.join(ALMACENES_GUIAS)}, no {bruto!r}"
+        )
+    return almacen
+
+
 def _marca(datos: dict, ruta: Path) -> "Marca | None":
     bloque = datos.get("marca")
     if bloque is None:
@@ -317,4 +331,5 @@ def cargar(perfil: str | None = None) -> Ficha:
         _autor_panel(datos, ruta),
         _marca(datos, ruta),
         _cerebro(datos, ruta),
+        _almacen_guias(datos, ruta),
     )

@@ -22,6 +22,9 @@ class RepoEnMemoria:
         self.rutas = rutas
         self.falla_al_anotar: set[str] = set()
 
+    def guia_alojada(self, run_id):
+        return None
+
     def publicaciones_pendientes(self, run_id, formato):
         return {
             r: f"texto {r} codeia.dev"

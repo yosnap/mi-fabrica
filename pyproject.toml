@@ -21,6 +21,7 @@ dependencies = [
     "jinja2>=3.1.6",
     "mcp>=2.3,<3",
     "claude-agent-sdk>=0.2.181",
+    "pyjwt[crypto]>=2.8",
 ]
 
 [dependency-groups]

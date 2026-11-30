@@ -1,4 +1,4 @@
-"""Publica el carrusel en las cuentas de cada red a través de SocialBu (borrador o programado)."""
+"""Publica el carrusel en las cuentas de cada red a través del servicio del perfil (borrador o programado)."""
 
 import logging
 from collections.abc import Callable
@@ -8,8 +8,7 @@ from zoneinfo import ZoneInfo
 
 from fabrica.produccion.carrusel_png import carrusel_a_pdf
 from fabrica.publicacion.destinos import Destinos
-from fabrica.publicacion.publicador import Publicador
-from fabrica.publicacion.socialbu import ErrorIncierto
+from fabrica.publicacion.publicador import ERRORES_INCIERTOS, Publicador
 
 log = logging.getLogger("fabrica.publicacion")
 
@@ -26,12 +25,12 @@ def proxima_publicacion(ahora: datetime, hora: str, zona: str) -> datetime:
     return candidata.astimezone(UTC)
 
 
-def ids_de_respuesta(r: object) -> list[int]:
-    """Ids de post de la respuesta de SocialBu, sea una lista, un objeto o un objeto con `posts`."""
+def ids_de_respuesta(r: object) -> list[int | str]:
+    """Ids de post (números en SocialBu, cadenas en Linkpost) de la respuesta del servicio, sea una lista, un objeto o un objeto con `posts`."""
     if isinstance(r, list):
         return [i for x in r for i in ids_de_respuesta(x)]
     if isinstance(r, dict):
-        if isinstance(r.get("id"), int):
+        if isinstance(r.get("id"), int | str) and r["id"] != "":
             return [r["id"]]
         for clave in ("posts", "items", "data"):
             if clave in r:
@@ -100,7 +99,7 @@ def publicar_carrusel(
             )
             resultado = {"red": red, "ok": True, "ids": ids_de_respuesta(r), "respuesta": r}
         except Exception as e:  # noqa: BLE001 - una red no tumba a las demás
-            incierta = creando and isinstance(e, ErrorIncierto)
+            incierta = creando and isinstance(e, ERRORES_INCIERTOS)
             log.warning("No se pudo publicar en %s: %s", red, e)
             resultado = {"red": red, "ok": False, "error": str(e)[:300], "incierta": incierta}
         resultados.append(resultado)

@@ -25,6 +25,9 @@
   {% endfor %}
 </section>
 
+{% if v.publicacion %}{% include "parciales/publicacion.html" %}{% endif %}
+{% if v.guias %}{% include "parciales/guias.html" %}{% endif %}
+
 <section aria-labelledby="t-dat">
   <h2 id="t-dat">Ajustes (solo lectura)</h2>
   <div class="tabla"><table>

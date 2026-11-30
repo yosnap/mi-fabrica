@@ -483,3 +483,26 @@ def motivos_de_rechazo(limite: int = 8) -> list[str]:
             (limite,),
         ).fetchall()
     return [f[0] for f in filas]
+
+
+def guia_alojada(run_id: str) -> dict | None:
+    """Estado de la guía alojada de la corrida: almacén, URL y error; None si no se ha intentado."""
+    with conexion() as con:
+        fila = con.execute(
+            "select almacen, url, error from guias_alojadas where run_id = ?", (run_id,)
+        ).fetchone()
+    return {"almacen": fila[0], "url": fila[1], "error": fila[2]} if fila else None
+
+
+def guardar_guia_alojada(
+    run_id: str, almacen: str, url: str | None = None, error: str | None = None
+) -> None:
+    """Anota la URL de la guía o el motivo por el que no se subió. Una URL ya guardada nunca se pisa."""
+    with conexion() as con:
+        con.execute(
+            "insert into guias_alojadas (run_id, almacen, url, error) values (?, ?, ?, ?)"
+            " on conflict (run_id) do update set almacen = excluded.almacen, url = excluded.url,"
+            " error = excluded.error, actualizado = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
+            " where guias_alojadas.url is null",
+            (run_id, almacen, url, error),
+        )

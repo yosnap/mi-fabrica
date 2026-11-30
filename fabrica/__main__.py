@@ -319,6 +319,7 @@ def _publicar_reel(run_id: str) -> None:
     from datetime import UTC, datetime
 
     from fabrica.estado import repositorio as repo
+    from fabrica.guia import cta as cta_guia
     from fabrica.orquestacion.flujo import enviar_reel
     from fabrica.publicacion.carrusel import proxima_publicacion
     from fabrica.publicacion.destinos import SinDestinos, destinos_de
@@ -341,6 +342,8 @@ def _publicar_reel(run_id: str) -> None:
     enlace = (repo.articulo_elegido(run_id) or {}).get("url")
     for red, texto in textos_reel(artefactos[0][1]["titulo"], redes, enlace).items():
         repo.guardar_texto_publicacion(run_id, red, "reel", texto)
+    if repo.artefactos_de(run_id, "guia_pdf_1"):
+        cta_guia.anadir_cta(run_id)
     a = cargar()
     publicar_en = proxima_publicacion(datetime.now(UTC), a.hora_publicacion, a.zona_horaria)
     resultado = enviar_reel(run_id, a, publicar_en)
