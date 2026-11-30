@@ -301,7 +301,9 @@ def test_sirve_imagenes_y_video_y_hojea_el_pdf_en_la_ficha(f):
     assert pdf.headers["content-type"] == "application/pdf"
     assert pdf.headers["content-disposition"] == "inline"
     # El visor del navegador enmarca el PDF: si la política lo prohíbe, la ficha muestra el fallback.
-    assert pdf.headers["content-security-policy"] == "frame-ancestors 'self'"
+    assert pdf.headers["content-security-policy"] == (
+        "default-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
+    )
     descarga = c.get(f"/p/prueba/corridas/{RUN}/archivos/3?descargar=1")
     assert descarga.headers["content-disposition"] == 'attachment; filename="guia.pdf"'
     assert (

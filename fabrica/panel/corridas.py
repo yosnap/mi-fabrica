@@ -251,7 +251,7 @@ def crear_router(
                 headers={
                     "Content-Disposition": "inline",
                     # El visor del navegador enmarca el propio PDF: puede enmarcarse desde el panel.
-                    "Content-Security-Policy": "frame-ancestors 'self'",
+                    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'",
                 },
             )
         return FileResponse(ruta, media_type=tipo)
