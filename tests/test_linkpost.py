@@ -47,10 +47,12 @@ class ApiFalsa:
             return httpx.Response(
                 200,
                 json={
-                    "id": f"up{self._n}",
-                    "upload_url": f"https://almacen.test/f{self._n}",
-                    "method": "PUT",
-                    "headers": {"Content-Type": json.loads(req.content)["content_type"]},
+                    "data": {
+                        "id": f"up{self._n}",
+                        "upload_url": f"https://almacen.test/f{self._n}",
+                        "method": "PUT",
+                        "headers": {"Content-Type": json.loads(req.content)["content_type"]},
+                    }
                 },
             )
         if ruta.endswith("/posts") and req.method == "POST":

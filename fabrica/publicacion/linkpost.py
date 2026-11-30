@@ -164,6 +164,8 @@ class LinkPost:
             "/uploads",
             json={"filename": ruta.name, "content_type": mime, "size": len(datos)},
         )
+        if isinstance(permiso, dict) and isinstance(permiso.get("data"), dict):
+            permiso = permiso["data"]  # la API real envuelve la respuesta en `data`
         try:
             # La URL de subida es de otro servidor: no lleva la clave.
             with httpx.Client(transport=self._transporte, timeout=120) as cliente:
