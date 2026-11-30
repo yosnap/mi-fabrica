@@ -11,7 +11,7 @@ import tomllib
 
 import httpx
 
-from fabrica.guia.configuracion import _escribir_privado
+from fabrica.guia.configuracion import _escribir_privado, restaurando
 from fabrica.perfiles import claves, ficha
 from fabrica.publicacion import destinos
 from fabrica.publicacion.linkpost import ErrorLinkpost, LinkPost
@@ -95,7 +95,11 @@ def guardar(perfil: str, datos: dict) -> None:
             errores.append("Falta la clave de Linkpost.")
     if errores:
         raise ConfiguracionInvalida(errores)
-    with _CERROJO:
+    ruta = ficha.fichero(destinos.NOMBRE_FICHERO, perfil)
+    with (
+        _CERROJO,
+        restaurando(claves.ruta_env(perfil), ruta, ruta.with_name(ruta.name + ".bak")),
+    ):
         if clave:
             claves.guardar_claves(perfil, {"LINKPOST_API_KEY": clave})
         _fijar_servicio(perfil, servicio)

@@ -316,3 +316,27 @@ def test_tras_un_422_la_pagina_sigue_sabiendo_que_hay_clave_y_cuenta():
     assert r.status_code == 422
     assert "Configurada. Déjala vacía para conservarla." in r.text
     assert "Aún no hay clave" not in r.text
+
+
+def _foto_de_la_carpeta() -> dict:
+    return {
+        r.name: (r.read_bytes(), stat.S_IMODE(r.stat().st_mode))
+        for r in ficha.carpeta(PERFIL).iterdir()
+        if r.is_file() and not r.name.endswith(".lock")
+    }
+
+
+def test_si_falla_el_ultimo_paso_no_cambia_ningun_fichero(monkeypatch):
+    antes = _foto_de_la_carpeta()
+
+    def falla(perfil, almacen):
+        raise ficha.FichaInvalida("perfil.toml roto")
+
+    monkeypatch.setattr(conf, "_fijar_almacen", falla)
+    with pytest.raises(ficha.FichaInvalida):
+        conf.guardar(
+            PERFIL,
+            {"almacen": "drive", "drive_carpeta_id": "CARPETA123", "drive_cuenta_json": CUENTA},
+        )
+    assert _foto_de_la_carpeta() == antes
+    assert not (ficha.carpeta(PERFIL) / conf.FICHERO_CUENTA).exists()
