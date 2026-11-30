@@ -78,3 +78,15 @@ def test_enviar_sin_url_no_deja_marcadores(entrega):
     for formato in ("carrusel", "reel"):
         for texto in _enviar(RUN, formato).values():
             assert "{" not in texto and "guía" not in texto.lower()
+
+
+def test_la_lista_de_publicaciones_del_panel_no_enseña_marcadores(entrega):
+    from fabrica.panel import consultas
+
+    cta.anadir_cta(RUN)
+    perfil = repo.perfil_de_run_id(RUN)
+    antes = consultas.publicaciones(perfil, None, 1)[0]
+    assert antes and all("{" not in p["texto"] for p in antes)
+    repo.guardar_guia_alojada(RUN, "bunny", url=URL)
+    despues = {p["red"]: p["texto"] for p in consultas.publicaciones(perfil, None, 1)[0]}
+    assert URL in despues["x"] and "{" not in despues["instagram"]

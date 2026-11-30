@@ -181,6 +181,11 @@ def archivo(perfil: str, run_id: str, archivo_id: int) -> tuple[str, str] | None
     return (filas[0][0], filas[0][1]) if filas else None
 
 
+def _texto_lista(texto: str | None, url: str | None, alojada: int) -> str:
+    """Inicio del texto tal como se publicará, con la guía resuelta, para la lista."""
+    return vista_previa(texto or "", {"url": url} if alojada else None)[:200]
+
+
 def publicaciones(
     perfil: str, estado: str | None, pagina: int
 ) -> tuple[list[dict], int, dict[str, int]]:
@@ -191,7 +196,9 @@ def publicaciones(
         else ("where perfil = ?", (perfil,))
     )
     filas = _filas(
-        "select id, run_id, red, formato, estado, substr(texto, 1, 200), publicado_en, error"
+        "select id, run_id, red, formato, estado, texto, publicado_en, error,"
+        " (select url from guias_alojadas g where g.run_id = publicaciones.run_id),"
+        " exists (select 1 from guias_alojadas g where g.run_id = publicaciones.run_id)"
         f" from publicaciones {donde} order by id desc limit ? offset ?",
         (*par, POR_PAGINA, max(pagina - 1, 0) * POR_PAGINA),
     )
@@ -204,7 +211,16 @@ def publicaciones(
     )
     claves = ("id", "run_id", "red", "formato", "estado", "texto", "publicado", "error")
     return (
-        [dict(zip(claves, (*f[:6], de_iso(f[6]), f[7]), strict=True)) for f in filas],
+        [
+            dict(
+                zip(
+                    claves,
+                    (*f[:5], _texto_lista(f[5], f[8], f[9]), de_iso(f[6]), f[7]),
+                    strict=True,
+                )
+            )
+            for f in filas
+        ],
         int(total),
         {k: int(v) for k, v in por_estado.items()},
     )
