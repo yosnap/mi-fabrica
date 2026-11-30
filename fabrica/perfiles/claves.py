@@ -21,6 +21,7 @@ CLAVES: dict[str, str] = {
     "TELEGRAM_BOT_TOKEN": "telegram_bot_token",
     "TELEGRAM_CHAT_ID": "telegram_chat_id",
     "SOCIALBU_API_KEY": "socialbu_api_key",
+    "LINKPOST_API_KEY": "linkpost_api_key",
     "ELEVENLABS_API_KEY": "elevenlabs_api_key",
     "ELEVENLABS_VOICE_ID": "elevenlabs_voice_id",
     "BUNNY_STORAGE_CLAVE": "bunny_storage_clave",

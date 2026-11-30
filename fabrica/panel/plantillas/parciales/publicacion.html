@@ -1,0 +1,31 @@
+{# «Servicio de publicación» de Ajustes: SocialBu o Linkpost y la clave de Linkpost. La clave nunca se muestra. #}
+{% set p = v.publicacion %}
+<section aria-labelledby="t-publicacion">
+  <h2 id="t-publicacion">Servicio de publicación</h2>
+  <p class="nota">Dónde se crean los borradores de este perfil. Las cuentas de cada red se indican en <code>destinos.toml</code>; con Linkpost, el tipo de cuenta es su plataforma (instagram, tiktok, youtube...). Nada se publica sin que lo revises.</p>
+  {% if p.aviso %}<p class="aviso aviso-error" role="alert">{{ p.aviso }}</p>{% endif %}
+  {% if p.errores %}
+  <div class="aviso aviso-error" role="alert">
+    <p><strong>No se ha guardado nada:</strong></p>
+    <ul>{% for e in p.errores %}<li>{{ e }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+  {% if p.prueba %}
+  <p class="aviso {{ 'aviso-ok' if p.prueba.ok else 'aviso-error' }}" role="{{ 'status' if p.prueba.ok else 'alert' }}">{{ p.prueba.mensaje }}</p>
+  {% endif %}
+  <form method="post" action="{{ b }}/ajustes/publicacion" class="formulario" autocomplete="off">
+    <label for="publicacion-servicio">Servicio</label>
+    <select id="publicacion-servicio" name="servicio" data-desplegable>
+      <option value="socialbu" {{ 'selected' if p.servicio != 'linkpost' }}>SocialBu</option>
+      <option value="linkpost" {{ 'selected' if p.servicio == 'linkpost' }}>Linkpost</option>
+    </select>
+    <label for="publicacion-clave">Clave de Linkpost</label>
+    <input id="publicacion-clave" name="linkpost_clave" type="password" autocomplete="new-password" placeholder="{{ 'configurada' if p.linkpost_definida else 'sin configurar' }}" aria-describedby="publicacion-clave-ayuda">
+    <span></span><span id="publicacion-clave-ayuda" class="nota">{{ 'Configurada. Déjala vacía para conservarla.' if p.linkpost_definida else 'Aún no hay clave. Empieza por lp_.' }}</span>
+    <button type="submit" class="boton">Guardar servicio</button>
+  </form>
+  <form method="post" action="{{ b }}/ajustes/publicacion/probar">
+    <button type="submit" class="boton boton-suave">Probar conexión<span class="solo-lectores"> de Linkpost</span></button>
+  </form>
+  <p class="nota">La prueba consulta las cuentas de Linkpost con la clave ya guardada, sin crear nada. Guarda antes si la has cambiado.</p>
+</section>

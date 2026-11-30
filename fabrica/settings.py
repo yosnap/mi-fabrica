@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     # Si el guion no pasa el control de calidad se para; con true se produce y se pregunta igualmente.
     producir_aunque_no_pase: bool = False
     socialbu_api_key: str = ""
+    # Linkpost (alternativa a SocialBu, se elige por perfil): clave lp_... de Developers > API.
+    linkpost_api_key: str = ""
     # Voz del reel: la clave y el id de la voz clonada («Paulo 1») en ElevenLabs.
     elevenlabs_api_key: str = ""
     elevenlabs_voice_id: str = ""

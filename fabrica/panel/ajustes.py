@@ -16,7 +16,8 @@ from starlette.concurrency import run_in_threadpool
 
 from fabrica import settings
 from fabrica.guia import configuracion as guias_config
-from fabrica.panel import guias
+from fabrica.panel import guias, servicio_publicacion
+from fabrica.publicacion import configuracion as publicacion_config
 from fabrica.settings import (
     INTERRUPTORES,
     Settings,
@@ -160,11 +161,13 @@ def vista(a: Settings, perfil: str) -> dict:
             ("YouTube", bool(a.youtube_api_key)),
             ("Búsqueda web (Brave)", bool(a.brave_api_key)),
             ("SocialBu", bool(a.socialbu_api_key)),
+            ("Linkpost", bool(a.linkpost_api_key)),
             ("Voz (ElevenLabs)", bool(a.elevenlabs_api_key and a.elevenlabs_voice_id)),
             ("Cerebro MCP (AgoraOne)", bool(a.cerebro_mcp_comando)),
         ],
         "historial": historial(),
         "guias": guias_config.estado(perfil),
+        "publicacion": publicacion_config.estado(perfil),
     }
 
 
@@ -183,6 +186,9 @@ class OperacionesAjustes:
     actual: Callable[[str], Any] = lambda clave: getattr(cargar(), clave)
     aplicar_programacion: Callable[[], None] = _aplicar_programacion
     almacen_guias: guias.OperacionesGuias = field(default_factory=guias.OperacionesGuias)
+    publicacion: servicio_publicacion.OperacionesPublicacion = field(
+        default_factory=servicio_publicacion.OperacionesPublicacion
+    )
 
 
 AVISOS = {
@@ -194,6 +200,10 @@ AVISOS = {
     ),
     "invalido": ("error", "Ese ajuste o ese valor no se puede cambiar desde el panel."),
     "error": ("error", "No se pudo guardar. Inténtalo de nuevo."),
+    "publicacion": (
+        "ok",
+        "Servicio de publicación guardado. Usa «Probar conexión» para comprobar Linkpost.",
+    ),
     "guias": ("ok", "Guías en PDF guardadas. Usa «Probar conexión» para comprobarlas."),
 }
 
@@ -219,13 +229,19 @@ def crear_router(plantillas: Jinja2Templates, op: OperacionesAjustes) -> APIRout
         return RedirectResponse(f"/p/{perfil}/ajustes?aviso={codigo}", status_code=303)
 
     async def mostrar(
-        request: Request, perfil: str, status_code: int = 200, guias: dict | None = None
+        request: Request,
+        perfil: str,
+        status_code: int = 200,
+        guias: dict | None = None,
+        publicacion: dict | None = None,
     ):
         try:
             datos = await run_in_threadpool(op.leer, perfil)
             error = None
             if guias and datos is not None:
                 datos["guias"] = {**datos.get("guias", {}), **guias}
+            if publicacion and datos is not None:
+                datos["publicacion"] = {**datos.get("publicacion", {}), **publicacion}
         except Exception as e:  # noqa: BLE001
             log.warning("El panel no pudo leer los ajustes: %s", e)
             datos, error = None, "No se han podido leer los ajustes."
@@ -244,6 +260,7 @@ def crear_router(plantillas: Jinja2Templates, op: OperacionesAjustes) -> APIRout
         return await mostrar(request, perfil)
 
     r.include_router(guias.crear_router(op.almacen_guias, mostrar))
+    r.include_router(servicio_publicacion.crear_router(op.publicacion, mostrar))
 
     @r.get("/ajustes/{clave}/confirmar", response_class=HTMLResponse)
     def confirmar(request: Request, perfil: str, clave: str):
