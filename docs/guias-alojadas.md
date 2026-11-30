@@ -3,7 +3,26 @@
 Al aprobar una entrega, la fábrica sube la guía en PDF al almacén que elija el perfil y guarda el enlace público.
 El panel lo muestra en la ficha de la entrega. La guía nunca se sube antes de aprobar.
 
-## Elegir el almacén: `perfil.toml`
+## Configurar desde el panel
+
+En **Ajustes del perfil** (`/p/<perfil>/ajustes`, sección «Guías en PDF») eliges el almacén (Ninguno, Bunny o Google
+Drive) y rellenas sus campos. Es por perfil. Al guardar, el panel escribe en los mismos sitios que ya leía el
+alojamiento, así que lo editado a mano en `perfil.toml` y en el `env` sigue valiendo y se puede mezclar:
+
+- `almacen_guias` en el `perfil.toml` (se quita si eliges «Ninguno»; el resto del fichero no se toca).
+- Las claves en `<ficha>/env`, con permisos 600 (ver abajo). Elegir «Ninguno» conserva las claves.
+- En Drive, el JSON de la cuenta de servicio se puede pegar en el formulario: se guarda en
+  `<ficha>/drive-cuenta-servicio.json` con permisos 600 y `DRIVE_CUENTA_SERVICIO` apunta a él. También se puede
+  indicar la ruta de un JSON que ya tengas.
+
+Los secretos (clave de Bunny, JSON de la cuenta) nunca vuelven al navegador: el campo enseña «configurada» y, si lo
+dejas vacío al guardar, se conserva el valor actual. Los errores de validación (p. ej. la URL pública de Bunny debe
+empezar por `https://`, campos obligatorios) dicen qué falla sin citar valores, y no se guarda nada si hay alguno.
+
+**Probar conexión** sube un PDF diminuto con la configuración ya guardada y lo borra después; muestra si ha ido bien o
+el motivo del fallo (por ejemplo, clave rechazada). Guarda antes de probar si has cambiado algo.
+
+## A mano: `perfil.toml`
 
 ```toml
 almacen_guias = "bunny"   # "bunny", "drive" o ausente
@@ -14,8 +33,9 @@ invalida la ficha.
 
 ## Credenciales: `env` del perfil
 
-Van en `<ficha>/env` (permisos 600), junto a las demás claves del perfil. Los perfiles distintos de CodeIA no heredan
-las claves globales. Los mensajes de error nombran la variable que falta, nunca su valor.
+Van en `<ficha>/env` (permisos 600), junto a las demás claves del perfil; el panel las escribe aquí. Los perfiles
+distintos de CodeIA no heredan las claves globales. Los mensajes de error nombran la variable que falta, nunca su
+valor.
 
 Bunny Storage (`almacen_guias = "bunny"`):
 
