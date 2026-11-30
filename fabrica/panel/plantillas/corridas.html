@@ -1,26 +1,27 @@
 {% extends "base.html" %}
 {% from "_paginas.html" import paginas %}
-{% block titulo %}Corridas{% endblock %}
+{% block titulo %}Entregas{% endblock %}
 {% block contenido %}
-<h1>Corridas</h1>
+<h1>Entregas</h1>
 {% if error %}<p class="aviso aviso-error" role="alert">{{ error }}</p>{% endif %}
 {% if aviso %}<p class="aviso aviso-{{ aviso[0] }}">{{ aviso[1] }}</p>{% endif %}
 {% if filas %}
-<div class="tabla"><table>
-  <caption class="solo-lectores">Corridas de la más nueva a la más antigua</caption>
-  <thead><tr><th scope="col">Corrida</th><th scope="col">Tema</th><th scope="col">Estado</th><th scope="col">Inicio</th><th scope="col" class="num">Coste</th></tr></thead>
-  <tbody>
-  {% for c in filas %}
-    <tr>
-      <th scope="row"><a href="{{ b }}/corridas/{{ c.id }}">{{ c.id }}</a></th>
-      <td>{{ c.titulo or "Sin tema definido" }}</td>
-      <td><span class="etiqueta etiqueta-{{ c.estado }}">{{ c.estado|icono }} {{ c.estado|estado }}</span></td>
-      <td>{{ c.inicio|fecha(true) }}</td>
-      <td class="num">{{ c.coste|usd }}</td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table></div>
-{{ paginas(b ~ "/corridas", n, total, por_pagina) }}
-{% elif not error %}<p class="nota">Aún no hay corridas.</p>{% endif %}
+<div class="tabla tabla-lista">
+  <table>
+    <caption class="solo-lectores">Entregas de la más nueva a la más antigua</caption>
+    <thead><tr><th scope="col" class="col-tema">Tema</th><th scope="col" class="col-estado">Estado</th><th scope="col" class="col-fecha">Inicio</th><th scope="col" class="num col-importe">Coste</th></tr></thead>
+    <tbody>
+    {% for c in filas %}
+      <tr>
+        <th scope="row"><a href="{{ b }}/entregas/{{ c.id }}">{{ c.titulo or "Sin tema definido" }}</a><span class="dato-id">{{ c.id }}</span></th>
+        <td class="celda-estado"><span class="etiqueta etiqueta-{{ c.estado }}">{{ c.estado|icono }} {{ c.estado|estado }}</span></td>
+        <td class="celda-fecha">{{ c.inicio|fecha_corta }}</td>
+        <td class="num celda-coste">{{ c.coste|usd }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{{ paginas(b ~ "/entregas", n, total, por_pagina) }}
+{% elif not error %}<p class="nota">Aún no hay entregas.</p>{% endif %}
 {% endblock %}

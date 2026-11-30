@@ -99,6 +99,9 @@ def crear_app(
         tipo=formato.tipo,
         numero=formato.numero,
         fecha=formato.fecha,
+        fecha_corta=formato.fecha_corta,
+        nota=formato.nota,
+        tamano=formato.tamano,
     )
     app.mount("/estaticos", StaticFiles(directory=AQUI / "estaticos"), name="estaticos")
 
@@ -116,8 +119,9 @@ def crear_app(
                 respuesta = RedirectResponse("/entrar", status_code=303)
             else:
                 respuesta = await siguiente(request)
+        # Una respuesta puede fijar su propia política (el PDF en línea necesita enmarcarse a sí mismo).
         for nombre, valor in CABECERAS.items():
-            respuesta.headers[nombre] = valor
+            respuesta.headers.setdefault(nombre, valor)
         return respuesta
 
     @app.exception_handler(ErrorHttp)

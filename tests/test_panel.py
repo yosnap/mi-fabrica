@@ -57,7 +57,7 @@ PORTADA_LLENA = Portada(
             "servicio": True,
             "bot": {"estado": "escuchando", "texto": "Escuchando", "segundos": 12},
             "ultima": {"id": "run-1", "estado": "completada", "inicio": HOY},
-            "proximas": [{"nombre": "Corrida nocturna", "cuando": HOY}],
+            "proximas": [{"nombre": "Entrega nocturna", "cuando": HOY}],
         },
         "gasto": lambda p, a, t: {
             "hoy": {"guion": Decimal("1.25")},
@@ -99,7 +99,7 @@ def test_la_pagina_de_inicio_muestra_los_cuatro_bloques_en_orden():
     assert r.status_code == 200
     t = r.text
     orden = [
-        t.index(x) for x in ('id="t-pendiente"', 'id="t-salud"', 'id="t-gasto"', 'id="t-radar"')
+        t.index(x) for x in ('id="t-pendiente"', 'id="t-gasto"', 'id="t-salud"', 'id="t-radar"')
     ]
     assert orden == sorted(orden)
     assert "Esperando aprobación" in t and "Flujo parado" in t and "con reel" in t
@@ -121,7 +121,7 @@ def test_la_navegacion_tiene_cinco_entradas_y_marca_la_actual():
     for destino in (
         "/p/prueba/",
         "/p/prueba/por-aprobar",
-        "/p/prueba/corridas",
+        "/p/prueba/entregas",
         "/p/prueba/radar",
         "/p/prueba/ajustes",
     ):

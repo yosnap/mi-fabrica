@@ -11,14 +11,14 @@
 {% if filas %}
 <div class="tabla"><table>
   <caption class="solo-lectores">Publicaciones</caption>
-  <thead><tr><th scope="col">Red</th><th scope="col">Formato</th><th scope="col">Estado</th><th scope="col">Texto</th><th scope="col">Corrida</th></tr></thead>
+  <thead><tr><th scope="col">Red</th><th scope="col">Formato</th><th scope="col">Estado</th><th scope="col">Texto</th><th scope="col">Entrega</th></tr></thead>
   <tbody>
   {% for p in filas %}
     <tr>
       <th scope="row">{{ p.red }}</th><td>{{ p.formato }}</td>
       <td><span class="etiqueta etiqueta-{{ p.estado }}">{{ p.estado|icono }} {{ p.estado|estado }}</span></td>
       <td>{{ p.texto }}{% if p.error %}<br><span class="nota">Error: {{ p.error }}</span>{% endif %}</td>
-      <td><a href="{{ b }}/corridas/{{ p.run_id }}">{{ p.run_id }}</a></td>
+      <td><a href="{{ b }}/entregas/{{ p.run_id }}">{{ p.run_id }}</a></td>
     </tr>
   {% endfor %}
   </tbody>

@@ -66,7 +66,7 @@ def corridas(a: Settings, perfil: str) -> list[dict]:
         runs = ultimos_runs(8)
     costes: dict[str, Decimal] = {}
     if runs:
-        # Una sola consulta para todas las corridas, no una por fila.
+        # Una sola consulta para todas las entregas, no una por fila.
         with lectura() as con:
             filas = con.execute(
                 "select run_id, coalesce(sum(coste_usd), 0) from consumo_llm"
@@ -127,7 +127,7 @@ def resumen_estado(a: Settings, perfil: str) -> dict[str, Any]:
     return {
         "version": v,
         "configuracion": _bloque("la configuración", lambda: configuracion(a, perfil)),
-        "corridas": de_la_base("las corridas", lambda: corridas(a, perfil)),
+        "corridas": de_la_base("las entregas", lambda: corridas(a, perfil)),
         "competencia": de_la_base("la competencia", lambda: competencia(perfil)),
         "senales": de_la_base("las señales", lambda: senales(perfil)),
         "nocturna_activa": a.corrida_nocturna_activa,

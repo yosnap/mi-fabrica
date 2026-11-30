@@ -1,12 +1,14 @@
 {% extends "base.html" %}
 {% block titulo %}Inicio{% endblock %}
 {% block contenido %}
-<h1>Inicio</h1>
+<h1 class="solo-lectores">Inicio</h1>
 {% set pendiente = portada.pendiente %}{% set salud = portada.salud %}{% set gasto = portada.gasto %}{% set radar = portada.radar %}
+{% set hay_pendiente = pendiente is none or pendiente.corridas or pendiente.ideas %}
+{% if not hay_pendiente %}<p class="nota">No hay nada esperando tu decisión.</p>{% endif %}
 <div class="portada">
-  {% include "parciales/pendiente.html" %}
-  {% include "parciales/salud.html" %}
+  {% if hay_pendiente %}{% include "parciales/pendiente.html" %}{% endif %}
   {% include "parciales/gasto.html" %}
+  {% include "parciales/salud.html" %}
   {% include "parciales/radar.html" %}
 </div>
 {% endblock %}

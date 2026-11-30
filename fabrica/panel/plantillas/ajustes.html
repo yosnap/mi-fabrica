@@ -14,7 +14,7 @@
     <p><strong>Ahora:</strong> {% if i.tipo == "modo" %}{{ i.valor }}{% else %}{{ "Activado" if i.valor else "Desactivado" }}{% endif %} <span class="nota">· {{ i.origen }}</span></p>
     <div class="acciones-idea">
       {% if i.tipo == "modo" %}
-        {% for opcion in ("borrador", "programar") %}{% if opcion != i.valor %}<a class="boton {{ 'boton-peligro' if opcion == 'programar' else 'boton-suave' }}" href="{{ b }}/ajustes/{{ i.clave }}/confirmar?valor={{ opcion }}">Cambiar a «{{ opcion }}»<span class="solo-lectores"> ({{ i.etiqueta }})</span></a>{% endif %}{% endfor %}
+        {% for opcion in ("borrador", "programar") %}{% if opcion != i.valor %}<a class="boton boton-suave" href="{{ b }}/ajustes/{{ i.clave }}/confirmar?valor={{ opcion }}">Cambiar a «{{ opcion }}»<span class="solo-lectores"> ({{ i.etiqueta }})</span></a>{% endif %}{% endfor %}
       {% elif i.valor %}
         <a class="boton boton-suave" href="{{ b }}/ajustes/{{ i.clave }}/confirmar?valor=off">Desactivar<span class="solo-lectores"> {{ i.etiqueta }}</span></a>
       {% else %}

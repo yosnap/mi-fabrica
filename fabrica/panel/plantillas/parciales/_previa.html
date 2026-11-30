@@ -1,0 +1,25 @@
+{# Piezas comunes de las maquetas. El texto llega troceado y se escapa aquí: nunca se marca como seguro. #}
+{% macro texto(segs) -%}
+{%- for tipo, trozo in segs -%}
+{%- if tipo == "texto" %}{{ trozo }}{% else %}<span class="previa-{{ tipo }}">{{ trozo }}</span>{% endif -%}
+{%- endfor -%}
+{%- endmacro %}
+
+{% macro avatar(m) -%}
+{%- if m.avatar %}<img class="previa-avatar" src="{{ m.avatar }}" alt="" width="40" height="40" loading="lazy">{% else %}<span class="previa-avatar previa-avatar-letra" aria-hidden="true">{{ (m.perfil or "?")[:1]|upper }}</span>{% endif -%}
+{%- endmacro %}
+
+{# Imagen o fotograma que acompaña; sin medio, un hueco con texto. Nunca se carga el vídeo. #}
+{% macro medio(m, proporcion) -%}
+{%- if m.medio %}<a class="previa-medio previa-r-{{ proporcion }}" href="{{ m.medio.url }}"><img src="{{ m.medio.url }}" alt="{{ m.medio.alt }}" width="400" height="400" loading="lazy"></a>{% else %}<div class="previa-medio previa-hueco previa-r-{{ proporcion }}"><span>{% if m.solo_video %}Esta entrega solo tiene vídeo: la maqueta no lo reproduce{% else %}Esta entrega no tiene imagen para esta publicación{% endif %}</span></div>{% endif -%}
+{%- endmacro %}
+
+{% macro marco(m, clase) -%}
+<article class="previa {{ clase }}" aria-label="{{ m.nombre_red }}, {{ m.formato }}, {{ m.estado|estado }}">
+{{ caller() }}
+  <footer class="previa-pie">
+    <span class="etiqueta etiqueta-{{ m.estado }}">{{ m.estado|icono }} {{ m.estado|estado }}</span>
+    <span class="previa-cuenta">{{ m.caracteres|numero }} caracteres{% if m.recortado %} · la red recorta el texto{% endif %}</span>
+  </footer>
+</article>
+{%- endmacro %}
