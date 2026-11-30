@@ -434,6 +434,7 @@ def enviar_reel(
         destinos,
         registrar=_registrador(run_id, formato, True, publicar_en),
         antes_de_enviar=lambda red: repo.marcar_publicacion(run_id, red, formato, "enviando"),
+        formato=formato,
     )
     return _resumen_envio(resultados, en_vuelo)
 

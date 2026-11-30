@@ -293,3 +293,26 @@ def test_las_rutas_rechazan_envios_de_otras_webs():
         headers={**FORM, "origin": "https://malvado.example"},
     )
     assert r.status_code in (400, 403) and ficha.cargar(PERFIL).almacen_guias == ""
+
+
+def test_un_formulario_demasiado_grande_se_rechaza_con_log_y_sin_tocar_lo_guardado(caplog):
+    conf.guardar(PERFIL, BUNNY)
+    antes = _toml()
+    c = _app()
+    grande = urlencode({"almacen": "", "relleno": "x" * (70 * 1024)})
+    with caplog.at_level(logging.WARNING, logger="fabrica.panel"):
+        r = c.post(f"/p/{PERFIL}/ajustes/guias", content=grande, headers=FORM)
+    assert r.status_code == 413 and "El formulario es demasiado grande" in r.text
+    assert "Guías en PDF guardadas" not in r.text
+    assert _toml() == antes and ficha.cargar(PERFIL).almacen_guias == "bunny"
+    assert "/ajustes/guias" in caplog.text and "xxxxxxxx" not in caplog.text
+
+
+def test_tras_un_422_la_pagina_sigue_sabiendo_que_hay_clave_y_cuenta():
+    conf.guardar(PERFIL, BUNNY)
+    c = _app()
+    datos = {**BUNNY, "bunny_clave": "", "bunny_url_publica": "http://mal.example"}
+    r = c.post(f"/p/{PERFIL}/ajustes/guias", content=urlencode(datos), headers=FORM)
+    assert r.status_code == 422
+    assert "Configurada. Déjala vacía para conservarla." in r.text
+    assert "Aún no hay clave" not in r.text

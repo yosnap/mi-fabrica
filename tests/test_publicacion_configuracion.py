@@ -131,3 +131,16 @@ def test_panel_probar_conexion():
     assert r.status_code == 200 and "aviso-error" in r.text and "401" in r.text
     r = _post(_cliente_con_prueba((True, "Conexión correcta: 1 cuenta(s).")), "publicacion/probar")
     assert "aviso-ok" in r.text and "1 cuenta" in r.text
+
+
+def test_un_formulario_demasiado_grande_se_rechaza_con_log_y_sin_guardar(caplog):
+    import logging
+
+    conf.guardar(PERFIL, {"servicio": "linkpost", "linkpost_clave": CLAVE})
+    antes = _toml()
+    grande = urlencode({"servicio": "socialbu", "relleno": "x" * (20 * 1024)})
+    with caplog.at_level(logging.WARNING, logger="fabrica.panel"):
+        r = _cliente().post(f"/p/{PERFIL}/ajustes/publicacion", content=grande, headers=FORM)
+    assert r.status_code == 413 and "El formulario es demasiado grande" in r.text
+    assert _toml() == antes and destinos.servicio_de(PERFIL) == "linkpost"
+    assert "/ajustes/publicacion" in caplog.text and "xxxxxxxx" not in caplog.text

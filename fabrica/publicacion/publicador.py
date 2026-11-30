@@ -35,6 +35,7 @@ class Publicador(Protocol):
         adjuntos: list[str] | None = None,
         opciones: dict | None = None,
         borrador: bool = True,
+        formato: str = "reel",
     ) -> dict: ...
 
 

@@ -179,3 +179,29 @@ def test_servicio_linkpost_en_destinos_y_publicador(tmp_path):
     claves.guardar_claves("prueba", {"LINKPOST_API_KEY": "lp_abc"})
     assert destinos.motivo_sin_servicio("prueba") is None
     assert isinstance(publicador.publicador_de("prueba"), LinkPost)
+
+
+@pytest.mark.parametrize(
+    "respuesta",
+    [[1, 2], {"data": {"upload_url": "https://almacen.test/f"}}, {"data": {"id": "up1"}}, {}],
+)
+def test_subir_con_respuesta_incompleta_da_error_claro(tmp_path, respuesta):
+    lp = LinkPost(
+        "lp_secreta", httpx.MockTransport(lambda req: httpx.Response(200, json=respuesta))
+    )
+    with pytest.raises(ErrorLinkpost, match="no devolvió el id ni la URL"):
+        lp.subir(_imagen(tmp_path, 1)[0])
+
+
+def test_el_short_pide_short_en_youtube_y_reel_sigue_pidiendo_video(tmp_path):
+    api = ApiFalsa()
+    lp = _lp(api)
+    c = lp.resolver_cuentas([("youtube", "Canal"), ("instagram", "codeia")])
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"x")
+    adj = [lp.subir(video)]
+    yt, ig = c[("youtube", "Canal")], c[("instagram", "codeia")]
+    lp.crear_post([yt], "t", CUANDO, adj, None, True, formato="short")
+    lp.crear_post([yt], "t", CUANDO, adj, None, True)
+    lp.crear_post([ig], "t", CUANDO, adj, None, True, formato="short")
+    assert [p["format"] for p in api.posts] == ["short", "video", "reel"]

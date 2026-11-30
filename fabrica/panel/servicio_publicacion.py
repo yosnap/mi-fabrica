@@ -17,6 +17,7 @@ from fabrica.publicacion import configuracion
 
 log = logging.getLogger("fabrica.panel")
 MAX_CUERPO = 16 * 1024
+DEMASIADO_GRANDE = "El formulario es demasiado grande (máximo 16 KB). No se ha guardado nada."
 
 
 @dataclass
@@ -33,16 +34,27 @@ Mostrar = Callable[..., Awaitable[Any]]
 def crear_router(op: OperacionesPublicacion, mostrar: Mostrar) -> APIRouter:
     r = APIRouter()
 
-    async def formulario(request: Request) -> dict[str, str]:
+    async def formulario(request: Request) -> dict[str, str] | None:
+        """Datos del formulario; None si el cuerpo supera el límite (se registra el rechazo, sin contenido)."""
         cuerpo = await request.body()
         if len(cuerpo) > MAX_CUERPO:
-            return {}
+            log.warning(
+                "Formulario rechazado por tamaño en %s: %d bytes (máximo %d)",
+                request.url.path,
+                len(cuerpo),
+                MAX_CUERPO,
+            )
+            return None
         datos = parse_qs(cuerpo.decode("utf-8", "replace"), keep_blank_values=True)
         return {k: v[0] for k, v in datos.items() if v}
 
     @r.post("/ajustes/publicacion")
     async def guardar(request: Request, perfil: str):
         datos = await formulario(request)
+        if datos is None:
+            return await mostrar(
+                request, perfil, status_code=413, publicacion={"errores": [DEMASIADO_GRANDE]}
+            )
         try:
             await run_in_threadpool(op.guardar, perfil, datos)
         except configuracion.ConfiguracionInvalida as e:

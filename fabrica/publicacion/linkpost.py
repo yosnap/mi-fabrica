@@ -24,6 +24,14 @@ FORMATOS_LINKPOST: dict[str, dict[str, list[str]]] = {
         "x": ["video"],
         "linkedin": ["video"],
     },
+    "short": {
+        "instagram": ["reel"],
+        "facebook": ["reel", "video"],
+        "youtube": ["short", "video"],
+        "tiktok": ["video"],
+        "x": ["video"],
+        "linkedin": ["video"],
+    },
     "carrusel": {
         "instagram": ["carousel"],
         "facebook": ["carousel", "image"],
@@ -32,7 +40,7 @@ FORMATOS_LINKPOST: dict[str, dict[str, list[str]]] = {
         "x": ["image"],
     },
 }
-FORMATO_POR_DEFECTO = {"reel": ["video"], "carrusel": ["carousel", "image"]}
+FORMATO_POR_DEFECTO = {"reel": ["video"], "short": ["video"], "carrusel": ["carousel", "image"]}
 
 
 class ErrorLinkpost(RuntimeError):
@@ -166,6 +174,14 @@ class LinkPost:
         )
         if isinstance(permiso, dict) and isinstance(permiso.get("data"), dict):
             permiso = permiso["data"]  # la API real envuelve la respuesta en `data`
+        if (
+            not isinstance(permiso, dict)
+            or not isinstance(permiso.get("id"), str)
+            or not isinstance(permiso.get("upload_url"), str)
+        ):
+            raise ErrorLinkpost(
+                f"subida de {ruta.name}: Linkpost no devolvió el id ni la URL de subida"
+            )
         try:
             # La URL de subida es de otro servidor: no lleva la clave.
             with httpx.Client(transport=self._transporte, timeout=120) as cliente:
@@ -175,16 +191,19 @@ class LinkPost:
                     content=datos,
                     headers=permiso.get("headers") or {"Content-Type": mime},
                 )
-        except (httpx.HTTPError, KeyError) as e:
+        except httpx.HTTPError as e:
             raise ErrorLinkpost(f"subida de {ruta.name}: {type(e).__name__}") from None
         if r.status_code >= 400:
             raise ErrorLinkpost(f"subida de {ruta.name}: {r.status_code}")
         self._tipos[permiso["id"]] = mime
         return permiso["id"]
 
-    def _formato_de_fabrica(self, adjuntos: list[str]) -> str:
+    def _formato_de_fabrica(self, adjuntos: list[str], formato: str = "reel") -> str:
+        """`short` solo cuenta si hay vídeo; sin vídeo es un carrusel, y con vídeo, `short` o `reel`."""
         tipos = [self._tipos.get(a, "") for a in adjuntos]
-        return "reel" if any(t.startswith("video/") for t in tipos) else "carrusel"
+        if not any(t.startswith("video/") for t in tipos):
+            return "carrusel"
+        return "short" if formato == "short" else "reel"
 
     def _cuerpo(
         self,
@@ -193,10 +212,11 @@ class LinkPost:
         publicar_en: datetime,
         adjuntos: list[str],
         borrador: bool,
+        formato_pieza: str = "reel",
     ) -> dict[str, Any]:
         cuenta = self._cuentas.get(cuenta_id, {"id": cuenta_id})
         red = str(cuenta.get("platform") or "")
-        fabrica = self._formato_de_fabrica(adjuntos)
+        fabrica = self._formato_de_fabrica(adjuntos, formato_pieza)
         formato = formato_linkpost(fabrica, red, _nombres_de_formatos(cuenta.get("formats")))
         if fabrica == "carrusel" and len(adjuntos) == 1:
             es_pdf = self._tipos.get(adjuntos[0]) == "application/pdf"
@@ -229,10 +249,11 @@ class LinkPost:
         adjuntos: list[str] | None = None,
         opciones: dict | None = None,
         borrador: bool = True,
+        formato: str = "reel",
     ) -> dict:
         """Un post por cuenta (la API admite una cuenta por post), borrador por defecto.
 
-        `publicar_en` debe llevar zona horaria. `opciones` se ignora: Linkpost no usa las de SocialBu.
+        `publicar_en` debe llevar zona horaria. `opciones` se ignora: Linkpost no usa las de SocialBu. `formato` es el de la fábrica (`reel` o `short`).
         Si falla una cuenta tras haber creado otras, el fallo es incierto: ya hay posts creados."""
         if publicar_en.tzinfo is None:
             raise ValueError("publicar_en debe llevar zona horaria")
@@ -240,7 +261,7 @@ class LinkPost:
             raise ErrorLinkpost("Linkpost necesita al menos un fichero subido para crear el post")
         posts: list[Any] = []
         for cuenta in cuentas:
-            cuerpo = self._cuerpo(cuenta, contenido, publicar_en, adjuntos, borrador)
+            cuerpo = self._cuerpo(cuenta, contenido, publicar_en, adjuntos, borrador, formato)
             try:
                 posts.append(self._llamar("POST", "/posts", json=cuerpo))
             except ErrorLinkpost as e:
