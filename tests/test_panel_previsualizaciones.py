@@ -67,7 +67,7 @@ def test_sin_el_tipo_preferido_vale_la_primera_imagen_y_nunca_el_video():
 
 def test_el_medio_apunta_a_la_ruta_del_panel_del_perfil():
     m = hecha("x", archivos=[archivo(7, "carrusel")])
-    assert m.medio.url == f"/p/prueba/corridas/{RUN}/archivos/7"
+    assert m.medio.url == f"/p/prueba/entregas/{RUN}/archivos/7"
 
 
 def test_recortar_respeta_el_limite_sin_partir_palabras():
@@ -117,7 +117,7 @@ def ficha_completa(f):
 
 
 def test_la_ficha_pinta_una_maqueta_por_publicacion_con_su_etiqueta(ficha_completa):
-    html = ficha_completa.cliente().get(f"/p/prueba/corridas/{RUN}").text
+    html = ficha_completa.cliente().get(f"/p/prueba/entregas/{RUN}").text
     assert html.count('class="previa ') == len(REDES)
     for clase in ("previa-x", "previa-instagram", "previa-facebook", "previa-linkedin"):
         assert clase in html
@@ -127,12 +127,12 @@ def test_la_ficha_pinta_una_maqueta_por_publicacion_con_su_etiqueta(ficha_comple
     assert 'loading="lazy"' in html and "<video" in html
     # La maqueta usa la imagen, no el vídeo: el único `<video>` es el de la sección de artefactos.
     assert html.count("<video") == 1
-    assert f"/p/prueba/corridas/{RUN}/archivos/1" in html
+    assert f"/p/prueba/entregas/{RUN}/archivos/1" in html
 
 
 def test_sin_imagen_la_maqueta_deja_un_hueco_con_texto(f):
     f.detalles[RUN] = lambda: detalle(archivos=[])
-    html = f.cliente().get(f"/p/prueba/corridas/{RUN}").text
+    html = f.cliente().get(f"/p/prueba/entregas/{RUN}").text
     assert "previa-hueco" in html and "no tiene imagen" in html
 
 
@@ -146,7 +146,7 @@ def test_el_texto_de_la_publicacion_no_abre_xss_ni_enlaces(f):
         publicacion("instagram", "reel", "@ana #IA " + mal),
     ]
     f.detalles[RUN] = lambda: detalle(publicaciones=pubs)
-    html = f.cliente().get(f"/p/prueba/corridas/{RUN}").text
+    html = f.cliente().get(f"/p/prueba/entregas/{RUN}").text
     previas = html[html.index("Cómo se verá") : html.index("<h3>Texto completo</h3>")]
     for peligro in ("<script", "<img src=x", "<b>x", "<a href=", 'javascript:1"'):
         assert peligro not in previas
@@ -160,7 +160,7 @@ def test_un_fallo_al_preparar_las_maquetas_no_rompe_la_ficha(f, monkeypatch):
         raise RuntimeError("boom")
 
     monkeypatch.setattr(pv, "maquetas", roto)
-    r = f.cliente().get(f"/p/prueba/corridas/{RUN}")
+    r = f.cliente().get(f"/p/prueba/entregas/{RUN}")
     assert r.status_code == 200 and "Cómo se verá" not in r.text and "Texto &lt;b&gt;x" in r.text
 
 
@@ -212,7 +212,7 @@ def test_la_ficha_con_solo_video_no_promete_imagen(f):
     f.detalles[RUN] = lambda: detalle(
         archivos=[{"id": 2, "tipo": "reel", "ruta": "a/r.mp4", "bytes": 1}]
     )
-    html = f.cliente().get(f"/p/prueba/corridas/{RUN}").text
+    html = f.cliente().get(f"/p/prueba/entregas/{RUN}").text
     assert "solo tiene vídeo" in html and "no tiene imagen" not in html
 
 
@@ -236,7 +236,7 @@ def test_la_cuenta_sale_solo_del_formato_de_la_publicacion():
 
 def test_sin_cuenta_la_maqueta_enseña_el_nombre_del_perfil(f):
     f.detalles[RUN] = lambda: detalle(publicaciones=[publicacion("youtube", "carrusel", "Hola")])
-    html = f.cliente().get(f"/p/prueba/corridas/{RUN}").text
+    html = f.cliente().get(f"/p/prueba/entregas/{RUN}").text
     previa = html[html.index("Cómo se verá") :]
     assert "Canal" not in previa.split("Texto completo")[0] and "Prueba" in previa
 

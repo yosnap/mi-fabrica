@@ -1,12 +1,12 @@
 {% extends "base.html" %}
-{% block titulo %}Corrida{% endblock %}
+{% block titulo %}Entrega{% endblock %}
 {% block contenido %}
 {% if error %}
-<h1>Corrida</h1>
+<h1>Entrega</h1>
 <p class="aviso aviso-error" role="alert">{{ error }}</p>
-<p class="nota"><a href="{{ b }}/corridas">Volver a las corridas</a></p>
+<p class="nota"><a href="{{ b }}/entregas">Volver a las entregas</a></p>
 {% else %}
-<p class="nota"><a href="{{ b }}/corridas">← Corridas</a></p>
+<p class="nota"><a href="{{ b }}/entregas">← Entregas</a></p>
 <h1>{{ c.angulo.titulo if c.angulo else c.id }}</h1>
 <p class="nota dato-id">{{ c.id }} · inicio {{ c.inicio|fecha(true) }}{% if c.fin %} · fin {{ c.fin|fecha(true) }}{% endif %}</p>
 {% if aviso %}<p class="aviso aviso-{{ aviso[0] }}">{{ aviso[1] }}</p>{% endif %}
@@ -34,8 +34,8 @@
 
 {% if esperando %}
 <section class="barra-acciones" aria-label="Decisión">
-  {% for d in decisiones %}<a class="boton {{ 'boton-peligro' if d == 'rechazado' else ('boton-suave' if d == 'aprobado_sin_video') }}" href="{{ b }}/corridas/{{ c.id }}/decision/{{ d }}">{{ etiquetas[d] }}</a>{% endfor %}
-  <p class="nota">Esta corrida espera tu decisión. Publicación en modo «{{ modo }}».</p>
+  {% for d in decisiones %}<a class="boton {{ 'boton-peligro' if d == 'rechazado' else ('boton-suave' if d == 'aprobado_sin_video') }}" href="{{ b }}/entregas/{{ c.id }}/decision/{{ d }}">{{ etiquetas[d] }}</a>{% endfor %}
+  <p class="nota">Esta entrega espera tu decisión. Publicación en modo «{{ modo }}».</p>
 </section>
 {% endif %}
 
@@ -52,7 +52,7 @@
     <div class="col-8">
       {% for f in videos %}
       <figure class="figura-video">
-        <video controls preload="none" playsinline src="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}"><a href="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}">Descargar {{ f.tipo }}</a></video>
+        <video controls preload="none" playsinline src="{{ b }}/entregas/{{ c.id }}/archivos/{{ f.id }}"><a href="{{ b }}/entregas/{{ c.id }}/archivos/{{ f.id }}">Descargar {{ f.tipo }}</a></video>
         <figcaption class="nota">{{ f.tipo|estado }} · {{ f.ruta.rsplit("/", 1)[-1] }}</figcaption>
       </figure>
       {% endfor %}
@@ -62,7 +62,7 @@
     <div class="col-4">
       <h3>Otros ficheros</h3>
       <ul class="lista-config">
-        {% for f in otros %}<li><a href="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}">{{ f.tipo }} · {{ f.ruta.rsplit("/", 1)[-1] }}</a></li>{% endfor %}
+        {% for f in otros %}<li><a href="{{ b }}/entregas/{{ c.id }}/archivos/{{ f.id }}">{{ f.tipo }} · {{ f.ruta.rsplit("/", 1)[-1] }}</a></li>{% endfor %}
       </ul>
     </div>
     {% endif %}
@@ -76,11 +76,11 @@
   {% for f in guias %}
   <figure class="figura-pdf">
     <div class="visor-pdf">
-      <object data="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}" type="application/pdf" title="Guía en PDF: {{ f.ruta.rsplit("/", 1)[-1] }}">
-        <p class="nota">Tu navegador no muestra el PDF dentro de la página. <a href="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}">Ábrelo en una pestaña</a> o <a href="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}?descargar=1">descárgalo</a>.</p>
+      <object data="{{ b }}/entregas/{{ c.id }}/archivos/{{ f.id }}" type="application/pdf" title="Guía en PDF: {{ f.ruta.rsplit("/", 1)[-1] }}">
+        <p class="nota">Tu navegador no muestra el PDF dentro de la página. <a href="{{ b }}/entregas/{{ c.id }}/archivos/{{ f.id }}">Ábrelo en una pestaña</a> o <a href="{{ b }}/entregas/{{ c.id }}/archivos/{{ f.id }}?descargar=1">descárgalo</a>.</p>
       </object>
     </div>
-    <figcaption class="nota">{{ f.ruta.rsplit("/", 1)[-1] }} · {{ f.bytes|tamano }} · <a href="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}">Abrir</a> · <a href="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}?descargar=1">Descargar</a></figcaption>
+    <figcaption class="nota">{{ f.ruta.rsplit("/", 1)[-1] }} · {{ f.bytes|tamano }} · <a href="{{ b }}/entregas/{{ c.id }}/archivos/{{ f.id }}">Abrir</a> · <a href="{{ b }}/entregas/{{ c.id }}/archivos/{{ f.id }}?descargar=1">Descargar</a></figcaption>
   </figure>
   {% endfor %}
 </section>
@@ -118,7 +118,7 @@
     {% set papel = papeles.get(f.tipo, f.tipo|replace("_", " ")) %}
     <li>
       <figure>
-        <a href="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}"><img loading="lazy" width="180" height="225" src="{{ b }}/corridas/{{ c.id }}/archivos/{{ f.id }}" alt="{{ papel }} {{ loop.index }} de {{ imagenes|length }}"></a>
+        <a href="{{ b }}/entregas/{{ c.id }}/archivos/{{ f.id }}"><img loading="lazy" width="180" height="225" src="{{ b }}/entregas/{{ c.id }}/archivos/{{ f.id }}" alt="{{ papel }} {{ loop.index }} de {{ imagenes|length }}"></a>
         <figcaption class="nota">{{ papel }} {{ loop.index }}/{{ imagenes|length }}</figcaption>
       </figure>
     </li>
@@ -157,7 +157,7 @@
       {%- endmacro %}
       <div class="tabla">
         <table class="tabla-num tabla-coste" role="table">
-          <caption class="solo-lectores">Peticiones, modelos, tokens y coste de la corrida por estación</caption>
+          <caption class="solo-lectores">Peticiones, modelos, tokens y coste de la entrega por estación</caption>
           <thead role="rowgroup"><tr role="row">
             <th scope="col" role="columnheader" class="c-estacion">Estación</th>
             <th scope="col" role="columnheader" class="num c-peticiones">Peticiones</th>

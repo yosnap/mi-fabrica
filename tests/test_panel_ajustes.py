@@ -177,7 +177,7 @@ def test_la_pagina_muestra_interruptores_datos_claves_e_historial(f):
     r = f.cliente().get("/p/prueba/ajustes")
     assert r.status_code == 200
     for texto in (
-        "Corrida nocturna",
+        "Entrega nocturna",
         "Shorts automáticos",
         "Producir aunque el guion",
         "Modo de publicación",

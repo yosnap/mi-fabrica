@@ -11,7 +11,7 @@
 
 {# Imagen o fotograma que acompaña; sin medio, un hueco con texto. Nunca se carga el vídeo. #}
 {% macro medio(m, proporcion) -%}
-{%- if m.medio %}<a class="previa-medio previa-r-{{ proporcion }}" href="{{ m.medio.url }}"><img src="{{ m.medio.url }}" alt="{{ m.medio.alt }}" width="400" height="400" loading="lazy"></a>{% else %}<div class="previa-medio previa-hueco previa-r-{{ proporcion }}"><span>{% if m.solo_video %}Esta corrida solo tiene vídeo: la maqueta no lo reproduce{% else %}Esta corrida no tiene imagen para esta publicación{% endif %}</span></div>{% endif -%}
+{%- if m.medio %}<a class="previa-medio previa-r-{{ proporcion }}" href="{{ m.medio.url }}"><img src="{{ m.medio.url }}" alt="{{ m.medio.alt }}" width="400" height="400" loading="lazy"></a>{% else %}<div class="previa-medio previa-hueco previa-r-{{ proporcion }}"><span>{% if m.solo_video %}Esta entrega solo tiene vídeo: la maqueta no lo reproduce{% else %}Esta entrega no tiene imagen para esta publicación{% endif %}</span></div>{% endif -%}
 {%- endmacro %}
 
 {% macro marco(m, clase) -%}

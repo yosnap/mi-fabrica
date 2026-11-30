@@ -131,7 +131,7 @@ def segmentos(texto: str) -> list[tuple[str, str]]:
 def elegir_medio(red: str, formato: str, archivos: list[dict], base: str) -> Medio | None:
     """La imagen o el fotograma que acompaña a la publicación; nunca el vídeo.
 
-    `base` es la ruta de archivos de la corrida en el panel, que ya comprueba el perfil de cada fichero.
+    `base` es la ruta de archivos de la entrega en el panel, que ya comprueba el perfil de cada fichero.
     """
     clave = "reel" if red in ("youtube", "tiktok") or formato in ("reel", "short") else "carrusel"
     orden = PREFERENCIA[clave]
@@ -142,7 +142,7 @@ def elegir_medio(red: str, formato: str, archivos: list[dict], base: str) -> Med
             nombre = NOMBRES.get(red) or red.capitalize() or "Red"
             return Medio(
                 f"{base}/{elegido['id']}",
-                f"Imagen de la corrida para {nombre}, {formato}: {tipo.replace('_', ' ')}",
+                f"Imagen de la entrega para {nombre}, {formato}: {tipo.replace('_', ' ')}",
             )
     return None
 
@@ -202,7 +202,7 @@ def maqueta(
         titulo, cuerpo = segmentos(corto), ""
     else:
         cuerpo, cortado = recortar(texto, limite)
-    medio = elegir_medio(red, formato, archivos, f"{base}/corridas/{run_id}/archivos")
+    medio = elegir_medio(red, formato, archivos, f"{base}/entregas/{run_id}/archivos")
     return Maqueta(
         red=red,
         nombre_red=NOMBRES.get(red) or red.capitalize() or "Red",
@@ -223,7 +223,7 @@ def maqueta(
 
 
 def maquetas(datos: dict, perfil: str, base: str, nombre_perfil: str, logo: bool) -> list[Maqueta]:
-    """Una maqueta por publicación de la corrida, en el mismo orden; la que falle se omite y se registra."""
+    """Una maqueta por publicación de la entrega, en el mismo orden; la que falle se omite y se registra."""
     avatar = f"{base}/logo" if logo else None
     cuentas = Cuentas(perfil)
     salida: list[Maqueta] = []
@@ -236,6 +236,6 @@ def maquetas(datos: dict, perfil: str, base: str, nombre_perfil: str, logo: bool
             )
         except Exception:
             log.exception(
-                "No se pudo preparar la maqueta de %s en la corrida %s", p.get("red"), datos["id"]
+                "No se pudo preparar la maqueta de %s en la entrega %s", p.get("red"), datos["id"]
             )
     return salida

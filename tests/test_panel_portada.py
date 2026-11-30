@@ -194,7 +194,7 @@ def test_las_proximas_ejecuciones_son_solo_las_del_perfil(monkeypatch):
         raising=False,
     )
     r = portada._proximas("prueba", JUEVES)
-    assert [p["nombre"] for p in r] == ["Corrida nocturna", "Radar semanal"]
+    assert [p["nombre"] for p in r] == ["Entrega nocturna", "Radar semanal"]
     assert r[0]["cuando"] == datetime(2026, 11, 27, 3, 0, tzinfo=MADRID)
 
 

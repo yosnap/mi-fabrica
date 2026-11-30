@@ -40,7 +40,7 @@ def test_el_selector_lista_exactamente_los_perfiles_con_ficha(monkeypatch, tmp_p
 
 
 @pytest.mark.parametrize(
-    "ruta", ["/p/inventado/", "/p/..%2Fprueba/", "/p/PRUEBA/", "/p/a b/corridas"]
+    "ruta", ["/p/inventado/", "/p/..%2Fprueba/", "/p/PRUEBA/", "/p/a b/entregas"]
 )
 def test_un_perfil_inventado_da_404(ruta):
     assert cliente().get(ruta).status_code == 404
