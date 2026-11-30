@@ -205,3 +205,18 @@ def test_el_short_pide_short_en_youtube_y_reel_sigue_pidiendo_video(tmp_path):
     lp.crear_post([yt], "t", CUANDO, adj, None, True)
     lp.crear_post([ig], "t", CUANDO, adj, None, True, formato="short")
     assert [p["format"] for p in api.posts] == ["short", "video", "reel"]
+
+
+def test_el_texto_alternativo_va_como_alt_en_carruseles_y_no_en_documentos(tmp_path):
+    api = ApiFalsa()
+    lp = _lp(api)
+    cuentas = lp.resolver_cuentas([("instagram", "codeia"), ("linkedin", "Codeia")])
+    adj = [lp.subir(r) for r in _imagen(tmp_path)]
+    ig, li = cuentas[("instagram", "codeia")], cuentas[("linkedin", "Codeia")]
+    opciones = {"media_alt_text": ["uno", "x" * 1500], "document_title": "Título"}
+    lp.crear_post([ig], "t", CUANDO, adj, opciones)
+    assert api.posts[0]["alt"] == ["uno", "x" * 1000]
+    lp.crear_post([li], "t", CUANDO, adj, opciones)
+    assert "alt" not in api.posts[1] and "document_title" not in api.posts[1]
+    lp.crear_post([ig], "t", CUANDO, adj, None)
+    assert "alt" not in api.posts[2]

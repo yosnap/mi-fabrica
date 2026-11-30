@@ -12,6 +12,8 @@ import secrets
 import tempfile
 import threading
 import tomllib
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import httpx
@@ -163,6 +165,33 @@ def _escribir_privado(destino: Path, contenido: str) -> None:
         raise
 
 
+@contextmanager
+def restaurando(*rutas: Path) -> Iterator[None]:
+    """Si el bloque lanza, devuelve cada fichero a su contenido y permisos anteriores (o lo borra si no existía)."""
+    antes: list[tuple[Path, bytes | None, int]] = []
+    for r in rutas:
+        existe = r.is_file()
+        antes.append(
+            (r, r.read_bytes() if existe else None, r.stat().st_mode & 0o777 if existe else 0)
+        )
+    try:
+        yield
+    except BaseException:
+        for r, datos, modo in antes:
+            try:
+                if datos is None:
+                    r.unlink(missing_ok=True)
+                elif not r.is_file() or r.read_bytes() != datos:
+                    descriptor, temporal = tempfile.mkstemp(dir=r.parent, prefix=f".{r.name}.")
+                    with os.fdopen(descriptor, "wb") as f:
+                        f.write(datos)
+                    os.chmod(temporal, modo)
+                    os.replace(temporal, r)
+            except OSError:
+                log.exception("No se pudo restaurar %s tras un fallo al guardar", r.name)
+        raise
+
+
 def _fijar_almacen(perfil: str, almacen: str) -> None:
     """Pone (o quita, si es vacío) `almacen_guias` en el `perfil.toml` respetando el resto del fichero."""
     ruta = ficha.fichero("perfil.toml", perfil)
@@ -210,9 +239,13 @@ def guardar(perfil: str, datos: dict) -> None:
             cambios, cuenta_json, errores = _validar_drive(datos, a, perfil)
         if errores:
             raise ConfiguracionInvalida(errores)
-    with _CERROJO:
+    cuenta = ficha.carpeta(perfil) / FICHERO_CUENTA
+    with (
+        _CERROJO,
+        restaurando(cuenta, claves.ruta_env(perfil), ficha.fichero("perfil.toml", perfil)),
+    ):
         if cuenta_json:
-            _escribir_privado(ficha.carpeta(perfil) / FICHERO_CUENTA, cuenta_json)  # nace con 600
+            _escribir_privado(cuenta, cuenta_json)  # nace con 600
         if cambios:
             claves.guardar_claves(perfil, cambios)  # bloquea y escribe el env con 600
         _fijar_almacen(perfil, elegido)

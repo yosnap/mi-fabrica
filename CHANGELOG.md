@@ -1,5 +1,14 @@
 # Cambios
 
+## 0.27.2 (30/11/2026)
+
+- Linkpost recibe el texto alternativo de las fotos de los carruseles (`alt`, un texto por foto, hasta 1000
+  caracteres). La documentación de Linkpost solo lo describe junto a `files[]`; con `upload_ids` no está confirmado y,
+  si lo ignorase, el post sale sin texto alternativo. El título de documento de LinkedIn no existe en la API de Linkpost
+  (muestra el nombre del fichero) y no se envía.
+- Guardar Guías o el servicio de publicación es todo o nada: si falla el último paso, se restauran la cuenta de
+  servicio de Drive, el `env`, `perfil.toml` y `destinos.toml` a como estaban.
+
 ## 0.27.1 (30/11/2026)
 
 - Un formulario de Guías o de Servicio de publicación que supera el límite de tamaño (64 KB y 16 KB) ya no se toma por

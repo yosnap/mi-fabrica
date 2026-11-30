@@ -40,6 +40,8 @@ FORMATOS_LINKPOST: dict[str, dict[str, list[str]]] = {
         "x": ["image"],
     },
 }
+FORMATOS_CON_ALT = {"image", "carousel"}  # el texto alternativo es de las fotos
+ALT_MAX = 1000
 FORMATO_POR_DEFECTO = {"reel": ["video"], "short": ["video"], "carrusel": ["carousel", "image"]}
 
 
@@ -213,6 +215,7 @@ class LinkPost:
         adjuntos: list[str],
         borrador: bool,
         formato_pieza: str = "reel",
+        alts: list[str] | None = None,
     ) -> dict[str, Any]:
         cuenta = self._cuentas.get(cuenta_id, {"id": cuenta_id})
         red = str(cuenta.get("platform") or "")
@@ -229,6 +232,9 @@ class LinkPost:
             "timezone": self._zona,
         }
         cuerpo["upload_ids"] = adjuntos
+        if alts and formato in FORMATOS_CON_ALT:
+            # Un texto por foto y en el mismo orden que los ficheros; la API admite hasta 1000 caracteres.
+            cuerpo["alt"] = [str(a)[:ALT_MAX] for a in alts[: len(adjuntos)]]
         if red == "tiktok":
             cuerpo["mode"] = "inbox"  # el autor termina la publicación dentro de TikTok
         if red == "youtube":
@@ -253,15 +259,21 @@ class LinkPost:
     ) -> dict:
         """Un post por cuenta (la API admite una cuenta por post), borrador por defecto.
 
-        `publicar_en` debe llevar zona horaria. `opciones` se ignora: Linkpost no usa las de SocialBu. `formato` es el de la fábrica (`reel` o `short`).
+        `publicar_en` debe llevar zona horaria. `formato` es el de la fábrica (`reel` o `short`).
+        De `opciones` (las de SocialBu) solo se usa `media_alt_text`: va como `alt` (un texto por foto, en orden,
+        hasta 1000 caracteres) en los posts de imagen o carrusel. La documentación de Linkpost solo describe `alt[]`
+        junto a `files[]`, no con `upload_ids`; si lo ignorase, el post sale igualmente sin texto alternativo.
+        `document_title` no tiene equivalente en la API (LinkedIn muestra el nombre del fichero) y se descarta.
         Si falla una cuenta tras haber creado otras, el fallo es incierto: ya hay posts creados."""
         if publicar_en.tzinfo is None:
             raise ValueError("publicar_en debe llevar zona horaria")
         if not adjuntos:
             raise ErrorLinkpost("Linkpost necesita al menos un fichero subido para crear el post")
+        alts = (opciones or {}).get("media_alt_text")
+        alts = [str(a) for a in alts] if isinstance(alts, list) else None
         posts: list[Any] = []
         for cuenta in cuentas:
-            cuerpo = self._cuerpo(cuenta, contenido, publicar_en, adjuntos, borrador, formato)
+            cuerpo = self._cuerpo(cuenta, contenido, publicar_en, adjuntos, borrador, formato, alts)
             try:
                 posts.append(self._llamar("POST", "/posts", json=cuerpo))
             except ErrorLinkpost as e:

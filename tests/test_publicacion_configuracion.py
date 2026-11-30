@@ -144,3 +144,24 @@ def test_un_formulario_demasiado_grande_se_rechaza_con_log_y_sin_guardar(caplog)
     assert r.status_code == 413 and "El formulario es demasiado grande" in r.text
     assert _toml() == antes and destinos.servicio_de(PERFIL) == "linkpost"
     assert "/ajustes/publicacion" in caplog.text and "xxxxxxxx" not in caplog.text
+
+
+def test_si_falla_fijar_el_servicio_no_cambia_ningun_fichero(monkeypatch):
+    carpeta = ficha.carpeta(PERFIL)
+
+    def foto():
+        return {
+            r.name: (r.read_bytes(), stat.S_IMODE(r.stat().st_mode))
+            for r in carpeta.iterdir()
+            if r.is_file() and not r.name.endswith(".lock")
+        }
+
+    antes = foto()
+
+    def falla(perfil, servicio):
+        raise ficha.FichaInvalida("destinos.toml roto")
+
+    monkeypatch.setattr(conf, "_fijar_servicio", falla)
+    with pytest.raises(ficha.FichaInvalida):
+        conf.guardar(PERFIL, {"servicio": "linkpost", "linkpost_clave": CLAVE})
+    assert foto() == antes
