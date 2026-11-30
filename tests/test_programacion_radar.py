@@ -21,7 +21,7 @@ class Prog:
         monkeypatch.setattr(
             programacion.DBOS,
             "list_schedules",
-            lambda **k: [SimpleNamespace(schedule_name=n) for n in existentes],
+            lambda **k: [{"schedule_name": n} for n in existentes],
             raising=False,
         )
         monkeypatch.setattr(programacion, "perfiles_con_bot", lambda: list(con_bot))

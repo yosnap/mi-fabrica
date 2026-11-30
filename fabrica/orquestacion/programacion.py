@@ -104,7 +104,7 @@ def aplicar_nocturna() -> None:
     con_bot = perfiles_con_bot() if ajustes.corrida_nocturna_activa else []
     deseadas = {nombre_nocturna(p): p for p in con_bot}
     existentes = {
-        s.schedule_name for s in DBOS.list_schedules(schedule_name_prefix=PREFIJO_NOCTURNA)
+        s["schedule_name"] for s in DBOS.list_schedules(schedule_name_prefix=PREFIJO_NOCTURNA)
     }
     existentes.update(nombre_nocturna(p) for p in ficha.perfiles_con_ficha())
     fallos: list[str] = []
@@ -182,7 +182,9 @@ def aplicar_radar() -> None:
             continue
         if cron is not None:
             deseadas[nombre_radar(perfil)] = (perfil, cron)
-    existentes = {s.schedule_name for s in DBOS.list_schedules(schedule_name_prefix=PREFIJO_RADAR)}
+    existentes = {
+        s["schedule_name"] for s in DBOS.list_schedules(schedule_name_prefix=PREFIJO_RADAR)
+    }
     existentes.update(nombre_radar(p) for p in ficha.perfiles_con_ficha())
     fallos: list[str] = []
     for nombre in sorted(existentes - deseadas.keys() - conservadas):
