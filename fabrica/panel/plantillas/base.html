@@ -46,7 +46,7 @@
       <ul>
         <li><a href="{{ b }}/"{% if grupo_nav == "inicio" %} aria-current="page"{% endif %}>Inicio</a></li>
         <li><a href="{{ b }}/por-aprobar"{% if grupo_nav == "por_aprobar" %} aria-current="page"{% endif %}>Por aprobar</a></li>
-        <li><a href="{{ b }}/corridas"{% if grupo_nav == "produccion" %} aria-current="page"{% endif %}>Producción</a></li>
+        <li><a href="{{ b }}/entregas"{% if grupo_nav == "produccion" %} aria-current="page"{% endif %}>Producción</a></li>
         <li><a href="{{ b }}/radar"{% if grupo_nav == "mercado" %} aria-current="page"{% endif %}>Mercado</a></li>
         <li><a href="{{ b }}/ajustes"{% if grupo_nav == "ajustes" %} aria-current="page"{% endif %}>Ajustes</a></li>
       </ul>
@@ -58,7 +58,7 @@
     <nav aria-label="{{ 'Producción' if grupo_nav == 'produccion' else 'Mercado' }}">
       <ul>
         {% if grupo_nav == "produccion" %}
-        <li><a href="{{ b }}/corridas"{% if pagina == "corridas" %} aria-current="page"{% endif %}>Corridas</a></li>
+        <li><a href="{{ b }}/entregas"{% if pagina == "corridas" %} aria-current="page"{% endif %}>Entregas</a></li>
         <li><a href="{{ b }}/publicaciones"{% if pagina == "publicaciones" %} aria-current="page"{% endif %}>Publicaciones</a></li>
         {% else %}
         <li><a href="{{ b }}/radar"{% if pagina == "radar" %} aria-current="page"{% endif %}>Radar</a></li>

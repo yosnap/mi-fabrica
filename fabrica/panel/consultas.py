@@ -1,6 +1,7 @@
 """Lecturas de solo lectura del panel. Todas reciben el perfil y filtran por él: nunca se mezclan perfiles."""
 
 import json
+from decimal import Decimal
 from typing import Any
 
 from fabrica.estado.repositorio import ORDEN_GUION, lectura
@@ -44,6 +45,44 @@ def corridas(perfil: str, pagina: int) -> tuple[list[dict], int]:
     ], int(total)
 
 
+_CAMPOS = (("entrada", "tokens de entrada"), ("salida", "tokens de salida"), ("coste", "coste"))
+
+
+def _por_estacion(consumo: list[tuple]) -> list[dict[str, Any]]:
+    """Una fila por estación a partir de las agrupadas por estación y modelo.
+
+    Los valores nulos suman cero. `datos` dice, por campo (entrada, salida, coste), si la estación lo informó
+    en todas sus peticiones (`completo`), en algunas (`parcial`) o en ninguna (`ninguno`), para no confundir
+    un nulo con un cero de verdad; `parciales` nombra los campos informados solo en parte.
+    """
+    por: dict[str, dict[str, Any]] = {}
+    for estacion, modelo, n, t_in, t_out, coste, c_in, c_out, c_coste in consumo:
+        e = por.setdefault(
+            estacion,
+            {"estacion": estacion, "peticiones": 0, "modelos": [], "tokens_entrada": 0,
+             "tokens_salida": 0, "coste": Decimal(0), "peticiones_con": [0, 0, 0]},
+        )  # fmt: skip
+        e["peticiones"] += n
+        limpio = (modelo or "").strip()
+        if limpio and limpio not in e["modelos"]:
+            e["modelos"].append(limpio)
+        e["tokens_entrada"] += int(t_in)
+        e["tokens_salida"] += int(t_out)
+        e["coste"] += a_decimal(coste)
+        for i, informadas in enumerate((c_in, c_out, c_coste)):
+            e["peticiones_con"][i] += informadas
+    for e in por.values():
+        e["modelos"].sort()
+        con = e.pop("peticiones_con")
+        e["datos"] = {
+            clave: "completo" if c == e["peticiones"] else "ninguno" if c == 0 else "parcial"
+            for (clave, _), c in zip(_CAMPOS, con, strict=True)
+        }
+        e["incompleto"] = any(v != "completo" for v in e["datos"].values())
+        e["parciales"] = [nombre for clave, nombre in _CAMPOS if e["datos"][clave] == "parcial"]
+    return sorted(por.values(), key=lambda e: (-e["coste"], e["estacion"]))
+
+
 def corrida(perfil: str, run_id: str) -> dict[str, Any] | None:
     """Todo lo de una corrida con una sola conexión; `None` si no existe."""
     with lectura() as con:
@@ -82,9 +121,11 @@ def corrida(perfil: str, run_id: str) -> dict[str, Any] | None:
             " where run_id = ? order by decidido_en",
             (run_id,),
         )
-        costes = filas(
-            "select estacion, coalesce(sum(coste_usd), 0) from consumo_llm"
-            " where run_id = ? group by estacion order by 2 desc, 1",
+        consumo = filas(
+            "select estacion, modelo, count(*), coalesce(sum(tokens_entrada), 0),"
+            " coalesce(sum(tokens_salida), 0), coalesce(sum(coste_usd), 0),"
+            " count(tokens_entrada), count(tokens_salida), count(coste_usd)"
+            " from consumo_llm where run_id = ? group by estacion, modelo",
             (run_id,),
         )
     return {
@@ -114,7 +155,7 @@ def corrida(perfil: str, run_id: str) -> dict[str, Any] | None:
             {"decision": f[0], "canal": f[1], "por": f[2], "cuando": de_iso(f[3])}
             for f in aprobaciones
         ],
-        "costes": [{"estacion": f[0], "coste": a_decimal(f[1])} for f in costes],
+        "costes": _por_estacion(consumo),
     }
 
 

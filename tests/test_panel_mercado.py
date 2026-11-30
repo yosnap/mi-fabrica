@@ -101,7 +101,7 @@ def test_la_lista_de_ideas_muestra_fuentes_y_escapa_todo():
     assert "Fuentes (1 piezas, 1 señales)" in r.text
     assert 'rel="noreferrer noopener"' in r.text
     assert (
-        "/p/prueba/corridas/fabrica-2026-11-09-1" in r.text
+        "/p/prueba/entregas/fabrica-2026-11-09-1" in r.text
     )  # la idea producida enlaza a su corrida
 
 
@@ -281,8 +281,8 @@ def test_tras_una_accion_se_vuelve_al_mismo_filtro_y_pagina():
     [
         "https://malvado.example",
         "//malvado.example",
-        "/p/prueba/corridas",
-        "/p/prueba/ideas/../corridas",
+        "/p/prueba/entregas",
+        "/p/prueba/ideas/../entregas",
         "javascript:alert(1)",
         "/p/prueba/ideas?a=<x>",
         "/p/prueba/ideasx",

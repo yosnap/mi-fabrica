@@ -1,0 +1,22 @@
+{% from "parciales/_previa.html" import texto, avatar, medio, marco %}
+{% call marco(m, "previa-video previa-" ~ m.red) %}
+  <p class="previa-red">{{ m.nombre_red }} · {{ m.formato }}</p>
+  {% if m.red == "youtube" %}
+  {{ medio(m, "vertical" if m.vertical else "video") }}
+  <div class="previa-cabecera">
+    {{ avatar(m) }}
+    <div class="previa-quien">
+      <p class="previa-titulo">{{ texto(m.titulo) }}</p>
+      <span class="previa-meta">{{ m.handle or m.perfil }}</span>
+    </div>
+  </div>
+  {% else %}
+  <div class="previa-lienzo">
+    {{ medio(m, "vertical") }}
+    <div class="previa-sobre">
+      <p class="previa-quien"><strong>{{ m.handle or m.perfil }}</strong></p>
+      <p class="previa-texto">{{ texto(m.segmentos) }}</p>
+    </div>
+  </div>
+  {% endif %}
+{% endcall %}

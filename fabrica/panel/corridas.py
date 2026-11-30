@@ -1,4 +1,4 @@
-"""Páginas de corridas, publicaciones y piezas vigiladas; y la decisión de aprobar o rechazar una corrida."""
+"""Páginas de entregas, publicaciones y piezas vigiladas; y la decisión de aprobar o rechazar una entrega."""
 
 import logging
 import re
@@ -16,9 +16,9 @@ from fabrica.orquestacion.eventos import (
     mensaje_aprobacion,
     perfil_de_run_id,
 )
-from fabrica.panel import consultas
+from fabrica.panel import consultas, previsualizaciones, veredicto
 from fabrica.panel.lectura import Lecturas
-from fabrica.panel.perfil import autor_de
+from fabrica.panel.perfil import PREFIJO, autor_de, marca_de
 from fabrica.settings import Settings
 
 log = logging.getLogger("fabrica.panel")
@@ -40,17 +40,17 @@ ETIQUETAS_DECISION = {
     "rechazado": "Rechazar",
 }
 AVISOS = {
-    "enviada": ("ok", "Decisión enviada. La corrida seguirá su curso en unos segundos."),
-    "noespera": ("error", "Esta corrida no está esperando aprobación."),
+    "enviada": ("ok", "Decisión enviada. La entrega seguirá su curso en unos segundos."),
+    "noespera": ("error", "Esta entrega no está esperando aprobación."),
     "sinflujo": (
         "error",
         (
-            "El flujo de esta corrida ya no está activo, así que no puede recibir la decisión. "
+            "El flujo de esta entrega ya no está activo, así que no puede recibir la decisión. "
             "Se puede archivar con la terminal."
         ),
     ),
-    "noadmite": ("error", "Esa corrida no admite esa decisión."),
-    "ajena": ("error", "Esa corrida es de otro perfil: no se puede decidir desde aquí."),
+    "noadmite": ("error", "Esa entrega no admite esa decisión."),
+    "ajena": ("error", "Esa entrega es de otro perfil: no se puede decidir desde aquí."),
     "error": (
         "error",
         "No se pudo enviar o comprobar la decisión. Inténtalo de nuevo en un momento.",
@@ -103,10 +103,10 @@ def _enviar(run_id: str, decision: str, perfil: str) -> None:
 
 
 def decisiones_admitidas(run_id: str, datos: dict) -> tuple[str, ...]:
-    """Qué decisiones entiende el flujo de esa corrida.
+    """Qué decisiones entiende el flujo de esa entrega.
 
     El flujo del short trata todo lo que no sea «aprobado» como un rechazo, así que ahí «sin vídeo» no
-    existe. En la corrida normal solo tiene sentido si hay un reel que dejar fuera.
+    existe. En la entrega normal solo tiene sentido si hay un reel que dejar fuera.
     """
     if run_id.startswith("short-"):
         return ("aprobado", "rechazado")
@@ -116,7 +116,7 @@ def decisiones_admitidas(run_id: str, datos: dict) -> tuple[str, ...]:
 
 @dataclass
 class OperacionesCorridas:
-    """Lo que el panel lee y puede hacer con las corridas; los tests lo sustituyen sin tocar la base."""
+    """Lo que el panel lee y puede hacer con las entregas; los tests lo sustituyen sin tocar la base."""
 
     lista: Callable[[str, int], tuple[list[dict], int]] = consultas.corridas
     detalle: Callable[[str, str], dict | None] = consultas.corrida
@@ -129,6 +129,18 @@ class OperacionesCorridas:
     flujo_activo: Callable[[str], bool] = _flujo_activo
     enviar: Callable[[str, str, str], None] = _enviar
     lecturas: Lecturas = field(default_factory=Lecturas)
+
+
+def _maquetas(datos: dict, perfil: str) -> list[previsualizaciones.Maqueta]:
+    """Maquetas de las publicaciones; si algo falla la ficha se ve igual, con los textos de siempre."""
+    try:
+        marca = marca_de(perfil)
+        return previsualizaciones.maquetas(
+            datos, perfil, f"{PREFIJO}/{perfil}", marca["nombre"], marca["logo"]
+        )
+    except Exception:
+        log.exception("El panel no pudo preparar las maquetas de %s", datos.get("id"))
+        return []
 
 
 def _pagina(valor: str | None) -> int:
@@ -156,15 +168,15 @@ def crear_router(
     def pagina(request: Request, nombre: str, activa: str, **contexto):
         return plantillas.TemplateResponse(request, nombre, {"pagina": activa, **contexto})
 
-    @r.get("/corridas", response_class=HTMLResponse)
+    @r.get("/entregas", response_class=HTMLResponse)
     def lista(request: Request, perfil: str):
         n = _pagina(request.query_params.get("pagina"))
         try:
             filas, total = leer((perfil, "corridas", n), lambda: op.lista(perfil, n))
             error = None
         except Exception as e:  # noqa: BLE001
-            log.warning("El panel no pudo leer las corridas: %s", e)
-            filas, total, error = [], 0, "No se han podido leer las corridas."
+            log.warning("El panel no pudo leer las entregas: %s", e)
+            filas, total, error = [], 0, "No se han podido leer las entregas."
         return pagina(
             request,
             "corridas.html",
@@ -177,23 +189,23 @@ def crear_router(
             por_pagina=consultas.POR_PAGINA,
         )
 
-    @r.get("/corridas/{run_id}", response_class=HTMLResponse)
+    @r.get("/entregas/{run_id}", response_class=HTMLResponse)
     def detalle(request: Request, perfil: str, run_id: str):
         if not RUN_ID.match(run_id):
-            return HTMLResponse("No existe esa corrida.", status_code=404)
+            return HTMLResponse("No existe esa entrega.", status_code=404)
         try:
             datos = leer((perfil, "corrida", run_id), lambda: op.detalle(perfil, run_id))
         except Exception as e:  # noqa: BLE001
-            log.warning("El panel no pudo leer la corrida %s: %s", run_id, e)
+            log.warning("El panel no pudo leer la entrega %s: %s", run_id, e)
             return pagina(
                 request,
                 "corrida.html",
                 "corridas",
                 c=None,
-                error="No se ha podido leer la corrida.",
+                error="No se ha podido leer la entrega.",
             )
         if datos is None:
-            return HTMLResponse("No existe esa corrida.", status_code=404)
+            return HTMLResponse("No existe esa entrega.", status_code=404)
         codigo = request.query_params.get("aviso", "")
         # Tras enviar la decisión se quitan los botones: una segunda decisión no cambiaría nada.
         esperando = datos["estado"] == ESTADO_ESPERA and codigo != "enviada"
@@ -207,11 +219,13 @@ def crear_router(
             esperando=esperando,
             decisiones=decisiones_admitidas(run_id, datos) if esperando else (),
             etiquetas=ETIQUETAS_DECISION,
+            veredicto=veredicto.resumen(datos),
+            maquetas=_maquetas(datos, perfil),
             modo=ajustes().publicacion_modo,
         )
 
-    @r.get("/corridas/{run_id}/archivos/{archivo_id}")
-    def descargar(perfil: str, run_id: str, archivo_id: str):
+    @r.get("/entregas/{run_id}/archivos/{archivo_id}")
+    def descargar(perfil: str, run_id: str, archivo_id: str, descargar: str | None = None):
         if not RUN_ID.match(run_id) or not archivo_id.isdigit():
             return Response("No existe.", status_code=404)
         try:
@@ -223,22 +237,36 @@ def crear_router(
         if ruta is None or tipo is None:
             return Response("No existe.", status_code=404)
         if tipo == "application/pdf":
+            # En la ficha se hojea dentro de la página; con `?descargar=1` se baja con su nombre.
+            if descargar == "1":
+                return FileResponse(
+                    ruta,
+                    media_type=tipo,
+                    filename=ruta.name,
+                    content_disposition_type="attachment",
+                )
             return FileResponse(
-                ruta, media_type=tipo, filename=ruta.name, content_disposition_type="attachment"
+                ruta,
+                media_type=tipo,
+                headers={
+                    "Content-Disposition": "inline",
+                    # El visor del navegador enmarca el propio PDF: puede enmarcarse desde el panel.
+                    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'",
+                },
             )
         return FileResponse(ruta, media_type=tipo)
 
-    @r.get("/corridas/{run_id}/decision/{decision}", response_class=HTMLResponse)
+    @r.get("/entregas/{run_id}/decision/{decision}", response_class=HTMLResponse)
     def confirmar(request: Request, perfil: str, run_id: str, decision: str):
         if decision not in DECISIONES or not RUN_ID.match(run_id):
             return HTMLResponse("No existe esa acción.", status_code=404)
         try:
             datos = leer((perfil, "corrida", run_id), lambda: op.detalle(perfil, run_id))
         except Exception as e:  # noqa: BLE001
-            log.warning("El panel no pudo leer la corrida %s: %s", run_id, e)
-            return RedirectResponse(f"/p/{perfil}/corridas/{run_id}?aviso=error", status_code=303)
+            log.warning("El panel no pudo leer la entrega %s: %s", run_id, e)
+            return RedirectResponse(f"/p/{perfil}/entregas/{run_id}?aviso=error", status_code=303)
         if datos is None or decision not in decisiones_admitidas(run_id, datos):
-            return HTMLResponse("Esa corrida no admite esa acción.", status_code=404)
+            return HTMLResponse("Esa entrega no admite esa acción.", status_code=404)
         return pagina(
             request,
             "decision.html",
@@ -251,20 +279,20 @@ def crear_router(
             es_short=run_id.startswith("short-"),
         )
 
-    @r.post("/corridas/{run_id}/decision/{decision}")
+    @r.post("/entregas/{run_id}/decision/{decision}")
     def decidir(perfil: str, run_id: str, decision: str) -> Response:
         if decision not in DECISIONES or not RUN_ID.match(run_id):
             return Response("No existe esa acción.", status_code=404)
 
         def volver(codigo: str) -> RedirectResponse:
             return RedirectResponse(
-                f"/p/{perfil}/corridas/{run_id}?aviso={codigo}", status_code=303
+                f"/p/{perfil}/entregas/{run_id}?aviso={codigo}", status_code=303
             )
 
-        # Una corrida de otro perfil no se decide desde este: ni se consulta ni se envía nada al flujo.
+        # Una entrega de otro perfil no se decide desde este: ni se consulta ni se envía nada al flujo.
         # Los shorts no llevan el perfil en el nombre; de ellos responde el filtro por perfil de `estado`.
         if not run_id.startswith("short-") and perfil_de_run_id(run_id) != perfil:
-            return RedirectResponse(f"/p/{perfil}/corridas?aviso=ajena", status_code=303)
+            return RedirectResponse(f"/p/{perfil}/entregas?aviso=ajena", status_code=303)
         try:
             if op.estado(perfil, run_id) != ESTADO_ESPERA:
                 return volver("noespera")
@@ -279,6 +307,16 @@ def crear_router(
             return volver("error")
         op.lecturas.invalidar()
         return volver("enviada")
+
+    @r.api_route("/corridas", methods=["GET", "HEAD", "POST"], include_in_schema=False)
+    @r.api_route("/corridas/{resto:path}", methods=["GET", "HEAD", "POST"], include_in_schema=False)
+    def ruta_antigua(request: Request, perfil: str, resto: str = ""):
+        """Las rutas de antes de llamarlas «entregas» redirigen a la nueva, con su query string."""
+        destino = f"{PREFIJO}/{perfil}/entregas" + (f"/{resto}" if resto else "")
+        if request.url.query:
+            destino += f"?{request.url.query}"
+        metodo = request.method
+        return RedirectResponse(destino, status_code=301 if metodo in ("GET", "HEAD") else 308)
 
     @r.get("/publicaciones", response_class=HTMLResponse)
     def publicaciones(request: Request, perfil: str):

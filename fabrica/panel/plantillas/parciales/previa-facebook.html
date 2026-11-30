@@ -1,0 +1,10 @@
+{% from "parciales/_previa.html" import texto, avatar, medio, marco %}
+{% call marco(m, "previa-facebook") %}
+  <p class="previa-red">Facebook · {{ m.formato }}</p>
+  <div class="previa-cabecera">
+    {{ avatar(m) }}
+    <p class="previa-quien"><strong>{{ m.handle or m.perfil }}</strong><span class="previa-meta">Publicación</span></p>
+  </div>
+  <p class="previa-texto">{{ texto(m.segmentos) }}</p>
+  {{ medio(m, "ancha") }}
+{% endcall %}

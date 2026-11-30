@@ -31,7 +31,7 @@ MAX_HISTORIAL = 20
 # Lo que se enseña de cada interruptor y qué ocurre al cambiarlo.
 META = {
     "corrida_nocturna_activa": {
-        "etiqueta": "Corrida nocturna",
+        "etiqueta": "Entrega nocturna",
         "descripcion": "La fábrica investiga, escribe y produce un paquete cada noche y te lo manda a Telegram para aprobar.",
         "al_activar": "Cada noche, a la hora programada, se producirá un paquete y se te enviará para aprobar. Gasta créditos de los modelos.",
         "al_desactivar": "Se quita la programación de cada noche. Lo que ya esté en marcha sigue su curso y puedes lanzar una a mano con `fabrica correr`.",
@@ -46,13 +46,13 @@ META = {
         "etiqueta": "Producir aunque el guion no pase el control",
         "descripcion": "Si está activo, un guion que no supera el control de calidad se produce igualmente y se te pregunta.",
         "al_activar": "Un guion que no supere el control de calidad se producirá igualmente, con el aviso de lo pendiente.",
-        "al_desactivar": "Un guion que no supere el control de calidad parará la corrida.",
+        "al_desactivar": "Un guion que no supere el control de calidad parará la entrega.",
     },
     "publicacion_modo": {
         "etiqueta": "Modo de publicación",
         "descripcion": "«borrador» crea los posts como borradores en SocialBu y los lanzas tú; «programar» los deja en cola a su hora.",
-        "al_programar": "Al aprobar una corrida, los posts quedarán PROGRAMADOS en SocialBu a la hora indicada y saldrán solos. Ya no serán borradores que lanzas tú.",
-        "al_borrador": "Al aprobar una corrida, los posts se crearán como borradores en SocialBu y los lanzarás tú.",
+        "al_programar": "Al aprobar una entrega, los posts quedarán PROGRAMADOS en SocialBu a la hora indicada y saldrán solos. Ya no serán borradores que lanzas tú.",
+        "al_borrador": "Al aprobar una entrega, los posts se crearán como borradores en SocialBu y los lanzarás tú.",
     },
 }
 VALORES_FORMULARIO = {"on": True, "off": False, "borrador": "borrador", "programar": "programar"}
@@ -142,7 +142,7 @@ def vista(a: Settings, perfil: str) -> dict:
         "bot": bot_de_perfil(perfil),
         "datos": [
             ("Zona horaria", a.zona_horaria),
-            ("Corrida nocturna (cron)", a.cron_nocturno),
+            ("Entrega nocturna (cron)", a.cron_nocturno),
             ("Hora de publicación", a.hora_publicacion),
             ("Vigilancia de competencia (cron)", a.cron_vigilancia),
             ("Revisión de competidores (cron)", a.cron_descubrimiento),

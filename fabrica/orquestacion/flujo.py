@@ -1,6 +1,7 @@
 """Flujo nocturno. Solo encadena pasos y decide; todo el trabajo real vive en los pasos."""
 
 import logging
+import re
 import shutil
 import time
 from collections.abc import Callable
@@ -272,6 +273,26 @@ def producir_miniaturas(run_id: str, titulo: str) -> dict:
     return {"rutas": rutas, "resumen": "Miniaturas para probar (A/B)\n" + "\n".join(textos)}
 
 
+_FECHA_EN_RUN_ID = re.compile(r"-(\d{4}-\d{2}-\d{2})(?:-[a-z0-9]+)?")
+
+
+def _fecha_de_run_id(run_id: str) -> date | None:
+    """Fecha de la corrida: la lleva el `run_id` en el formato antiguo y en el de perfiles."""
+    m = _FECHA_EN_RUN_ID.search(run_id)
+    try:
+        return date.fromisoformat(m[1]) if m else None
+    except ValueError:
+        return None
+
+
+def _nombre_visible(perfil: str) -> str:
+    """Nombre del perfil para mostrar; si no se puede leer la ficha, el propio identificador."""
+    try:
+        return ficha.cargar(perfil).nombre
+    except ficha.FichaInvalida:
+        return perfil
+
+
 @DBOS.step(
     retries_allowed=True, max_attempts=2, interval_seconds=30, should_retry=no_reintentar_tope
 )
@@ -285,7 +306,11 @@ def producir_guia(run_id: str, titulo: str, fuentes: list[str]) -> dict:
             llm, modelo_para("texto", ajustes), titulo, repo.teleprompter_final(run_id)
         )
     ruta = renderizar_guia(
-        guia, fuentes, carpeta_de_corrida(ajustes.artefactos_dir, run_id) / "guia" / "guia.pdf"
+        guia,
+        fuentes,
+        carpeta_de_corrida(ajustes.artefactos_dir, run_id) / "guia" / "guia.pdf",
+        _fecha_de_run_id(run_id),
+        _nombre_visible(perfil_de_run_id(run_id)),
     )
     repo.registrar_artefacto(
         run_id,

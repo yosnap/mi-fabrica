@@ -39,7 +39,7 @@ def test_por_aprobar_lista_corridas_e_ideas_del_perfil(monkeypatch):
     monkeypatch.setattr(portada, "_pendiente", pendiente)
     r = cliente().get("/p/prueba/por-aprobar")
     assert r.status_code == 200 and vistos == [("prueba", 50)]
-    assert "/p/prueba/corridas/run-9" in r.text and "sin reel" in r.text
+    assert "/p/prueba/entregas/run-9" in r.text and "sin reel" in r.text
     assert "Idea &lt;b&gt;uno&lt;/b&gt;" in r.text and "Idea <b>" not in r.text
     assert 'aria-current="page"' in r.text and "Ver todo lo pendiente" not in r.text
 

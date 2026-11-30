@@ -174,7 +174,7 @@ def test_sin_sesion_todo_redirige_a_entrar_menos_lo_publico(fichero):
     c, _ = app_con_login(fichero)
     for ruta in (
         "/",
-        "/corridas",
+        "/entregas",
         "/competidores",
         "/ajustes",
         "/ideas",

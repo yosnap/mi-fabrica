@@ -1,6 +1,6 @@
 """Cómo se escriben en el panel los estados, los importes y las cifras: texto para personas, no de máquina."""
 
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 ESTADOS = {
@@ -93,3 +93,34 @@ def fecha(valor: Any, con_hora: bool = False) -> str:
     if valor is None:
         return ""
     return valor.strftime("%d/%m/%Y %H:%M" if con_hora else "%d/%m/%Y")
+
+
+MESES_CORTOS = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
+
+
+def fecha_corta(valor: Any) -> str:
+    """«29 nov»: la fecha que cabe en una lista sin arrastrar el año."""
+    if valor is None:
+        return ""
+    return f"{valor.day} {MESES_CORTOS[valor.month - 1]}"
+
+
+def nota(valor: Any) -> str:
+    """Nota de 0 a 10 con coma y sin decimal cuando es entera: «7», «6,5». Sin dato, vacío."""
+    if valor is None:
+        return ""
+    numero = Decimal(str(valor)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    texto = f"{numero:.1f}".replace(".", ",")
+    return texto.removesuffix(",0")
+
+
+def tamano(valor: Any) -> str:
+    """Tamaño de un fichero para leerlo: «512 KB», «1,2 MB». Sin dato, vacío."""
+    if valor is None:
+        return ""
+    n = int(valor)
+    if n >= 1024**2:
+        return f"{n / 1024**2:.1f}".replace(".", ",").removesuffix(",0") + " MB"
+    if n >= 1024:
+        return f"{n / 1024:.1f}".replace(".", ",").removesuffix(",0") + " KB"
+    return f"{n} B"

@@ -29,6 +29,7 @@ from fabrica.settings import Settings
 log = logging.getLogger("fabrica.panel")
 BLOQUES = ("pendiente", "salud", "gasto", "radar")
 MAX_PENDIENTES = 5
+MAX_PIEZAS_PORTADA = 3
 ESTADO_ESPERA = "esperando_aprobacion"
 Fuente = Callable[[str, Settings, datetime], Any]
 # Mientras una portada se lee con la base caída, `_salud` no la consulta (solo `ultima` depende de ella).
@@ -68,7 +69,7 @@ def _pendiente(perfil: str, a: Settings, ahora: datetime, maximo: int = MAX_PEND
     for run_id, estado, inicio, reel in filas:
         try:
             activo: bool | None = _flujo_activo(run_id)
-        except Exception as e:  # noqa: BLE001 - no poder comprobar el flujo no quita la corrida de la lista
+        except Exception as e:  # noqa: BLE001 - no poder comprobar el flujo no quita la entrega de la lista
             log.warning("El panel no pudo comprobar el flujo de %s: %s", run_id, e)
             activo = None
         corridas.append(
@@ -108,7 +109,7 @@ def _proximas(perfil: str, ahora: datetime) -> list[dict]:
     from fabrica.orquestacion import programacion
 
     etiquetas = {
-        programacion.nombre_nocturna(perfil): ("Corrida nocturna", programacion.PREFIJO_NOCTURNA),
+        programacion.nombre_nocturna(perfil): ("Entrega nocturna", programacion.PREFIJO_NOCTURNA),
         programacion.nombre_radar(perfil): ("Radar semanal", programacion.PREFIJO_RADAR),
     }
     resultado = []
@@ -139,7 +140,7 @@ def _salud(perfil: str, a: Settings, ahora: datetime) -> dict:
                     (perfil,),
                 ).fetchone()
         except Exception as e:  # noqa: BLE001 - sin base el bot y las programaciones se siguen viendo
-            log.warning("El panel no pudo leer la última corrida de %s: %s", perfil, e)
+            log.warning("El panel no pudo leer la última entrega de %s: %s", perfil, e)
     try:
         proximas = _proximas(perfil, ahora)
     except Exception as e:  # noqa: BLE001 - sin programaciones el resto de la salud se sigue viendo
@@ -193,7 +194,7 @@ def _gasto(perfil: str, a: Settings, ahora: datetime) -> dict:
     }
 
 
-def _radar(perfil: str, a: Settings, ahora: datetime, maximo: int = MAX_PENDIENTES) -> dict:
+def _radar(perfil: str, a: Settings, ahora: datetime, maximo: int = MAX_PIEZAS_PORTADA) -> dict:
     from fabrica.radar import repositorio
     from fabrica.radar.servicio import lunes_de
 

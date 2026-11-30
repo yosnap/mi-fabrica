@@ -13,7 +13,7 @@
 {% for i in filas %}
 <article class="tarjeta idea">
   <h2>{{ i.titulo }}</h2>
-  <p class="nota"><span class="etiqueta etiqueta-idea-{{ i.estado }}">{{ i.estado|icono }} {{ i.estado|estado }}</span> · puntuación {{ i.puntuacion }}/10{% if i.run_id %} · <a href="{{ b }}/corridas/{{ i.run_id }}">{{ i.run_id }}</a>{% endif %}</p>
+  <p class="nota"><span class="etiqueta etiqueta-idea-{{ i.estado }}">{{ i.estado|icono }} {{ i.estado|estado }}</span> · puntuación {{ i.puntuacion }}/10{% if i.run_id %} · <a href="{{ b }}/entregas/{{ i.run_id }}">{{ i.run_id }}</a>{% endif %}</p>
   <p><strong>Gancho:</strong> {{ i.gancho }}</p>
   <p><strong>Por qué funciona:</strong> {{ i.por_que }}</p>
   <p><strong>Encaje:</strong> {{ i.encaje }}</p>
