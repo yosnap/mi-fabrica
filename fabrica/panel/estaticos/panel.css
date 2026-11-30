@@ -127,6 +127,7 @@ td.acciones > * { margin: 0 8px 8px 0; display: inline-block; }
 .formulario { display: grid; grid-template-columns: max-content 1fr; gap: 10px 14px; align-items: center; max-width: 560px; }
 .formulario button { grid-column: 2; justify-self: start; }
 select, input { font: inherit; padding: 0 12px; border-radius: var(--radio); border: 1px solid var(--borde); background: var(--superficie); color: var(--texto); min-height: 44px; }
+textarea { font: inherit; padding: 8px 12px; border-radius: var(--radio); border: 1px solid var(--borde); background: var(--superficie); color: var(--texto); }
 select:hover, input:hover { border-color: var(--suave); }
 summary { padding: 10px 0; min-height: 44px; }
 .filtros { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: var(--e5); }

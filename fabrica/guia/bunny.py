@@ -80,18 +80,22 @@ class Bunny:
             cliente,
         )
 
-    def subir(self, pdf_path: Path, nombre: str) -> str:
+    def _url_api(self, nombre: str) -> str:
         comprobar_nombre(nombre)
         if not _SEGMENTO.match(self._zona):
             raise ErrorDeSubida("BUNNY_STORAGE_ZONA no es un nombre de zona válido")
         carpeta = _carpeta(self._carpeta)
         ruta = "/".join(p for p in (self._zona, carpeta, nombre) if p)
-        url = f"https://{host_de(self._region)}/{quote(ruta)}"
-        contenido = pdf_path.read_bytes()
-        cabeceras = {"AccessKey": self._clave, "Content-Type": "application/octet-stream"}
+        return f"https://{host_de(self._region)}/{quote(ruta)}"
+
+    def _enviar(self, metodo: str, nombre: str, contenido: bytes | None = None) -> httpx.Response:
+        url = self._url_api(nombre)
+        cabeceras = {"AccessKey": self._clave}
+        if contenido is not None:
+            cabeceras["Content-Type"] = "application/octet-stream"
         cliente = self._cliente or httpx.Client(timeout=TIEMPO_ESPERA_S)
         try:
-            respuesta = cliente.put(url, content=contenido, headers=cabeceras)
+            respuesta = cliente.request(metodo, url, content=contenido, headers=cabeceras)
         except httpx.HTTPError as e:
             raise ErrorDeSubida(f"Bunny no respondió ({type(e).__name__})") from None
         finally:
@@ -99,7 +103,17 @@ class Bunny:
                 cliente.close()
         if respuesta.status_code == 401:
             raise ErrorDeSubida("Bunny rechazó la clave de la zona (401)")
+        return respuesta
+
+    def subir(self, pdf_path: Path, nombre: str) -> str:
+        respuesta = self._enviar("PUT", nombre, pdf_path.read_bytes())
         if not 200 <= respuesta.status_code < 300:
             raise ErrorDeSubida(f"Bunny respondió {respuesta.status_code} al subir la guía")
+        carpeta = _carpeta(self._carpeta)
         publica = "/".join(p for p in (self._url_publica, carpeta, nombre) if p)
         return quote(publica, safe=":/")
+
+    def borrar(self, nombre: str) -> None:
+        respuesta = self._enviar("DELETE", nombre)
+        if not 200 <= respuesta.status_code < 300 and respuesta.status_code != 404:
+            raise ErrorDeSubida(f"Bunny respondió {respuesta.status_code} al borrar el fichero")

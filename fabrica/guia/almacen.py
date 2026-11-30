@@ -1,12 +1,14 @@
 """Almacén donde se aloja la guía en PDF: interfaz común y selección por perfil.
 
 El perfil elige con `almacen_guias` en su `perfil.toml` ("bunny" o "drive"); las credenciales viven en
-el `env` del perfil. Sin almacén elegido no se sube nada y no es un error. Los mensajes de error dicen
+el `env` del perfil. Ambos se editan desde Ajustes del panel (`fabrica/guia/configuracion.py`). Sin almacén elegido no se sube nada y no es un error. Los mensajes de error dicen
 qué falta o qué falló, nunca el valor de una clave."""
 
 import re
 from pathlib import Path
 from typing import Protocol
+
+import httpx
 
 from fabrica.perfiles import ficha
 from fabrica.perfiles.claves import ajustes_de
@@ -31,6 +33,10 @@ class Almacen(Protocol):
         """Sube el PDF con ese nombre de fichero y devuelve su URL pública."""
         ...
 
+    def borrar(self, nombre: str) -> None:
+        """Borra del almacén el fichero con ese nombre (lo usa la prueba de conexión)."""
+        ...
+
 
 def comprobar_nombre(nombre: str) -> str:
     if not NOMBRE_VALIDO.match(nombre or ""):
@@ -47,16 +53,16 @@ def exigir(almacen: str, **valores: str) -> None:
         )
 
 
-def construir(nombre: str, a: Settings) -> Almacen:
+def construir(nombre: str, a: Settings, cliente: httpx.Client | None = None) -> Almacen:
     """El almacén `nombre` con la configuración de `a`; lanza `AlmacenIncompleto` si no basta."""
     if nombre == "bunny":
         from fabrica.guia.bunny import Bunny
 
-        return Bunny.desde_ajustes(a)
+        return Bunny.desde_ajustes(a, cliente)
     if nombre == "drive":
         from fabrica.guia.drive import Drive
 
-        return Drive.desde_ajustes(a)
+        return Drive.desde_ajustes(a, cliente)
     raise AlmacenIncompleto(
         f"almacen_guias debe ser uno de: {', '.join(ficha.ALMACENES_GUIAS)}, no {nombre!r}"
     )

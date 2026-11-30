@@ -175,3 +175,24 @@ class Drive:
             if self._cliente is None:
                 cliente.close()
         return f"https://drive.google.com/file/d/{identificador}/view"
+
+    def borrar(self, nombre: str) -> None:
+        comprobar_nombre(nombre)
+        cliente = self._cliente or httpx.Client(timeout=TIEMPO_ESPERA_S)
+        try:
+            cabeceras = {"Authorization": f"Bearer {self._token(cliente)}"}
+            identificador = self._existente(cliente, cabeceras, nombre)
+            if identificador is None:
+                return
+            respuesta = cliente.delete(
+                f"{URL_ARCHIVOS}/{identificador}",
+                params={"supportsAllDrives": "true"},
+                headers=cabeceras,
+            )
+            if not 200 <= respuesta.status_code < 300:
+                raise ErrorDeSubida(f"Drive respondió {respuesta.status_code} al borrar el fichero")
+        except httpx.HTTPError as e:
+            raise ErrorDeSubida(f"Google no respondió ({type(e).__name__})") from None
+        finally:
+            if self._cliente is None:
+                cliente.close()

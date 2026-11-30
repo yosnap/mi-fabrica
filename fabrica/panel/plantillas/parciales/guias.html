@@ -1,0 +1,55 @@
+{# «Guías en PDF» de Ajustes: elección de almacén y credenciales. Los secretos nunca se muestran. #}
+{% set g = v.guias %}
+{% set bunny = g.bunny or {} %}
+{% set drive = g.drive or {} %}
+<section aria-labelledby="t-guias">
+  <h2 id="t-guias">Guías en PDF</h2>
+  <p class="nota">Dónde se aloja la guía de cada entrega al aprobarla. Estos ajustes son de este perfil.</p>
+  {% if g.aviso %}<p class="aviso aviso-error" role="alert">{{ g.aviso }}</p>{% endif %}
+  {% if g.errores %}
+  <div class="aviso aviso-error" role="alert">
+    <p><strong>No se ha guardado nada:</strong></p>
+    <ul>{% for e in g.errores %}<li>{{ e }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+  {% if g.prueba %}
+  <p class="aviso {{ 'aviso-ok' if g.prueba.ok else 'aviso-error' }}" role="{{ 'status' if g.prueba.ok else 'alert' }}">{{ g.prueba.mensaje }}</p>
+  {% endif %}
+  <form method="post" action="{{ b }}/ajustes/guias" class="formulario" autocomplete="off">
+    <label for="guias-almacen">Almacén</label>
+    <select id="guias-almacen" name="almacen">
+      <option value="" {{ 'selected' if not g.almacen }}>Ninguno</option>
+      <option value="bunny" {{ 'selected' if g.almacen == 'bunny' }}>Bunny</option>
+      <option value="drive" {{ 'selected' if g.almacen == 'drive' }}>Google Drive</option>
+    </select>
+
+    <h3 style="grid-column: 1 / -1">Bunny Storage</h3>
+    <label for="bunny-zona">Zona</label>
+    <input id="bunny-zona" name="bunny_zona" value="{{ bunny.zona or '' }}">
+    <label for="bunny-clave">Clave de la zona</label>
+    <input id="bunny-clave" name="bunny_clave" type="password" autocomplete="new-password" placeholder="{{ 'configurada' if bunny.clave_definida else 'sin configurar' }}" aria-describedby="bunny-clave-ayuda">
+    <span></span><span id="bunny-clave-ayuda" class="nota">{{ 'Configurada. Déjala vacía para conservarla.' if bunny.clave_definida else 'Aún no hay clave.' }}</span>
+    <label for="bunny-url">URL pública</label>
+    <input id="bunny-url" name="bunny_url_publica" type="url" placeholder="https://mi-zona.b-cdn.net" value="{{ bunny.url_publica or '' }}">
+    <label for="bunny-region">Región (opcional)</label>
+    <input id="bunny-region" name="bunny_region" placeholder="ny, la..." value="{{ bunny.region or '' }}">
+    <label for="bunny-carpeta">Carpeta (opcional)</label>
+    <input id="bunny-carpeta" name="bunny_carpeta" value="{{ bunny.carpeta or '' }}">
+
+    <h3 style="grid-column: 1 / -1">Google Drive</h3>
+    <label for="drive-carpeta">Id de la carpeta</label>
+    <input id="drive-carpeta" name="drive_carpeta_id" value="{{ drive.carpeta_id or '' }}">
+    <label for="drive-json">JSON de la cuenta de servicio</label>
+    <textarea id="drive-json" name="drive_cuenta_json" rows="4" spellcheck="false" placeholder="{{ 'configurada' if drive.cuenta_definida else 'Pega aquí el contenido del JSON' }}" aria-describedby="drive-json-ayuda"></textarea>
+    <span></span><span id="drive-json-ayuda" class="nota">{{ 'Configurada. Déjalo vacío para conservarla.' if drive.cuenta_definida else 'Se guarda en la carpeta del perfil con permisos privados.' }}</span>
+    <label for="drive-ruta">o ruta del fichero</label>
+    <input id="drive-ruta" name="drive_cuenta_ruta" placeholder="/ruta/a/cuenta-servicio.json" value="{{ drive.cuenta_ruta or '' }}">
+
+    <button type="submit" class="boton">Guardar guías</button>
+  </form>
+  <form method="post" action="{{ b }}/ajustes/guias/probar">
+    <button type="submit" class="boton boton-suave">Probar conexión<span class="solo-lectores"> del almacén guardado</span></button>
+  </form>
+  <p class="nota">La prueba sube y borra un PDF diminuto con la configuración ya guardada. Guarda antes si has cambiado algo.</p>
+</section>
+
