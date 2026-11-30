@@ -44,6 +44,16 @@ def cargar_cuenta(ruta: str) -> dict:
     return datos
 
 
+def _json(respuesta: httpx.Response) -> dict:
+    try:
+        datos = respuesta.json()
+    except ValueError:
+        raise ErrorDeSubida(
+            f"Google devolvió una respuesta no válida ({respuesta.status_code})"
+        ) from None
+    return datos if isinstance(datos, dict) else {}
+
+
 class Drive:
     nombre = "drive"
 
@@ -81,10 +91,28 @@ class Drive:
                 "assertion": firmado,
             },
         )
-        token = respuesta.json().get("access_token") if respuesta.status_code == 200 else None
+        token = _json(respuesta).get("access_token") if respuesta.status_code == 200 else None
         if not token:
             raise ErrorDeSubida(f"Google rechazó la cuenta de servicio ({respuesta.status_code})")
         return token
+
+    def _existente(self, cliente: httpx.Client, cabeceras: dict, nombre: str) -> str | None:
+        """Id de un fichero ya subido con ese nombre en la carpeta (reintentos sin duplicar)."""
+        consulta = f"name='{nombre}' and '{self._carpeta_id}' in parents and trashed=false"
+        respuesta = cliente.get(
+            URL_ARCHIVOS,
+            params={
+                "q": consulta,
+                "fields": "files(id)",
+                "supportsAllDrives": "true",
+                "includeItemsFromAllDrives": "true",
+            },
+            headers=cabeceras,
+        )
+        if not 200 <= respuesta.status_code < 300:
+            raise ErrorDeSubida(f"Drive respondió {respuesta.status_code} al buscar la guía")
+        archivos = _json(respuesta).get("files") or []
+        return archivos[0].get("id") if archivos and isinstance(archivos[0], dict) else None
 
     def _subir_fichero(
         self, cliente: httpx.Client, cabeceras: dict, pdf: bytes, nombre: str
@@ -106,10 +134,20 @@ class Drive:
         )
         if not 200 <= respuesta.status_code < 300:
             raise ErrorDeSubida(f"Drive respondió {respuesta.status_code} al subir la guía")
-        identificador = respuesta.json().get("id")
+        identificador = _json(respuesta).get("id")
         if not identificador:
             raise ErrorDeSubida("Drive no devolvió el identificador del fichero")
         return identificador
+
+    def _borrar(self, cliente: httpx.Client, cabeceras: dict, identificador: str) -> None:
+        try:
+            cliente.delete(
+                f"{URL_ARCHIVOS}/{identificador}",
+                params={"supportsAllDrives": "true"},
+                headers=cabeceras,
+            )
+        except httpx.HTTPError:
+            pass  # best effort: el error que se informa es el del permiso
 
     def subir(self, pdf_path: Path, nombre: str) -> str:
         comprobar_nombre(nombre)
@@ -117,7 +155,8 @@ class Drive:
         cliente = self._cliente or httpx.Client(timeout=TIEMPO_ESPERA_S)
         try:
             cabeceras = {"Authorization": f"Bearer {self._token(cliente)}"}
-            identificador = self._subir_fichero(cliente, cabeceras, pdf, nombre)
+            previo = self._existente(cliente, cabeceras, nombre)
+            identificador = previo or self._subir_fichero(cliente, cabeceras, pdf, nombre)
             permiso = cliente.post(
                 f"{URL_ARCHIVOS}/{identificador}/permissions",
                 params={"supportsAllDrives": "true"},
@@ -125,6 +164,8 @@ class Drive:
                 json={"role": "reader", "type": "anyone"},
             )
             if not 200 <= permiso.status_code < 300:
+                if not previo:
+                    self._borrar(cliente, cabeceras, identificador)
                 raise ErrorDeSubida(
                     f"Drive no dejó la guía pública por enlace ({permiso.status_code})"
                 )
