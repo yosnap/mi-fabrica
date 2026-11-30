@@ -4,11 +4,17 @@ import json
 from decimal import Decimal
 from typing import Any
 
+from fabrica.estaciones.textos_redes import LIMITES
 from fabrica.estado.repositorio import ORDEN_GUION, lectura
 from fabrica.estado.valores import a_decimal, de_iso, de_json
 from fabrica.guia.cta import vista_previa
 
 POR_PAGINA = 25
+ESTADOS_APROBADA = (
+    "aprobada",
+    "publicando",
+    "publicada",
+)  # tras aprobar, la guía ya no está pendiente
 
 
 def _filas(sql: str, parametros: tuple = ()) -> list[tuple]:
@@ -123,7 +129,10 @@ def corrida(perfil: str, run_id: str) -> dict[str, Any] | None:
             (run_id,),
         )
         guia = filas("select almacen, url, error from guias_alojadas where run_id = ?", (run_id,))
-        guia_ficha = {"url": guia[0][1]} if guia else None
+        # Una entrega aprobada sin intento de subida se publica sin la línea de la guía.
+        guia_ficha = (
+            {"url": guia[0][1]} if guia else ({"url": None} if r[1] in ESTADOS_APROBADA else None)
+        )
         consumo = filas(
             "select estacion, modelo, count(*), coalesce(sum(tokens_entrada), 0),"
             " coalesce(sum(tokens_salida), 0), coalesce(sum(coste_usd), 0),"
@@ -154,7 +163,7 @@ def corrida(perfil: str, run_id: str) -> dict[str, Any] | None:
                 "red": f[0],
                 "formato": f[1],
                 "estado": f[2],
-                "texto": vista_previa(f[3], guia_ficha),
+                "texto": vista_previa(f[3], guia_ficha, LIMITES.get(f[0])),
                 "error": f[4],
             }
             for f in publicaciones
@@ -181,9 +190,10 @@ def archivo(perfil: str, run_id: str, archivo_id: int) -> tuple[str, str] | None
     return (filas[0][0], filas[0][1]) if filas else None
 
 
-def _texto_lista(texto: str | None, url: str | None, alojada: int) -> str:
+def _texto_lista(texto: str | None, url: str | None, alojada: int, aprobada: bool, red: str) -> str:
     """Inicio del texto tal como se publicará, con la guía resuelta, para la lista."""
-    return vista_previa(texto or "", {"url": url} if alojada else None)[:200]
+    guia = {"url": url} if alojada else ({"url": None} if aprobada else None)
+    return vista_previa(texto or "", guia, LIMITES.get(red))[:200]
 
 
 def publicaciones(
@@ -198,7 +208,8 @@ def publicaciones(
     filas = _filas(
         "select id, run_id, red, formato, estado, texto, publicado_en, error,"
         " (select url from guias_alojadas g where g.run_id = publicaciones.run_id),"
-        " exists (select 1 from guias_alojadas g where g.run_id = publicaciones.run_id)"
+        " exists (select 1 from guias_alojadas g where g.run_id = publicaciones.run_id),"
+        " (select estado from runs r where r.run_id = publicaciones.run_id)"
         f" from publicaciones {donde} order by id desc limit ? offset ?",
         (*par, POR_PAGINA, max(pagina - 1, 0) * POR_PAGINA),
     )
@@ -215,7 +226,12 @@ def publicaciones(
             dict(
                 zip(
                     claves,
-                    (*f[:5], _texto_lista(f[5], f[8], f[9]), de_iso(f[6]), f[7]),
+                    (
+                        *f[:5],
+                        _texto_lista(f[5], f[8], f[9], f[10] in ESTADOS_APROBADA, f[2]),
+                        de_iso(f[6]),
+                        f[7],
+                    ),
                     strict=True,
                 )
             )

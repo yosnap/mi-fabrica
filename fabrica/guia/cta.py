@@ -21,9 +21,10 @@ LINEA_INSTAGRAM = (
     "y te la paso por privado."
 )
 LINEA_ENLACE = f"Guía con todo esto: {MARCADOR_ENLACE}"
-ENLACE_ESTIMADO = 60  # caracteres que se reservan para la URL al ajustar el límite de una red
+ENLACE_ESTIMADO = 100  # caracteres que se reservan para la URL al ajustar el límite de una red
 PENDIENTE = "(enlace de la guía, se añade al aprobar)"
 _SOLO_ETIQUETAS = re.compile(r"(\s*#\w+)+\s*")
+_SOLO_ENLACE = re.compile(r"\s*https?://\S+\s*")
 
 
 def linea_de(red: str) -> str:
@@ -41,21 +42,31 @@ def _recortar(texto: str, hueco: int) -> str:
     return (partes[0].rstrip() if partes else "") + "…"
 
 
+def _separar_cola(texto: str) -> tuple[str, str]:
+    """(cuerpo, cola): la cola son las últimas líneas de hashtags o de enlace suelto, que no se tocan."""
+    lineas = texto.rstrip().split("\n")
+    corte = len(lineas)
+    while corte > 0 and (
+        _SOLO_ETIQUETAS.fullmatch(lineas[corte - 1]) or _SOLO_ENLACE.fullmatch(lineas[corte - 1])
+    ):
+        corte -= 1
+    return "\n".join(lineas[:corte]).rstrip(), "\n".join(lineas[corte:])
+
+
 def con_cta(red: str, texto: str, limite: int | None = None) -> str:
     """El texto con la línea de la guía de su red; si ya la lleva, no cambia.
 
-    En Instagram va antes de la última línea de hashtags. Con `limite`, el cuerpo se recorta para
-    que quepa la línea (con una URL estimada)."""
+    La línea va antes de la cola (hashtags o enlace del artículo), que se conserva intacta. Con
+    `limite`, se recorta el cuerpo para que quepan la cola y la línea (con una URL estimada)."""
     if tiene_cta(texto):
         return texto
     linea = linea_de(red)
+    cuerpo, cola = _separar_cola(texto)
     if limite:
         ocupa = len(linea) - len(MARCADOR_ENLACE) * (MARCADOR_ENLACE in linea) + ENLACE_ESTIMADO
-        texto = _recortar(texto, limite - ocupa - 2)
-    lineas = texto.rstrip().split("\n")
-    if red == "instagram" and lineas and _SOLO_ETIQUETAS.fullmatch(lineas[-1]):
-        return "\n".join([*lineas[:-1], "", linea, "", lineas[-1]]).lstrip("\n")
-    return f"{texto.rstrip()}\n\n{linea}"
+        cuerpo = _recortar(cuerpo, limite - ocupa - len(cola) - 4)
+    partes = [p for p in (cuerpo, linea, cola) if p]
+    return "\n\n".join(partes)
 
 
 def _quitar_lineas(texto: str) -> str:
@@ -63,20 +74,34 @@ def _quitar_lineas(texto: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lineas)).strip()
 
 
-def resolver(texto: str, url: str | None) -> str:
-    """Texto final: con URL se sustituyen los marcadores; sin ella se quita la línea de la guía."""
+def _ajustar_al_limite(texto: str, url: str, limite: int) -> str:
+    """Con la URL real, recorta el cuerpo (nunca la línea de la guía ni lo que va detrás) si pasa."""
+    exceso = len(texto.replace(MARCADOR_ENLACE, url).replace(MARCADOR_CTA, "")) - limite
+    if exceso <= 0:
+        return texto
+    lineas = texto.split("\n")
+    i = next(n for n, x in enumerate(lineas) if MARCADOR_ENLACE in x or MARCADOR_CTA in x)
+    cuerpo = "\n".join(lineas[:i]).rstrip()
+    resto = "\n".join(lineas[i:])
+    return "\n\n".join(p for p in (_recortar(cuerpo, len(cuerpo) - exceso - 2), resto) if p)
+
+
+def resolver(texto: str, url: str | None, limite: int | None = None) -> str:
+    """Texto final: con URL se sustituyen los marcadores (y se respeta `limite`); sin ella se quita la línea."""
     if not tiene_cta(texto):
         return texto
     if not url:
         return _quitar_lineas(texto)
+    if limite:
+        texto = _ajustar_al_limite(texto, url, limite)
     return texto.replace(MARCADOR_ENLACE, url).replace(MARCADOR_CTA, "")
 
 
-def vista_previa(texto: str, guia: dict | None) -> str:
+def vista_previa(texto: str, guia: dict | None, limite: int | None = None) -> str:
     """Lo que ve el panel: antes de aprobar (sin intento de subida) avisa de que el enlace llegará."""
     if guia is None:
         return texto.replace(MARCADOR_ENLACE, PENDIENTE).replace(MARCADOR_CTA, "")
-    return resolver(texto, guia.get("url"))
+    return resolver(texto, guia.get("url"), limite)
 
 
 def anadir_cta(run_id: str) -> None:
@@ -94,8 +119,10 @@ def anadir_cta(run_id: str) -> None:
 
 def resolver_todos(textos: dict[str, str], guia: dict | None) -> dict[str, str]:
     """Resuelve la línea de la guía de varios textos (red -> texto) con el enlace guardado."""
+    from fabrica.estaciones.textos_redes import LIMITES
+
     url = guia["url"] if guia else None
-    return {red: resolver(texto, url) for red, texto in textos.items()}
+    return {red: resolver(texto, url, LIMITES.get(red)) for red, texto in textos.items()}
 
 
 def para_aviso(textos: dict[str, str]) -> dict[str, str]:

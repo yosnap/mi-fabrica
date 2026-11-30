@@ -90,3 +90,48 @@ def test_la_lista_de_publicaciones_del_panel_no_enseña_marcadores(entrega):
     repo.guardar_guia_alojada(RUN, "bunny", url=URL)
     despues = {p["red"]: p["texto"] for p in consultas.publicaciones(perfil, None, 1)[0]}
     assert URL in despues["x"] and "{" not in despues["instagram"]
+
+
+ENLACE = "https://codeia.es/blog/un-articulo"
+
+
+def test_con_cta_conserva_el_enlace_del_articulo_al_recortar():
+    cuerpo = "palabra " * 60
+    texto = f"{cuerpo.strip()}\n{ENLACE}"
+    una = cta.con_cta("x", texto, 270)
+    assert una.endswith(ENLACE) and cta.MARCADOR_ENLACE in una
+    assert una.index(cta.MARCADOR_ENLACE) < una.index(ENLACE)
+    assert len(cta.resolver(una, "https://cdn.x/" + "a" * 60, 270)) <= 270
+
+
+def test_con_cta_conserva_hashtags_al_recortar_en_instagram():
+    texto = "palabra " * 400 + "\n\n#ia #agentes"
+    una = cta.con_cta("instagram", texto, 2000)
+    assert una.endswith("#ia #agentes")
+    assert len(cta.resolver(una, "https://x.y/z.pdf", 2000)) <= 2000
+
+
+@pytest.mark.parametrize("largo", [69, 120])
+def test_resolver_recorta_el_cuerpo_si_la_url_real_pasa_el_limite(largo):
+    url = "https://cdn.x/" + "a" * (largo - 14)
+    texto = cta.con_cta("facebook", "palabra " * 120 + f"\n{ENLACE}")  # sin recorte previo
+    final = cta.resolver(texto, url, 900)
+    assert len(final) <= 900 and final.endswith(ENLACE) and f"Guía con todo esto: {url}" in final
+
+
+def test_resolver_sin_limite_o_dentro_del_limite_no_toca_el_cuerpo():
+    texto = cta.con_cta("x", "Hola")
+    assert cta.resolver(texto, URL, 270) == f"Hola\n\nGuía con todo esto: {URL}"
+
+
+def test_entrega_aprobada_sin_guia_alojada_no_muestra_el_pendiente(entrega):
+    from fabrica.panel import consultas
+
+    cta.anadir_cta(RUN)
+    perfil = repo.perfil_de_run_id(RUN)
+    assert any(cta.PENDIENTE in p["texto"] for p in consultas.corrida(perfil, RUN)["publicaciones"])
+    repo.actualizar_estado(RUN, "aprobada", True)
+    textos = [p["texto"] for p in consultas.corrida(perfil, RUN)["publicaciones"]]
+    assert all(cta.PENDIENTE not in t and "{" not in t for t in textos)
+    lista = [p["texto"] for p in consultas.publicaciones(perfil, None, 1)[0]]
+    assert all(cta.PENDIENTE not in t and "{" not in t for t in lista)
