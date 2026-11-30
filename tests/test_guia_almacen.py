@@ -129,7 +129,13 @@ def _drive_falso(publica, respuestas=None):
             )
             assert reclamo["iss"] == "bot@proyecto.iam"
             return httpx.Response(respuestas.get("token", 200), json={"access_token": "tok"})
+        if ruta == "/drive/v3/files" and p.method == "GET":
+            return httpx.Response(200, json={"files": respuestas.get("existentes", [])})
+        if ruta == "/drive/v3/files/ID123" and p.method == "DELETE":
+            return httpx.Response(204)
         if ruta == "/upload/drive/v3/files":
+            if respuestas.get("subida_no_json"):
+                return httpx.Response(200, content=b"<html>no json</html>")
             return httpx.Response(respuestas.get("subida", 200), json={"id": "ID123"})
         if ruta == "/drive/v3/files/ID123/permissions":
             return httpx.Response(respuestas.get("permiso", 200), json={})
@@ -144,7 +150,10 @@ def test_drive_sube_da_permiso_por_enlace_y_devuelve_el_enlace(cuenta, pdf):
     cliente, vistas = _drive_falso(publica)
     url = Drive.desde_ajustes(a, cliente).subir(pdf, "a-guia.pdf")
     assert url == "https://drive.google.com/file/d/ID123/view"
-    _token, subida, permiso = vistas
+    _token, busqueda, subida, permiso = vistas
+    assert (
+        "name='a-guia.pdf' and 'CARPETA' in parents and trashed=false" == busqueda.url.params["q"]
+    )
     assert subida.headers["Authorization"] == "Bearer tok"
     assert b'"parents": ["CARPETA"]' in subida.content and b"%PDF-1.7" in subida.content
     assert b'"name": "a-guia.pdf"' in subida.content
@@ -220,3 +229,43 @@ def test_un_almacen_desconocido_en_la_ficha_es_ficha_invalida():
     _configurar_perfil("s3")
     with pytest.raises(ficha.FichaInvalida, match="almacen_guias"):
         ficha.cargar("prueba")
+
+
+def test_drive_con_respuesta_que_no_es_json_lanza_error_de_subida(cuenta, pdf):
+    ruta, publica, _ = cuenta
+    a = Settings(_env_file=None, drive_cuenta_servicio=str(ruta), drive_carpeta_id="C")
+    cliente, _ = _drive_falso(publica, {"subida_no_json": True})
+    with pytest.raises(almacen.ErrorDeSubida, match="no válida"):
+        Drive.desde_ajustes(a, cliente).subir(pdf, "g.pdf")
+
+
+def test_drive_borra_el_fichero_si_falla_el_permiso(cuenta, pdf):
+    ruta, publica, _ = cuenta
+    a = Settings(_env_file=None, drive_cuenta_servicio=str(ruta), drive_carpeta_id="C")
+    cliente, vistas = _drive_falso(publica, {"permiso": 403})
+    with pytest.raises(almacen.ErrorDeSubida, match="pública por enlace"):
+        Drive.desde_ajustes(a, cliente).subir(pdf, "g.pdf")
+    assert [v.method for v in vistas][-1] == "DELETE"
+    assert vistas[-1].url.path == "/drive/v3/files/ID123"
+
+
+def test_drive_reutiliza_el_fichero_existente_sin_subir_otro(cuenta, pdf):
+    ruta, publica, _ = cuenta
+    a = Settings(_env_file=None, drive_cuenta_servicio=str(ruta), drive_carpeta_id="C")
+    cliente, vistas = _drive_falso(publica, {"existentes": [{"id": "ID123"}]})
+    url = Drive.desde_ajustes(a, cliente).subir(pdf, "g.pdf")
+    assert url == "https://drive.google.com/file/d/ID123/view"
+    assert not any(v.url.path == "/upload/drive/v3/files" for v in vistas)
+
+
+@pytest.mark.parametrize("publica", ["http://cdn.x", "cdn.x", "ftp://cdn.x"])
+def test_bunny_exige_https_en_la_url_publica_sin_mostrar_secretos(publica):
+    a = Settings(
+        _env_file=None,
+        bunny_storage_clave="k-secreta",
+        bunny_storage_zona="z",
+        bunny_url_publica=publica,
+    )
+    with pytest.raises(almacen.AlmacenIncompleto, match="https://") as e:
+        Bunny.desde_ajustes(a)
+    assert "k-secreta" not in str(e.value)
