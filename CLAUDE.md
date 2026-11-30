@@ -186,7 +186,7 @@ Se concreta en la capa 3 (Entornos y base de datos). Mínimos comunes:
   - Todo se ejecuta con `uv run` (nunca `pip` ni entorno sin gestionar).
   - `uv run ruff check .` y `uv run ruff format --check .` limpios antes de commitear.
   - `uv run pytest -q` en verde; los tests usan bases temporales, jamás la base real.
-  - Migraciones SQL numeradas (`migraciones/`), con copia previa de la base antes de aplicarlas.
+  - Migraciones SQLite numeradas en `fabrica/estado/migraciones.py` (las SQL de `migraciones/postgres_historico/` son solo históricas), con copia previa de la base antes de aplicarlas.
   - Autoescape de Jinja siempre activo; nunca `|safe` con datos que no sean propios.
   - Rutas POST protegidas con el filtro de origen del panel (`fabrica/panel/app.py`).
   - Ficheros de menos de 1000 líneas: se fragmentan en módulos o parciales más pequeños.
