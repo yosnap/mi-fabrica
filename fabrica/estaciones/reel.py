@@ -11,12 +11,13 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from fabrica import perfil as ficha_perfil
 from fabrica.calidad import hechos as calidad_hechos
 from fabrica.calidad import herramientas as calidad_herramientas
 from fabrica.calidad.exigencia import exigir
 from fabrica.estaciones.articulo import bloque_articulo, instruccion_caso_practico
 from fabrica.estilo import bloque_estilo
-from fabrica.ideas.catalogo import NO_DESCARGABLE, herramientas_propias
+from fabrica.ideas.catalogo import NO_DESCARGABLE, Herramienta, herramientas_propias
 from fabrica.llm.clientes import ClienteLLM
 from fabrica.marca import WEB
 from fabrica.perfil import PERFIL
@@ -40,8 +41,11 @@ ELEMENTOS = {
     "pasos": (1, 3),
     "cifra": (0, 0),
     "nombres": (2, 4),
+    "interfaz": (2, 4),
     "cierre": (0, 0),
 }
+TIPOS_UI = ("calendario", "panel", "terminal", "chat")
+FILTRO = (1, 3)  # elementos de cada columna «es para ti» / «no es para ti»
 # Largo máximo en caracteres de cada texto en pantalla: por encima no cabe o no da tiempo a leerlo.
 LARGO = {
     "rotulo": 32,
@@ -51,6 +55,8 @@ LARGO = {
     "elemento": 48,
     "detalle": 16,
     "etiqueta": 12,
+    "herramienta": 24,
+    "publico": 40,
 }
 LARGO_CIFRA = 4
 
@@ -76,7 +82,9 @@ class Elemento(BaseModel):
 
 
 class Escena(BaseModel):
-    tipo: Literal["gancho", "titular", "lista", "tarjetas", "pasos", "cifra", "nombres", "cierre"]
+    tipo: Literal[
+        "gancho", "titular", "lista", "tarjetas", "pasos", "cifra", "nombres", "interfaz", "cierre"
+    ]
     rotulo: str = Field(default="", description="Antetítulo corto en mayúsculas («QUÉ ES»)")
     titular: str = Field(
         default="",
@@ -87,6 +95,17 @@ class Escena(BaseModel):
     nota: str = Field(default="", description="Línea de apoyo bajo el titular o los elementos")
     sello: str = Field(
         default="", description="Solo en «pasos»: aviso rotundo de dos o tres palabras"
+    )
+    ui: Literal["calendario", "panel", "terminal", "chat"] = Field(
+        default="panel", description="Solo en «interfaz»: qué tarjeta de pantalla se dibuja"
+    )
+    para_ti: list[str] = Field(
+        default_factory=list,
+        description="Solo en «cierre»: de 1 a 3 frases cortas de quien sí saca partido a la idea",
+    )
+    no_para_ti: list[str] = Field(
+        default_factory=list,
+        description="Solo en «cierre»: de 1 a 3 frases cortas de quien no lo necesita todavía",
     )
     texto: str = Field(description="Lo que dice la voz mientras se ve esta escena")
 
@@ -100,6 +119,15 @@ class TextoReel(BaseModel):
         default_factory=list,
         description="Tres ganchos distintos de apertura (pregunta, dato que sorprende, afirmación que "
         "rompe una creencia); el título es el mejor de los tres, copiado tal cual",
+    )
+    herramienta: str = Field(
+        default="",
+        description="Nombre de la skill o herramienta que se destaca («usando esta skill hacemos "
+        "esto»), tal cual lo dice el guion; vacío si el reel no gira sobre ninguna",
+    )
+    publico: str = Field(
+        default="",
+        description="Lo fija el perfil, no el modelo: déjalo vacío",
     )
     escenas: list[Escena] = Field(
         default_factory=list,
@@ -136,6 +164,7 @@ def _largos(n: int, e: Escena) -> list[str]:
     campos = [("rotulo", e.rotulo), ("nota", e.nota), ("sello", e.sello)]
     if e.tipo != "cifra":
         campos.append(("titular", e.titular))
+    campos += [("elemento", f) for f in (*e.para_ti, *e.no_para_ti)]
     for el in e.elementos:
         campos += [("elemento", el.texto), ("detalle", el.detalle), ("etiqueta", el.etiqueta)]
     return [
@@ -162,6 +191,15 @@ def _revisar_escena(n: int, e: Escena, estricto: bool) -> list[str]:
         )
     if e.tipo == "tarjetas" and any(not el.etiqueta.strip() for el in e.elementos):
         problemas.append(f"Escena {n} (tarjetas): cada tarjeta necesita su etiqueta.")
+    if e.tipo == "cierre":
+        for nombre, columna in (("para_ti", e.para_ti), ("no_para_ti", e.no_para_ti)):
+            if not FILTRO[0] <= len(columna) <= FILTRO[1]:
+                problemas.append(
+                    f"Escena {n} (cierre): «{nombre}» lleva entre {FILTRO[0]} y {FILTRO[1]} "
+                    f"frases; tiene {len(columna)}."
+                )
+    elif e.para_ti or e.no_para_ti:
+        problemas.append(f"Escena {n} ({e.tipo}): «para_ti» y «no_para_ti» solo van en el cierre.")
     desde = 0
     # Sin el modo estricto no se exige: el montaje reparte por la escena lo que no encuentre.
     for el in e.elementos if estricto else []:
@@ -173,6 +211,24 @@ def _revisar_escena(n: int, e: Escena, estricto: bool) -> list[str]:
             )
         else:
             desde = pos + 1
+    return problemas
+
+
+def _revisar_destacados(t: TextoReel) -> list[str]:
+    problemas = []
+    herramienta = t.herramienta.strip()
+    if len(herramienta) > LARGO["herramienta"]:
+        problemas.append(f"La herramienta destacada pasa de {LARGO['herramienta']} caracteres.")
+    elif herramienta and not (
+        calidad_herramientas.nombradas(herramienta, herramientas_propias())
+        or calidad_herramientas.nombradas(texto_hablado(t), [Herramienta(herramienta, "")])
+    ):
+        problemas.append(
+            f"La herramienta «{herramienta}» debe ser una de las herramientas propias o decirse "
+            "tal cual en el texto hablado."
+        )
+    if len(t.publico) > LARGO["publico"]:
+        problemas.append(f"La etiqueta de público pasa de {LARGO['publico']} caracteres.")
     return problemas
 
 
@@ -212,6 +268,9 @@ def revisar(t: TextoReel, estricto: bool = True) -> list[str]:
         problemas.append("La última escena, y solo ella, es de tipo «cierre».")
     if "pasos" not in tipos:
         problemas.append("Falta el caso práctico: al menos una escena de tipo «pasos».")
+    problemas += _revisar_destacados(t)
+    if t.herramienta.strip() and "interfaz" not in tipos:
+        problemas.append("Si destacas una herramienta, una escena «interfaz» tiene que mostrarla.")
     for n, e in enumerate(t.escenas, 1):
         problemas += _revisar_escena(n, e, estricto)
     palabras = len(texto_hablado(t).split())
@@ -234,6 +293,11 @@ def revisar(t: TextoReel, estricto: bool = True) -> list[str]:
     if t.escenas and WEB not in t.escenas[-1].texto.lower():
         problemas.append(f"La última escena debe invitar a la comunidad con {WEB}.")
     return problemas
+
+
+def _con_publico(t: TextoReel) -> TextoReel:
+    """La etiqueta de público es fija por perfil: nunca la elige el modelo."""
+    return t.model_copy(update={"publico": ficha_perfil.PUBLICO})
 
 
 def _problemas(
@@ -356,10 +420,20 @@ def redactar_reel(
         "siguiente); nota y sello opcionales. El caso práctico ocupa una o dos escenas de pasos.\n"
         "- cifra: rótulo, un número o palabra muy corta en grande (el titular) y la nota debajo.\n"
         "- nombres: rótulo, titular y de 2 a 4 nombres propios (herramientas).\n"
-        "- cierre: la última; solo lleva el texto de la invitación.\n"
+        "- interfaz: rótulo, titular y de 2 a 4 filas (elementos) dentro de una tarjeta de pantalla; "
+        "«ui» elige cuál: calendario (citas), panel (métricas), terminal (órdenes; la primera fila "
+        "es la orden con la herramienta) o chat (mensajes). Úsala al menos una vez para que se vea "
+        "la herramienta trabajando.\n"
+        "- cierre: la última; el texto es la invitación y lleva además «para_ti» y «no_para_ti», "
+        "de 1 a 3 frases cortas cada una (quién saca partido a la idea y quién no lo necesita "
+        "todavía), sin tono de reproche.\n"
         "En cada elemento, «cuando» son una o dos palabras seguidas copiadas tal cual del texto de "
         "su escena: el elemento aparece al decirlas, así que van en el mismo orden que los "
-        "elementos. Rodea con asteriscos la palabra clave de cada titular.\n\n"
+        "elementos. Rodea con asteriscos la palabra clave de cada titular. Cada escena debe "
+        "sostener una sola idea de unos 3 a 4 segundos de voz.\n"
+        "Si el reel enseña a usar una skill o herramienta concreta, rellena «herramienta» con su "
+        "nombre tal cual lo dice el guion («usando esta skill hacemos esto»); si no, déjalo vacío. "
+        "Deja «publico» vacío: lo pone el perfil.\n\n"
         "Ritmo para la voz: escribe como se habla, no como se escribe. Frases cortas, de 6 a 15 "
         "palabras, una idea por frase, con algún punto y aparte que deje respirar; alterna alguna "
         "frase muy corta («Pasa más de lo que crees.») con otras más largas. El ritmo lo marcan "
@@ -372,7 +446,7 @@ def redactar_reel(
         "voz alta." + instruccion_caso_practico(articulo)
     )
     revisor = modelo_revision or modelo
-    texto = llm.estructurado(base, TextoReel, modelo, max_tokens=4000)
+    texto = _con_publico(llm.estructurado(base, TextoReel, modelo, max_tokens=4000))
     problemas = _problemas(llm, revisor, texto, hechos)
     if problemas:
         log.warning("Texto del reel con problemas, se reintenta: %s", problemas)
@@ -385,6 +459,6 @@ def redactar_reel(
             max_tokens=4000,
         )
         # Tras el reintento se arregla lo que tiene arreglo y solo tumba el reel lo que no lo tiene.
-        texto = acotar(texto)
+        texto = acotar(_con_publico(texto))
         exigir("El texto del reel", _problemas(llm, revisor, texto, hechos, estricto=False))
     return texto
