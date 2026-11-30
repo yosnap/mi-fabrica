@@ -29,10 +29,12 @@ def publicar_reel(
     destinos: Destinos,
     registrar: Callable[[dict], None] | None = None,
     antes_de_enviar: Callable[[str], None] | None = None,
+    formato: str = "reel",
 ) -> list[dict]:
     """Un post de vídeo por red; el vídeo se sube una sola vez. Un fallo en una red no impide las demás."""
     resultados: list[dict] = []
     token: str | None = None
+    extra = {} if formato == "reel" else {"formato": formato}  # el reel es el valor por defecto
     for red, cuentas in destinos.items():
         if red not in textos:
             continue
@@ -44,7 +46,9 @@ def publicar_reel(
             if antes_de_enviar:
                 antes_de_enviar(red)
             creando = True
-            r = sb.crear_post(ids_cuentas, textos[red], publicar_en, [token], None, borrador)
+            r = sb.crear_post(
+                ids_cuentas, textos[red], publicar_en, [token], None, borrador, **extra
+            )
             resultado = {"red": red, "ok": True, "ids": ids_de_respuesta(r), "respuesta": r}
         except Exception as e:  # noqa: BLE001 - una red no tumba a las demás
             incierta = creando and isinstance(e, ERRORES_INCIERTOS)

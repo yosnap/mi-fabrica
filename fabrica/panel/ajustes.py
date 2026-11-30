@@ -239,7 +239,17 @@ def crear_router(plantillas: Jinja2Templates, op: OperacionesAjustes) -> APIRout
             datos = await run_in_threadpool(op.leer, perfil)
             error = None
             if guias and datos is not None:
-                datos["guias"] = {**datos.get("guias", {}), **guias}
+                base = datos.get("guias", {})
+                datos["guias"] = {
+                    **base,
+                    **guias,
+                    # Los indicadores de secreto definido vienen del perfil, no del formulario.
+                    **{
+                        k: {**base.get(k, {}), **guias[k]}
+                        for k in ("bunny", "drive")
+                        if isinstance(guias.get(k), dict)
+                    },
+                }
             if publicacion and datos is not None:
                 datos["publicacion"] = {**datos.get("publicacion", {}), **publicacion}
         except Exception as e:  # noqa: BLE001

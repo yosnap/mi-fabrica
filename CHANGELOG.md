@@ -1,5 +1,15 @@
 # Cambios
 
+## 0.27.1 (30/11/2026)
+
+- Un formulario de Guías o de Servicio de publicación que supera el límite de tamaño (64 KB y 16 KB) ya no se toma por
+  vacío: se registra el rechazo (ruta y tamaño, sin contenido), se responde 413 con el mensaje «El formulario es
+  demasiado grande» y no se toca la configuración guardada.
+- Tras un error de validación en Guías, la página conserva que la clave de Bunny o la cuenta de Drive ya estaban
+  configuradas, en lugar de decir «Aún no hay clave».
+- La subida a Linkpost da un error claro cuando la respuesta de `/uploads` no trae `id` o `upload_url`.
+- Los shorts piden el formato `short` en YouTube cuando la cuenta de Linkpost lo admite; reel y carrusel no cambian.
+
 ## 0.27.0 (30/11/2026)
 
 - Linkpost como servicio de publicación alternativo a SocialBu, elegible por perfil. Se elige en Ajustes

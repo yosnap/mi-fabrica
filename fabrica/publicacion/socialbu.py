@@ -102,6 +102,7 @@ class SocialBu:
         adjuntos: list[str] | None = None,
         opciones: dict | None = None,
         borrador: bool = True,
+        formato: str = "reel",  # SocialBu no distingue reel de short
     ) -> dict:
         """Crea un post (borrador por defecto). `publicar_en` debe llevar zona horaria; se envía en UTC."""
         if publicar_en.tzinfo is None:
