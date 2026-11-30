@@ -1,5 +1,18 @@
 # Cambios
 
+## 0.25.0 (30/11/2026)
+
+- Panel: «Corridas» pasa a llamarse «Entregas». Las rutas son `/p/<perfil>/entregas/...` y las antiguas `/corridas/...`
+  redirigen (301 en GET, 308 en POST) conservando la consulta. La base y la línea de comandos no cambian.
+- La guía en PDF se hojea dentro de la ficha (antes se forzaba la descarga) con un botón de descarga explícita; el PDF se
+  sirve con una política de seguridad propia que solo permite enmarcarlo en el panel.
+- Vista previa por red: maquetas propias de X, Instagram, Facebook, LinkedIn, YouTube y TikTok con el texto, la imagen o
+  el reel, sin recursos externos y con la advertencia de que es una aproximación.
+- Coste detallado por estación en la ficha: peticiones, modelos, tokens de entrada y salida y coste, con el total y la
+  marca de dato parcial o ausente para no confundir un nulo con un cero. En pantallas estrechas la tabla se apila.
+- Rediseño de la guía en PDF: portada con fecha, perfil e índice, folios, retícula y escala tipográfica.
+- La ficha se organiza como mesa de revisión, con foco visible y tablas legibles en el móvil.
+
 ## 0.24.0 (29/11/2026)
 
 - La fábrica usa SQLite como única base: `~/.config/mi-fabrica/fabrica.sqlite` para los datos y `dbos.sqlite` para el
