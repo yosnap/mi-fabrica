@@ -57,16 +57,21 @@ def alojar_guia(run_id: str) -> str | None:
         url = almacenes.construir(nombre, ajustes_de(perfil)).subir(
             pdf, _nombre_en_almacen(run_id, pdf)
         )
-    except (
-        almacenes.AlmacenIncompleto,
-        almacenes.ErrorDeSubida,
-        ClavesInvalidas,
-        FichaInvalida,
-        OSError,
-    ) as e:
-        # Los mensajes de estas excepciones están escritos sin valores de claves.
+    except (almacenes.AlmacenIncompleto, almacenes.ErrorDeSubida) as e:
+        # Los mensajes propios nombran la variable que falta, nunca valores de claves.
         log.warning("La guía de %s no se ha subido: %s", run_id, e)
         repo.guardar_guia_alojada(run_id, nombre or "sin_elegir", error=str(e))
+        return None
+    except (ClavesInvalidas, FichaInvalida, OSError) as e:
+        # Estos mensajes pueden llevar rutas locales: en la base solo un texto genérico.
+        log.warning("La guía de %s no se ha subido: %s", run_id, e)
+        if isinstance(e, OSError):
+            general = "no se pudo leer un fichero necesario para subir la guía"
+        elif isinstance(e, FichaInvalida):
+            general = "la ficha del perfil no es válida"
+        else:
+            general = "no se pudo leer la configuración del perfil"
+        repo.guardar_guia_alojada(run_id, nombre or "sin_elegir", error=general)
         return None
     repo.guardar_guia_alojada(run_id, nombre, url=url)
     return url

@@ -133,3 +133,25 @@ def test_una_url_guardada_no_se_pisa_con_un_error_posterior(entrega):
     repo.guardar_guia_alojada(RUN, "bunny", url="https://cdn.x/a.pdf")
     repo.guardar_guia_alojada(RUN, "bunny", error="otro")
     assert repo.guia_alojada(RUN)["url"] == "https://cdn.x/a.pdf"
+
+
+@pytest.mark.parametrize(
+    ("fallo", "texto"),
+    [
+        (OSError("/Users/paulo/secreto/env"), "fichero necesario"),
+        (alojar.FichaInvalida("/Users/paulo/perfil.toml roto"), "ficha del perfil"),
+        (alojar.ClavesInvalidas("/Users/paulo/env permisos"), "configuración del perfil"),
+    ],
+)
+def test_los_fallos_con_rutas_locales_se_guardan_con_mensaje_generico(
+    entrega, monkeypatch, fallo, texto
+):
+    _perfil("bunny")
+
+    def construye(n, a):
+        raise fallo
+
+    monkeypatch.setattr(almacen, "construir", construye)
+    assert alojar.alojar_al_aprobar(RUN) is None
+    error = repo.guia_alojada(RUN)["error"]
+    assert texto in error and "/Users" not in error
