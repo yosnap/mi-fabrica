@@ -23,6 +23,13 @@ CLAVES: dict[str, str] = {
     "SOCIALBU_API_KEY": "socialbu_api_key",
     "ELEVENLABS_API_KEY": "elevenlabs_api_key",
     "ELEVENLABS_VOICE_ID": "elevenlabs_voice_id",
+    "BUNNY_STORAGE_CLAVE": "bunny_storage_clave",
+    "BUNNY_STORAGE_ZONA": "bunny_storage_zona",
+    "BUNNY_STORAGE_REGION": "bunny_storage_region",
+    "BUNNY_STORAGE_CARPETA": "bunny_storage_carpeta",
+    "BUNNY_URL_PUBLICA": "bunny_url_publica",
+    "DRIVE_CUENTA_SERVICIO": "drive_cuenta_servicio",
+    "DRIVE_CARPETA_ID": "drive_carpeta_id",
 }
 NOMBRE_FICHERO = "env"
 _IDENTIFICADOR = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
