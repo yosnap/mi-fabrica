@@ -691,3 +691,30 @@ def test_un_post_a_la_ruta_antigua_se_redirige_conservando_el_metodo(f):
     )
     assert r.status_code == 308
     assert r.headers["location"] == f"/p/prueba/entregas/{RUN}/decision/aprobado"
+
+
+def _ficha_con_guia(f, guia, estado="aprobada"):
+    f.detalles[RUN] = lambda: detalle(estado, guia_alojada=guia)
+    return f.cliente().get(f"/p/prueba/entregas/{RUN}").text
+
+
+def test_la_ficha_muestra_el_enlace_publico_de_la_guia(f):
+    html = _ficha_con_guia(f, {"almacen": "bunny", "url": "https://cdn.x/g.pdf", "error": None})
+    assert 'href="https://cdn.x/g.pdf"' in html and "Guía publicada en bunny" in html
+
+
+def test_la_ficha_no_enlaza_urls_que_no_son_https(f):
+    html = _ficha_con_guia(f, {"almacen": "bunny", "url": "javascript:alert(1)", "error": None})
+    assert "javascript:alert(1)" not in html
+
+
+def test_la_ficha_avisa_del_fallo_o_de_la_configuracion_que_falta(f):
+    html = _ficha_con_guia(
+        f, {"almacen": "bunny", "url": None, "error": "le falta BUNNY_STORAGE_ZONA <b>"}
+    )
+    assert "La guía no se ha subido a bunny" in html and "BUNNY_STORAGE_ZONA &lt;b&gt;" in html
+
+
+def test_la_ficha_aprobada_sin_almacen_lo_dice(f):
+    assert "no tiene almacén de guías" in _ficha_con_guia(f, None)
+    assert "no tiene almacén de guías" not in _ficha_con_guia(f, None, "esperando_aprobacion")

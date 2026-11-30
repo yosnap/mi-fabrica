@@ -4,10 +4,17 @@ import json
 from decimal import Decimal
 from typing import Any
 
+from fabrica.estaciones.textos_redes import LIMITES
 from fabrica.estado.repositorio import ORDEN_GUION, lectura
 from fabrica.estado.valores import a_decimal, de_iso, de_json
+from fabrica.guia.cta import vista_previa
 
 POR_PAGINA = 25
+ESTADOS_APROBADA = (
+    "aprobada",
+    "publicando",
+    "publicada",
+)  # tras aprobar, la guía ya no está pendiente
 
 
 def _filas(sql: str, parametros: tuple = ()) -> list[tuple]:
@@ -121,6 +128,11 @@ def corrida(perfil: str, run_id: str) -> dict[str, Any] | None:
             " where run_id = ? order by decidido_en",
             (run_id,),
         )
+        guia = filas("select almacen, url, error from guias_alojadas where run_id = ?", (run_id,))
+        # Una entrega aprobada sin intento de subida se publica sin la línea de la guía.
+        guia_ficha = (
+            {"url": guia[0][1]} if guia else ({"url": None} if r[1] in ESTADOS_APROBADA else None)
+        )
         consumo = filas(
             "select estacion, modelo, count(*), coalesce(sum(tokens_entrada), 0),"
             " coalesce(sum(tokens_salida), 0), coalesce(sum(coste_usd), 0),"
@@ -147,7 +159,13 @@ def corrida(perfil: str, run_id: str) -> dict[str, Any] | None:
             else None
         ),
         "publicaciones": [
-            {"red": f[0], "formato": f[1], "estado": f[2], "texto": f[3], "error": f[4]}
+            {
+                "red": f[0],
+                "formato": f[1],
+                "estado": f[2],
+                "texto": vista_previa(f[3], guia_ficha, LIMITES.get(f[0])),
+                "error": f[4],
+            }
             for f in publicaciones
         ],
         "archivos": [{"id": f[0], "tipo": f[1], "ruta": f[2], "bytes": f[3]} for f in archivos],
@@ -155,6 +173,9 @@ def corrida(perfil: str, run_id: str) -> dict[str, Any] | None:
             {"decision": f[0], "canal": f[1], "por": f[2], "cuando": de_iso(f[3])}
             for f in aprobaciones
         ],
+        "guia_alojada": (
+            {"almacen": guia[0][0], "url": guia[0][1], "error": guia[0][2]} if guia else None
+        ),
         "costes": _por_estacion(consumo),
     }
 
@@ -169,6 +190,12 @@ def archivo(perfil: str, run_id: str, archivo_id: int) -> tuple[str, str] | None
     return (filas[0][0], filas[0][1]) if filas else None
 
 
+def _texto_lista(texto: str | None, url: str | None, alojada: int, aprobada: bool, red: str) -> str:
+    """Inicio del texto tal como se publicará, con la guía resuelta, para la lista."""
+    guia = {"url": url} if alojada else ({"url": None} if aprobada else None)
+    return vista_previa(texto or "", guia, LIMITES.get(red))[:200]
+
+
 def publicaciones(
     perfil: str, estado: str | None, pagina: int
 ) -> tuple[list[dict], int, dict[str, int]]:
@@ -179,7 +206,10 @@ def publicaciones(
         else ("where perfil = ?", (perfil,))
     )
     filas = _filas(
-        "select id, run_id, red, formato, estado, substr(texto, 1, 200), publicado_en, error"
+        "select id, run_id, red, formato, estado, texto, publicado_en, error,"
+        " (select url from guias_alojadas g where g.run_id = publicaciones.run_id),"
+        " exists (select 1 from guias_alojadas g where g.run_id = publicaciones.run_id),"
+        " (select estado from runs r where r.run_id = publicaciones.run_id)"
         f" from publicaciones {donde} order by id desc limit ? offset ?",
         (*par, POR_PAGINA, max(pagina - 1, 0) * POR_PAGINA),
     )
@@ -192,7 +222,21 @@ def publicaciones(
     )
     claves = ("id", "run_id", "red", "formato", "estado", "texto", "publicado", "error")
     return (
-        [dict(zip(claves, (*f[:6], de_iso(f[6]), f[7]), strict=True)) for f in filas],
+        [
+            dict(
+                zip(
+                    claves,
+                    (
+                        *f[:5],
+                        _texto_lista(f[5], f[8], f[9], f[10] in ESTADOS_APROBADA, f[2]),
+                        de_iso(f[6]),
+                        f[7],
+                    ),
+                    strict=True,
+                )
+            )
+            for f in filas
+        ],
         int(total),
         {k: int(v) for k, v in por_estado.items()},
     )

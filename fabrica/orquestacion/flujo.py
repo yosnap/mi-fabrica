@@ -22,6 +22,8 @@ from fabrica.estaciones.miniatura import redactar_miniaturas
 from fabrica.estaciones.textos_redes import redactar_textos
 from fabrica.estado import repositorio as repo
 from fabrica.fuentes import cerebro
+from fabrica.guia import cta as cta_guia
+from fabrica.guia.alojar import alojar_al_aprobar
 from fabrica.ideas import repositorio as ideas_repo
 from fabrica.ideas.angulo import desde_idea
 from fabrica.llm.clientes import crear_cliente
@@ -372,9 +374,16 @@ def _resumen_envio(resultados: list[dict], en_vuelo: dict[str, str | None]) -> d
     }
 
 
+def _pendientes(run_id: str, formato: str) -> dict[str, str]:
+    """Textos por enviar con la línea de la guía resuelta (enlace guardado o línea quitada)."""
+    return cta_guia.resolver_todos(
+        repo.publicaciones_pendientes(run_id, formato), repo.guia_alojada(run_id)
+    )
+
+
 def _enviar_carrusel(run_id: str, titulo: str, ajustes, publicar_en: datetime) -> dict:
     en_vuelo = list(repo.publicaciones_en_vuelo(run_id, "carrusel"))
-    pendientes = repo.publicaciones_pendientes(run_id, "carrusel")
+    pendientes = _pendientes(run_id, "carrusel")
     if not pendientes:
         return {"modo": MODO_ENVIO, "ok": [], "fallidas": {}, "inciertas": en_vuelo}
     perfil = perfil_de_run_id(run_id)
@@ -405,7 +414,7 @@ def enviar_reel(
     formato: str = "reel",
 ) -> dict | None:
     """Envía el vídeo (reel o short) a SocialBu como borrador si hay uno pendiente; None si no hay nada."""
-    pendientes = repo.publicaciones_pendientes(run_id, formato)
+    pendientes = _pendientes(run_id, formato)
     en_vuelo = list(repo.publicaciones_en_vuelo(run_id, formato))
     if not pendientes and not en_vuelo:
         return None
@@ -608,6 +617,18 @@ def guardar_aprobacion(run_id: str, decision: str, canal: str, por: str | None) 
     repo.registrar_aprobacion(run_id, decision, canal, por)
 
 
+@DBOS.step()
+def alojar_guia_aprobada(run_id: str) -> str | None:
+    """Sube la guía al almacén del perfil. Sin reintentos de DBOS y sin lanzar: el fallo queda anotado."""
+    return alojar_al_aprobar(run_id)
+
+
+@DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=5)
+def anadir_cta_guia(run_id: str) -> None:
+    """Añade a los textos pendientes la línea de la guía de su red (comenta GUÍA o enlace)."""
+    cta_guia.anadir_cta(run_id)
+
+
 @DBOS.step(retries_allowed=True, max_attempts=5, interval_seconds=5, backoff_rate=2)
 def descartar_publicaciones(run_id: str, formato: str | None = None) -> None:
     repo.cancelar_publicaciones(run_id, formato)
@@ -751,8 +772,11 @@ def _corrida(run_id: str, fecha: str) -> str:
                 f"Vista previa del reel ({_minutos_segundos(reel['duracion'])}). "
                 "No se envía a SocialBu hasta que lo revises y lo envíes tú.",
             )
-        secciones = [f"{red.upper()}\n{texto}" for red, texto in textos.items()]
         textos_del_reel = guardar_textos_reel(run_id, reel["titulo"]) if reel else {}
+        anadir_cta_guia(run_id)
+        textos = cta_guia.para_aviso(textos)
+        textos_del_reel = cta_guia.para_aviso(textos_del_reel)
+        secciones = [f"{red.upper()}\n{texto}" for red, texto in textos.items()]
         if reel and not textos_del_reel:
             log.warning(
                 "El mensaje de %s sale sin la sección REEL: el perfil no tiene textos de reel",
@@ -817,6 +841,7 @@ def _corrida(run_id: str, fecha: str) -> str:
         descartar_publicaciones(run_id, "reel")
     # Aprobar no envía nada: Paulo revisa el contenido y lo manda él a SocialBu con `fabrica enviar`.
     marcar_estado(run_id, "aprobada", terminado=True)
+    alojar_guia_aprobada(run_id)
     _aviso(enviar_mensaje, run_id, aviso_aprobada(run_id))
     return decision
 

@@ -43,9 +43,21 @@ class Settings(BaseSettings):
     # Si el guion no pasa el control de calidad se para; con true se produce y se pregunta igualmente.
     producir_aunque_no_pase: bool = False
     socialbu_api_key: str = ""
+    # Linkpost (alternativa a SocialBu, se elige por perfil): clave lp_... de Developers > API.
+    linkpost_api_key: str = ""
     # Voz del reel: la clave y el id de la voz clonada («Paulo 1») en ElevenLabs.
     elevenlabs_api_key: str = ""
     elevenlabs_voice_id: str = ""
+    # Almacén de guías en PDF (se elige con `almacen_guias` en perfil.toml). Bunny Storage: clave de la
+    # zona, nombre de la zona, región (vacía: la de por defecto), carpeta y URL pública de la pull zone.
+    bunny_storage_clave: str = ""
+    bunny_storage_zona: str = ""
+    bunny_storage_region: str = ""
+    bunny_storage_carpeta: str = ""
+    bunny_url_publica: str = ""
+    # Google Drive: ruta al JSON de la cuenta de servicio y carpeta compartida con ella.
+    drive_cuenta_servicio: str = ""
+    drive_carpeta_id: str = ""
     # "borrador": los posts se crean como borradores en SocialBu y los lanzas tú.
     # "programar": se programan a la hora indicada, hora de Madrid.
     publicacion_modo: str = "borrador"

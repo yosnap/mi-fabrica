@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block titulo %}Panel{% endblock %}{% if marca_perfil %} · {{ marca_perfil.nombre }}{% endif %}</title>
   <link rel="stylesheet" href="/estaticos/panel.css">
+  <script src="/estaticos/desplegable.js" defer></script>
   {% if perfil %}<link rel="stylesheet" href="{{ b }}/marca.css">{% endif %}
   {% block cabecera_extra %}{% endblock %}
 </head>
@@ -26,7 +27,7 @@
         {% if perfiles|length > 1 %}
         <form method="get" action="/perfil" class="selector-perfil">
           <label for="selector-perfil">Perfil</label>
-          <select id="selector-perfil" name="perfil">
+          <select id="selector-perfil" name="perfil" data-desplegable>
             {% for p in perfiles %}<option value="{{ p }}"{% if p == perfil %} selected{% endif %}>{{ p }}</option>{% endfor %}
           </select>
           <button type="submit" class="boton boton-suave">Cambiar</button>

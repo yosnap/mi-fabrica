@@ -15,6 +15,8 @@ TABLAS = {
     "predicciones", "comentarios", "consumo_llm", "competidores", "piezas_vigiladas", "senales",
     "ideas", "articulos_usados", "radar_juicios",
 }  # fmt: skip
+# Tablas nacidas después de la migración a SQLite: no existían en Postgres.
+POSTERIORES = {"guias_alojadas"}
 
 
 def _tablas() -> set[str]:
@@ -26,7 +28,7 @@ def _tablas() -> set[str]:
 
 
 def test_el_esquema_se_aplica_al_abrir_la_base():
-    assert _tablas() == TABLAS | {"migraciones_aplicadas"}
+    assert _tablas() == TABLAS | POSTERIORES | {"migraciones_aplicadas"}
     with repositorio.conexion() as con:
         nombres = [f[0] for f in con.execute("select nombre from migraciones_aplicadas")]
     assert nombres == [p.name for p in migraciones.pendientes_en_disco()]

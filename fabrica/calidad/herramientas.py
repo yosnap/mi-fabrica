@@ -33,6 +33,9 @@ def bloque_prompt(herramientas: list[Herramienta] | None = None) -> str:
         "nombre una, se explica en la misma pieza qué es con lo que dice su descripción. No se les "
         "atribuye nada que no conste en ella. Ninguna otra herramienta o proyecto propio de Paulo "
         "(por ejemplo los que aparecen en sus hechos, como los Claude Mods) se nombra.\n"
+        "La herramienta es protagonista, no un nombre perdido: sigue el patrón «con esta skill "
+        "hacemos esto», con el nombre propio escrito tal cual está en la lista (mayúsculas "
+        "incluidas, nunca en minúsculas) y una frase que diga qué hace.\n"
         f"<herramientas_de_paulo>\n{lineas}\n</herramientas_de_paulo>\n"
     )
 
@@ -69,6 +72,18 @@ def nombradas(texto: str, herramientas: list[Herramienta]) -> list[Herramienta]:
             vistas.append(h)
             restante = patron.sub(" ", restante)
     return vistas
+
+
+def poco_visibles(texto: str, herramientas: list[Herramienta]) -> list[str]:
+    """Problemas de las herramientas nombradas sin su nombre propio tal cual («costguard»)."""
+    problemas = []
+    for h in nombradas(texto, herramientas):
+        if not re.search(rf"(?<!\w){re.escape(h.nombre)}(?!\w)", texto):
+            problemas.append(
+                f"Escribe {h.nombre} con su nombre propio tal cual, bien visible, y no en minúsculas "
+                "ni de pasada: «con esta skill hacemos esto»"
+            )
+    return problemas
 
 
 class Uso(BaseModel):
@@ -130,4 +145,4 @@ def revisar(
                 f"A {h.nombre} se le atribuye algo que no consta en el catálogo, quítalo: "
                 f"«{_limpio(atribucion)[:120]}»"
             )
-    return problemas
+    return problemas + poco_visibles(texto, lista)

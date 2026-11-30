@@ -80,7 +80,7 @@ def test_una_herramienta_nombrada_sin_explicar_o_con_funciones_inventadas_no_pas
         [Uso(herramienta="costguard", explicada=False, no_consta=["audita el gasto del equipo"])]
     )
     problemas = mod.revisar(llm, "m", "Mira tu gasto con COSTGUARD cada día.", HERRAMIENTAS)
-    assert len(problemas) == 2
+    assert len(problemas) == 3  # poco visible, sin explicar y función inventada
     assert problemas[0].startswith("Explica qué es CostGuard")
     assert "audita el gasto del equipo" in problemas[1]
     assert "- CostGuard: mide el gasto" in llm.prompts[0] and "Central" not in llm.prompts[0]
@@ -124,3 +124,24 @@ def test_las_variantes_de_los_mods_tambien_se_bloquean():
 def test_la_respuesta_del_modelo_se_empareja_por_el_principio_del_nombre():
     llm = LLMRevision([Uso(herramienta="Central (CRM)", explicada=True)])
     assert mod.revisar(llm, "m", "Central, el CRM personal de Paulo.", HERRAMIENTAS) == []
+
+
+def test_el_bloque_pide_el_patron_con_esta_skill_y_el_nombre_visible():
+    bloque = mod.bloque_prompt(HERRAMIENTAS)
+    assert "con esta skill hacemos esto" in bloque
+    assert "nunca en minúsculas" in bloque and "qué hace" in bloque
+
+
+def test_poco_visibles_penaliza_el_nombre_en_minusculas():
+    assert mod.poco_visibles("Con CostGuard hacemos esto.", HERRAMIENTAS) == []
+    assert mod.poco_visibles("usa costguard para ahorrar", HERRAMIENTAS)
+    assert mod.poco_visibles("sin herramientas aquí", HERRAMIENTAS) == []
+
+
+def test_revisar_penaliza_herramienta_poco_visible_y_sin_explicar():
+    llm = LLMRevision([Uso(herramienta="CostGuard", explicada=False)])
+    problemas = mod.revisar(llm, "m", "mira costguard", HERRAMIENTAS)
+    assert any("nombre propio tal cual" in p for p in problemas)
+    assert any("Explica qué es CostGuard" in p for p in problemas)
+    llm = LLMRevision([Uso(herramienta="CostGuard", explicada=True)])
+    assert mod.revisar(llm, "m", "CostGuard mide tu gasto de tokens", HERRAMIENTAS) == []

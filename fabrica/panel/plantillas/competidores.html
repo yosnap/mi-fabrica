@@ -57,7 +57,7 @@
   <h2 id="t-anadir">Añadir una cuenta</h2>
   <form method="post" action="{{ b }}/competidores/anadir" class="formulario">
     <label for="plataforma">Red</label>
-    <select id="plataforma" name="plataforma" required>
+    <select id="plataforma" name="plataforma" required data-desplegable>
       {% for clave, nombre in plataformas.items() %}<option value="{{ clave }}">{{ nombre }}</option>{% endfor %}
     </select>
     <label for="usuario">Usuario (con o sin @)</label>

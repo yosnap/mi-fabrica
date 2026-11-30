@@ -21,8 +21,16 @@ CLAVES: dict[str, str] = {
     "TELEGRAM_BOT_TOKEN": "telegram_bot_token",
     "TELEGRAM_CHAT_ID": "telegram_chat_id",
     "SOCIALBU_API_KEY": "socialbu_api_key",
+    "LINKPOST_API_KEY": "linkpost_api_key",
     "ELEVENLABS_API_KEY": "elevenlabs_api_key",
     "ELEVENLABS_VOICE_ID": "elevenlabs_voice_id",
+    "BUNNY_STORAGE_CLAVE": "bunny_storage_clave",
+    "BUNNY_STORAGE_ZONA": "bunny_storage_zona",
+    "BUNNY_STORAGE_REGION": "bunny_storage_region",
+    "BUNNY_STORAGE_CARPETA": "bunny_storage_carpeta",
+    "BUNNY_URL_PUBLICA": "bunny_url_publica",
+    "DRIVE_CUENTA_SERVICIO": "drive_cuenta_servicio",
+    "DRIVE_CARPETA_ID": "drive_carpeta_id",
 }
 NOMBRE_FICHERO = "env"
 _IDENTIFICADOR = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -152,8 +160,26 @@ def _bloqueado(ruta: Path) -> Iterator[None]:
         os.close(descriptor)
 
 
-def guardar_chat(perfil: str, chat_id: int) -> Path:
-    """Escribe TELEGRAM_CHAT_ID en el `env` del perfil (lo crea si falta) conservando el modo 600."""
+def _citar(nombre: str, valor: str) -> str:
+    """El valor tal como se escribe en el `env`: entre comillas si de otro modo `leer` lo recortaría."""
+    if valor == valor.strip() and "#" not in valor and valor[:1] not in "\"'":
+        return valor
+    for comilla in ('"', "'"):
+        if comilla not in valor:
+            return f"{comilla}{valor}{comilla}"
+    raise ClavesInvalidas(f"El valor de {nombre} mezcla comillas simples y dobles")
+
+
+def guardar_claves(perfil: str, cambios: dict[str, str | None]) -> Path:
+    """Escribe o quita claves del `env` del perfil (lo crea si falta) conservando el modo 600.
+
+    Un valor `None` quita la clave. Solo se admiten las claves de `CLAVES`; el resto de líneas se respeta."""
+    desconocidas = [n for n in cambios if n not in CLAVES]
+    if desconocidas:
+        raise ClavesInvalidas(f"Clave no admitida: {', '.join(desconocidas)}")
+    for nombre, valor in cambios.items():
+        if valor is not None and ("\n" in valor or "\r" in valor):
+            raise ClavesInvalidas(f"El valor de {nombre} no puede tener saltos de línea")
     ruta = ruta_env(perfil)
     if not ruta.parent.is_dir():
         raise ficha.FichaInvalida(f"No existe la ficha del perfil: {ruta.parent}")
@@ -164,9 +190,9 @@ def guardar_chat(perfil: str, chat_id: int) -> Path:
             lineas = [
                 l
                 for l in ruta.read_text(encoding="utf-8").splitlines()
-                if (_analizar(l.strip()) or ("", ""))[0] != "TELEGRAM_CHAT_ID"
+                if (_analizar(l.strip()) or ("", ""))[0] not in cambios
             ]
-        lineas.append(f"TELEGRAM_CHAT_ID={chat_id}")
+        lineas += [f"{n}={_citar(n, v)}" for n, v in cambios.items() if v is not None]
         # Temporal único en la misma carpeta; mkstemp lo crea ya con 600.
         descriptor, nombre_temporal = tempfile.mkstemp(
             dir=ruta.parent, prefix=f".{NOMBRE_FICHERO}."
@@ -179,3 +205,8 @@ def guardar_chat(perfil: str, chat_id: int) -> Path:
             Path(nombre_temporal).unlink(missing_ok=True)
             raise
     return ruta
+
+
+def guardar_chat(perfil: str, chat_id: int) -> Path:
+    """Escribe TELEGRAM_CHAT_ID en el `env` del perfil (lo crea si falta) conservando el modo 600."""
+    return guardar_claves(perfil, {"TELEGRAM_CHAT_ID": str(chat_id)})

@@ -94,6 +94,9 @@ class SocialBuQueNoDebeUsarse:
 
 
 class RepoFalso:
+    def guia_alojada(self, run_id):
+        return None
+
     def publicaciones_pendientes(self, run_id, formato):
         return {"x": "texto"}
 
