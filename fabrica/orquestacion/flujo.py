@@ -22,6 +22,7 @@ from fabrica.estaciones.miniatura import redactar_miniaturas
 from fabrica.estaciones.textos_redes import redactar_textos
 from fabrica.estado import repositorio as repo
 from fabrica.fuentes import cerebro
+from fabrica.guia.alojar import alojar_al_aprobar
 from fabrica.ideas import repositorio as ideas_repo
 from fabrica.ideas.angulo import desde_idea
 from fabrica.llm.clientes import crear_cliente
@@ -608,6 +609,12 @@ def guardar_aprobacion(run_id: str, decision: str, canal: str, por: str | None) 
     repo.registrar_aprobacion(run_id, decision, canal, por)
 
 
+@DBOS.step()
+def alojar_guia_aprobada(run_id: str) -> str | None:
+    """Sube la guía al almacén del perfil. Sin reintentos de DBOS y sin lanzar: el fallo queda anotado."""
+    return alojar_al_aprobar(run_id)
+
+
 @DBOS.step(retries_allowed=True, max_attempts=5, interval_seconds=5, backoff_rate=2)
 def descartar_publicaciones(run_id: str, formato: str | None = None) -> None:
     repo.cancelar_publicaciones(run_id, formato)
@@ -817,6 +824,7 @@ def _corrida(run_id: str, fecha: str) -> str:
         descartar_publicaciones(run_id, "reel")
     # Aprobar no envía nada: Paulo revisa el contenido y lo manda él a SocialBu con `fabrica enviar`.
     marcar_estado(run_id, "aprobada", terminado=True)
+    alojar_guia_aprobada(run_id)
     _aviso(enviar_mensaje, run_id, aviso_aprobada(run_id))
     return decision
 

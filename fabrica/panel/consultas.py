@@ -121,6 +121,7 @@ def corrida(perfil: str, run_id: str) -> dict[str, Any] | None:
             " where run_id = ? order by decidido_en",
             (run_id,),
         )
+        guia = filas("select almacen, url, error from guias_alojadas where run_id = ?", (run_id,))
         consumo = filas(
             "select estacion, modelo, count(*), coalesce(sum(tokens_entrada), 0),"
             " coalesce(sum(tokens_salida), 0), coalesce(sum(coste_usd), 0),"
@@ -155,6 +156,9 @@ def corrida(perfil: str, run_id: str) -> dict[str, Any] | None:
             {"decision": f[0], "canal": f[1], "por": f[2], "cuando": de_iso(f[3])}
             for f in aprobaciones
         ],
+        "guia_alojada": (
+            {"almacen": guia[0][0], "url": guia[0][1], "error": guia[0][2]} if guia else None
+        ),
         "costes": _por_estacion(consumo),
     }
 
