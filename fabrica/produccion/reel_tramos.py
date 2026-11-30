@@ -17,6 +17,7 @@ class _Tramo:
     palabras: list[Palabra]
     inicio: float
     fin: float
+    herramienta: str = ""  # la herramienta destacada, solo en la escena que la muestra
 
     def momento(self, frase: str, desde: int = 0) -> tuple[float, int] | None:
         """Instante y posición de la palabra del tramo con la que empieza `frase`."""
@@ -66,6 +67,6 @@ def tramos(texto: TextoReel, palabras: list[Palabra], total: float) -> list[_Tra
     # La última escena no se desvanece: su fin queda más allá del vídeo.
     fines = [*inicios[1:], total + 1]
     return [
-        _Tramo(e, palabras[a:b], ini, fin)
+        _Tramo(e, palabras[a:b], ini, fin, texto.herramienta)
         for e, (a, b), ini, fin in zip(texto.escenas, cortes, inicios, fines, strict=True)
     ]

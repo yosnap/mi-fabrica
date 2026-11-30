@@ -29,10 +29,25 @@ def _rotulo(t: _Tramo, clase: str = "") -> str:
     return f'<div class="kick a{clase}"{t.en(t.inicio + 0.05)}>{escape(t.escena.rotulo)}</div>'
 
 
+def _dos_lineas(texto: str) -> str:
+    """El titular en dos líneas equilibradas; la segunda lleva el degradado violeta a naranja."""
+    marcado = re.sub(r"\*(.+?)\*", lambda m: " ".join(f"*{w}*" for w in m.group(1).split()), texto)
+    palabras = marcado.split()
+    cortes = range(len(palabras))
+    corte = min(
+        cortes,
+        key=lambda i: abs(len(" ".join(palabras[:i])) - len(" ".join(palabras[i:]))),
+        default=0,
+    )
+    primera = _resalta(" ".join(palabras[:corte]))
+    segunda = escape(" ".join(palabras[corte:]).replace("*", ""))
+    return (primera + "<br>" if primera else "") + f'<span class="grad">{segunda}</span>'
+
+
 def _titular(t: _Tramo, clase: str = "") -> str:
     if not t.escena.titular:
         return ""
-    return f'<h2 class="a{clase}"{t.en(t.inicio + 0.15)}>{_resalta(t.escena.titular)}</h2>'
+    return f'<h2 class="a{clase}"{t.en(t.inicio + 0.15)}>{_dos_lineas(t.escena.titular)}</h2>'
 
 
 def _gancho(t: _Tramo, _: list) -> str:
@@ -50,7 +65,7 @@ def _escena_titular(t: _Tramo, _: list) -> str:
     primera = e.titular.replace("*", "").split()[:1]
     m = t.momento(" ".join(primera)) if primera else None
     t_titular = m[0] if m else t.inicio + 0.3
-    html = _rotulo(t) + f'<h2 class="a"{t.en(t_titular)}>{_resalta(e.titular)}</h2>'
+    html = _rotulo(t) + f'<h2 class="a"{t.en(t_titular)}>{_dos_lineas(e.titular)}</h2>'
     if e.nota:
         m = t.momento(" ".join(e.nota.split()[:2]))
         t_nota = m[0] if m and m[0] > t_titular else t_titular + 1.1
@@ -129,6 +144,25 @@ def _nombres(t: _Tramo, _: list) -> str:
     return _rotulo(t) + _titular(t) + f'<div class="chips">{chips}</div>'
 
 
+def _columna(t: _Tramo, titulo: str, frases: list[str], tono: str) -> str:
+    if not frases:
+        return ""
+    m = t.momento(" ".join(frases[0].split()[:2]))
+    instante = m[0] if m else t.inicio + 0.4
+    items = "".join(f"<li>{escape(f)}</li>" for f in frases)
+    return (
+        f'<div class="col {tono} a"{t.en(instante, "izq")}><h3>{titulo}</h3><ul>{items}</ul></div>'
+    )
+
+
+def _filtro(t: _Tramo) -> str:
+    e = t.escena
+    cols = _columna(t, "Es para ti", e.para_ti, "ok") + _columna(
+        t, "No es para ti", e.no_para_ti, "no"
+    )
+    return f'<div class="cols">{cols}</div>'
+
+
 def _cierre(t: _Tramo, _: list) -> str:
     def al_decir(fragmento: str, defecto: float) -> float:
         for p in t.palabras:
@@ -137,14 +171,92 @@ def _cierre(t: _Tramo, _: list) -> str:
         return defecto
 
     t_web = al_decir(clave(marca.WEB), t.inicio + 2.5)
+    e = t.escena
+    logo = f'<img class="a"{t.en(t.inicio + 0.05, "pop")} src="{_logo()}">'
+    if e.para_ti or e.no_para_ti:
+        cabecera = logo + _filtro(t)
+        if e.sello:
+            cabecera += f'<div class="sello a"{t.en(t_web - 0.4, "sello")}>{escape(e.sello)}</div>'
+    else:
+        cabecera = (
+            logo + f'<h2 class="a menor"{t.en(t.inicio + 0.3)}>Más trucos y guías<br>para usar '
+            '<span class="mg">Claude</span></h2>'
+        )
     return (
-        f'<img class="a"{t.en(t.inicio + 0.05, "pop")} src="{_logo()}">'
-        f'<h2 class="a menor"{t.en(t.inicio + 0.3)}>Más trucos y guías<br>para usar '
-        '<span class="mg">Claude</span></h2>'
-        f'<div class="url a"{t.en(t_web, "pop")}>{marca.WEB}</div>'
+        cabecera + f'<div class="url a"{t.en(t_web, "pop")}>{marca.WEB}</div>'
         f'<div class="disc a"{t.en(al_decir("discord", t_web + 1.1))}>'
         "Únete a la comunidad en Discord</div>"
     )
+
+
+def _confeti(desde: float, t: _Tramo) -> str:
+    """Papelitos en posiciones fijas por índice: el mismo reel se pinta siempre igual."""
+    colores = ("#7c3aed", "#ff7a18", "#ff008c", "#0f9d63")
+    return "".join(
+        f'<i class="conf a"{t.en(desde + i * 0.01, "cae")} '
+        f'style="left:{(i * 37) % 94 + 2}%;background:{colores[i % 4]};'
+        f'--giro:{(i * 53) % 90 - 45}deg"></i>'
+        for i in range(16)
+    )
+
+
+def _ui_calendario(t: _Tramo, momentos: list) -> str:
+    filas = "".join(
+        f'<div class="ev a"{t.en(m, "izq")}><b></b><span>{_limpio(el.texto)}</span></div>'
+        for el, (m, _) in zip(t.escena.elementos, momentos, strict=True)
+    )
+    return f'<div class="ui-tit">Calendario</div>{filas}{_confeti(momentos[-1][0] + 0.3, t)}'
+
+
+def _ui_panel(t: _Tramo, momentos: list) -> str:
+    alturas = (38, 55, 47, 72, 63, 90)
+    barras = "".join(
+        f'<i class="a"{t.en(momentos[0][0] - 0.2 + k * 0.03, "crece")} style="height:{h}%"></i>'
+        for k, h in enumerate(alturas)
+    )
+    filas = "".join(
+        f'<div class="ev a"{t.en(m, "izq")}><b></b><span>{_limpio(el.texto)}</span></div>'
+        for el, (m, _) in zip(t.escena.elementos, momentos, strict=True)
+    )
+    return f'<div class="ui-tit">Panel</div><div class="bars">{barras}</div>{filas}'
+
+
+def _ui_terminal(t: _Tramo, momentos: list) -> str:
+    orden = escape(t.herramienta or "claude")
+    lineas = f'<div class="l a"{t.en(momentos[0][0] - 0.15, "escribe")}><span class="p">$</span> {orden}</div>'
+    lineas += "".join(
+        f'<div class="l a"{t.en(m, "escribe")}><span class="p">&gt;</span> {_limpio(el.texto)}</div>'
+        for el, (m, _) in zip(t.escena.elementos, momentos, strict=True)
+    )
+    return lineas
+
+
+def _ui_chat(t: _Tramo, momentos: list) -> str:
+    return "".join(
+        f'<div class="bub {"yo" if i % 2 == 0 else "ia"} a"{t.en(m, "pop")}>{_limpio(el.texto)}</div>'
+        for i, (el, (m, _)) in enumerate(zip(t.escena.elementos, momentos, strict=True))
+    )
+
+
+_UI = {
+    "calendario": ("ui", _ui_calendario),
+    "panel": ("ui", _ui_panel),
+    "terminal": ("term", _ui_terminal),
+    "chat": ("chat", _ui_chat),
+}
+
+
+def _interfaz(t: _Tramo, _: list) -> str:
+    """Una pantalla de la herramienta (calendario, panel, terminal o chat) que se va llenando con la voz."""
+    clase, pinta = _UI[t.escena.ui]
+    momentos = t.elementos()
+    herr = (
+        f'<div class="herr a"{t.en(t.inicio + 0.4, "pop")}>{escape(t.herramienta)}</div>'
+        if t.herramienta
+        else ""
+    )
+    marco = f'<div class="{clase} a"{t.en(momentos[0][0] - 0.25)}>{pinta(t, momentos)}</div>'
+    return _rotulo(t) + _titular(t, " menor") + herr + marco
 
 
 _ESCENAS = {
@@ -155,6 +267,7 @@ _ESCENAS = {
     "pasos": _pasos,
     "cifra": _cifra,
     "nombres": _nombres,
+    "interfaz": _interfaz,
     "cierre": _cierre,
 }
 _CENTRADAS = {"cifra": " centro", "cierre": " centro cierre"}

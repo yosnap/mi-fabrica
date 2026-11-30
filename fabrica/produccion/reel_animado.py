@@ -11,6 +11,7 @@ import logging
 import re
 import subprocess
 import tempfile
+from html import escape
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -62,6 +63,10 @@ def html_reel(texto: TextoReel, palabras: list[Palabra], total: float) -> str:
         "__SUB_Y__": subtitulos_y,
         "__SUB_ALTO__": SUBTITULOS_ALTO,
         "__LOGO__": _logo(),
+        "__PUBLICO__": (
+            f'<div id="publico">{escape(texto.publico)}</div>' if texto.publico.strip() else ""
+        ),
+        "__PUB_ANCHO__": zona.ANCHO - zona.MARGEN_IZQUIERDO - zona.MARGEN_DERECHO - 200,
         "__ESCENAS__": secciones,
         "__PALABRAS__": _json([[p.texto, p.inicio, p.fin] for p in palabras]),
         "__DUR__": f"{total:.3f}",

@@ -10,7 +10,7 @@ from fabrica.produccion import reel_animado as modulo
 from fabrica.produccion import reel_mp4, reel_tramos
 from fabrica.produccion.reel_mp4 import ErrorMontaje
 from fabrica.voz.elevenlabs import Palabra
-from tests.guiones_reel import guion
+from tests.guiones_reel import guion, guion_con_interfaz
 
 
 def _voz(t) -> list[Palabra]:
@@ -58,7 +58,7 @@ def test_la_pagina_lleva_las_escenas_numera_los_pasos_seguidos_y_escapa_el_texto
     html = modulo.html_reel(t, _voz(t), 90.0)
     assert html.count('<section class="escena') == len(t.escenas)
     assert "__" not in html.split("<script>")[0]
-    assert "Avisar a &lt;tus&gt; clientes" in html
+    assert "&lt;tus&gt; clientes</span>" in html and "<tus>" not in html
     assert '<span class="mg">agente</span>' in html
     for n in range(1, 6):
         assert f">{n}</div><div>" in html
@@ -147,3 +147,59 @@ def test_los_pasos_nunca_entran_antes_que_el_anterior():
     tramo = reel_tramos.tramos(t, _voz(t), 90.0)[4]
     momentos = [m for m, _ in tramo.elementos()]
     assert momentos == sorted(momentos)
+
+
+def test_la_etiqueta_de_publico_es_fija_y_se_escapa_y_sin_ella_no_se_pinta():
+    t = guion()
+    sin = modulo.html_reel(t, _voz(t), 90.0)
+    assert 'id="publico"' not in sin.split("<script>")[0]
+    t.publico = "Para quien <programa> con Claude"
+    con = modulo.html_reel(t, _voz(t), 90.0)
+    assert '<div id="publico">Para quien &lt;programa&gt; con Claude</div>' in con
+    assert "__" not in con.split("<script>")[0]
+
+
+def test_el_titular_se_parte_en_dos_lineas_con_la_segunda_en_degradado():
+    t = guion()
+    t.escenas[3].titular = "Avisar a tus clientes"
+    html = modulo.html_reel(t, _voz(t), 90.0)
+    assert '<span class="grad">' in html and "--o:#ff7a18" in html
+    assert "#7c3aed" in html and "background-clip:text" in html
+
+
+@pytest.mark.parametrize("ui", ["calendario", "panel", "terminal", "chat"])
+def test_cada_variante_de_interfaz_llena_sus_elementos_en_orden(ui):
+    t = guion_con_interfaz(ui)
+    html = modulo.html_reel(t, _voz(t), 90.0)
+    seccion = html.split('<section class="escena')[4]
+    assert "Claude</div>" in seccion and 'data-fx="pop"' in seccion  # chip de la herramienta
+    entradas = [float(x) for x in re.findall(r'data-in="([\d.]+)"', seccion)]
+    assert entradas == sorted(entradas) and len(entradas) >= 3
+    assert "Math.random" not in html
+    if ui == "terminal":
+        assert "$</span> Claude" in seccion
+    if ui == "calendario":
+        assert seccion.count('class="conf a"') == 16
+
+
+def test_el_cierre_pinta_las_dos_columnas_el_sello_y_la_web():
+    t = guion()
+    html = modulo.html_reel(t, _voz(t), 90.0)
+    cierre = html.split('<section class="escena')[-1]
+    assert "Es para ti" in cierre and "No es para ti" in cierre
+    assert cierre.count("<li>") == len(t.escenas[-1].para_ti) + len(t.escenas[-1].no_para_ti)
+    assert "codeia.dev</div>" in cierre
+
+
+def test_el_cierre_antiguo_sin_columnas_sigue_igual():
+    t = guion()
+    t.escenas[-1].para_ti, t.escenas[-1].no_para_ti = [], []
+    cierre = modulo.html_reel(t, _voz(t), 90.0).split('<section class="escena')[-1]
+    assert "Más trucos y guías" in cierre and "Es para ti" not in cierre
+
+
+def test_el_texto_de_la_interfaz_se_escapa():
+    t = guion_con_interfaz("chat")
+    t.escenas[3].elementos[0].texto = "<b>hola</b>"
+    html = modulo.html_reel(t, _voz(t), 90.0)
+    assert "&lt;b&gt;hola" in html and "<b>hola" not in html

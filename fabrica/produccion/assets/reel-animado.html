@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es"><head><meta charset="utf-8">
 <style>
-:root{--v:#ae00ff;--m:#ff008c;--f:#f7f3fc;--t:#170b2b;--s:#5b5270;--ok:#0f9d63;--no:#e0234e}
+:root{--o:#ff7a18;--v:#ae00ff;--m:#ff008c;--f:#f7f3fc;--t:#170b2b;--s:#5b5270;--ok:#0f9d63;--no:#e0234e}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{width:__ANCHO__px;height:__ALTO__px;overflow:hidden;background:var(--f);color:var(--t);
 font-family:__FUENTE__;-webkit-font-smoothing:antialiased}
@@ -13,6 +13,8 @@ font-family:__FUENTE__;-webkit-font-smoothing:antialiased}
 background-size:90px 90px;mask-image:radial-gradient(ellipse at 50% 40%,#000 20%,transparent 75%)}
 #velo{position:absolute;inset:0;background:linear-gradient(180deg,#f7f3fcb3 0%,#f7f3fc59 30%,#f7f3fc80 70%,#f7f3fcf2 100%)}
 #logo{position:absolute;left:__IZQ__px;top:130px;height:60px}
+#publico{position:absolute;right:__DER__px;top:136px;max-width:__PUB_ANCHO__px;padding:10px 24px;border-radius:999px;background:#fffffff0;border:2px solid #7c3aed66;
+color:#5b21b6;font-size:22px;font-weight:800;letter-spacing:2px;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #barra{position:absolute;left:__IZQ__px;right:__DER__px;top:__ARRIBA__px;height:6px;border-radius:3px;background:#170b2b1f;overflow:hidden}
 #barra i{display:block;height:100%;width:100%;transform-origin:left;background:linear-gradient(90deg,var(--v),var(--m))}
 .escena{position:absolute;left:__IZQ__px;right:__DER__px;top:__ESC_Y__px;height:__ESC_ALTO__px;display:flex;flex-direction:column;justify-content:center;will-change:transform,opacity}
@@ -24,6 +26,31 @@ h1{font-size:118px;line-height:1.03;font-weight:900;letter-spacing:-4px}
 h2{font-size:84px;line-height:1.06;font-weight:900;letter-spacing:-3px}
 h2.menor{font-size:70px;margin-top:20px}
 .mg{color:var(--m)}
+.grad{background:linear-gradient(90deg,#7c3aed,#ff7a18);-webkit-background-clip:text;background-clip:text;color:transparent}
+.herr{display:inline-block;align-self:flex-start;margin-top:26px;padding:12px 38px;border-radius:999px;background:#fffffff0;border:3px solid var(--o);color:var(--o);
+font-size:48px;font-weight:900;letter-spacing:-1px;transform-origin:left center}
+.ui,.term{position:relative;border-radius:40px;margin-top:36px;padding:36px 40px;overflow:hidden;box-shadow:0 30px 90px #5a00ff26}
+.ui{background:#fffffff0;border:2px solid #170b2b1f}
+.ui-tit{font-size:32px;font-weight:800;color:var(--s);letter-spacing:4px;text-transform:uppercase;margin-bottom:12px}
+.ev{display:flex;align-items:center;gap:24px;font-size:48px;font-weight:700;line-height:1.12;padding:20px 26px;border-radius:26px;background:#7c3aed14;margin-top:18px}
+.ev b{flex:none;width:16px;height:64px;border-radius:8px;background:linear-gradient(180deg,#7c3aed,var(--o))}
+.conf{position:absolute;top:0;width:18px;height:28px;border-radius:5px}
+.bars{display:flex;align-items:flex-end;gap:22px;height:240px;margin:18px 0 8px}
+.bars i{flex:1;border-radius:14px 14px 0 0;background:linear-gradient(180deg,var(--o),#7c3aed);transform-origin:bottom}
+.term{background:#170b2b;border:2px solid #7c3aed66;font-family:ui-monospace,Menlo,monospace;font-size:44px;font-weight:600;color:#e9e1ff;line-height:1.2}
+.term .l{margin-top:20px;overflow-wrap:anywhere}
+.term .p{color:var(--o);font-weight:900}
+.chat{display:flex;flex-direction:column;gap:22px;margin-top:36px}
+.bub{max-width:84%;padding:26px 36px;border-radius:40px;font-size:48px;font-weight:700;line-height:1.15}
+.bub.yo{align-self:flex-end;background:linear-gradient(135deg,#7c3aed,var(--m));color:#fff;border-bottom-right-radius:12px;transform-origin:right bottom}
+.bub.ia{align-self:flex-start;background:#fffffff0;border:2px solid #170b2b1f;border-bottom-left-radius:12px;transform-origin:left bottom}
+.cols{display:flex;flex-direction:column;gap:22px;margin-top:40px;width:100%;text-align:left}
+.col{padding:26px 36px;border-radius:30px;background:#fffffff0;border:3px solid var(--ok)}
+.col.no{border-color:var(--no)}
+.col h3{font-size:40px;font-weight:900;letter-spacing:2px;text-transform:uppercase;color:var(--ok);margin-bottom:10px}
+.col.no h3{color:var(--no)}
+.col li{font-size:44px;font-weight:700;line-height:1.15;margin-top:8px;list-style:none}
+.cols~.sello{margin:36px 0 0;font-size:46px}
 .pal{display:inline-block;margin-right:.24em}
 .carta,.chip{border-radius:40px;background:#fffffff0;border:2px solid #170b2b1f;box-shadow:0 30px 90px #5a00ff26}
 .carta{padding:44px 46px;margin-top:40px}
@@ -57,13 +84,15 @@ font-size:54px;font-weight:900;letter-spacing:3px;background:#fffffff0;text-tran
 .disc{margin-top:40px;font-size:48px;font-weight:700;color:var(--s)}
 #sub{position:absolute;left:__IZQ__px;right:__DER__px;top:__SUB_Y__px;height:__SUB_ALTO__px;display:flex;flex-wrap:wrap;align-items:center;align-content:center;justify-content:center;text-align:center;
 font-size:60px;font-weight:800;line-height:1.2;letter-spacing:-1px}
+#sub .cap{display:flex;flex-wrap:wrap;justify-content:center;padding:18px 34px;border-radius:44px;background:#fff;box-shadow:0 14px 44px #170b2b26}
 #sub span{display:inline-block;margin:0 .13em;padding:2px 12px;border-radius:14px;color:#170b2b55}
 #sub span.d{color:var(--t)}
 #sub span.c{color:#fff;background:var(--m)}
+#sub span.c{background:linear-gradient(90deg,#7c3aed,var(--m))}
 </style></head><body>
 <div class="blob" id="b1"></div><div class="blob" id="b2"></div><div class="blob" id="b3"></div>
 <div id="grid"></div><div id="velo"></div>
-<img id="logo" src="__LOGO__"><div id="barra"><i></i></div>
+<img id="logo" src="__LOGO__">__PUBLICO__<div id="barra"><i></i></div>
 __ESCENAS__
 <div id="sub"></div>
 <script>
@@ -103,6 +132,9 @@ function elem(e,t){
   else if(fx==='pal') e.style.transform=`translateY(${(1-o)*46}px) scale(${.86+.14*b})`;
   else if(fx==='izq') e.style.transform=`translateX(${(1-o)*-120}px)`;
   else if(fx==='pop') e.style.transform=`scale(${.4+.6*b})`;
+  else if(fx==='crece') e.style.transform=`scaleY(${o})`;
+  else if(fx==='escribe'){e.style.transform='none';e.style.clipPath=`inset(0 ${(1-o)*100}% 0 0)`}
+  else if(fx==='cae') e.style.transform=`translateY(${out3(cl(p*0.6))*420}px) rotate(${(+e.style.getPropertyValue('--giro').replace('deg','')||0)*p}deg)`;
   else if(fx==='sello') e.style.transform=`rotate(-8deg) scale(${2.4-1.4*out3(cl(p*1.6))})`;
 }
 // Pinta el instante t (segundos). Todo se calcula a partir de t: el mismo t da siempre el mismo fotograma.
@@ -122,7 +154,7 @@ window.pinta=function(t){
   b2.style.transform=`translate(${Math.cos(k*.9)*110}px,${Math.sin(k*1.1)*60}px)`;
   b3.style.transform=`translate(${Math.sin(k*1.3+1)*140}px,${Math.cos(k+2)*120}px)`;
   let gi=-1; for(let i=0;i<grupos.length;i++){const a=PAL[grupos[i][0]][1], sig=i+1<grupos.length?PAL[grupos[i+1][0]][1]:DUR; if(t>=a-0.05&&t<sig-0.05){gi=i;break}}
-  if(gi!==gActual){gActual=gi;sub.innerHTML=gi<0?'':grupos[gi].map(i=>`<span data-i="${i}">${esc(PAL[i][0])}</span>`).join(' ')}
+  if(gi!==gActual){gActual=gi;sub.innerHTML=gi<0?'':'<div class="cap">'+grupos[gi].map(i=>`<span data-i="${i}">${esc(PAL[i][0])}</span>`).join(' ')+'</div>'}
   sub.querySelectorAll('span').forEach(s=>{const p=PAL[+s.dataset.i];
     s.className=t>=p[2]+0.04?'d':(t>=p[1]-0.04?'c':'')});
   if(gi>=0){const a=PAL[grupos[gi][0]][1];sub.style.opacity=cl((t-a+0.05)/0.12);sub.style.transform=`translateY(${(1-out3(cl((t-a+0.05)/0.2)))*18}px)`}
