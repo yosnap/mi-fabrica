@@ -1,5 +1,11 @@
 # Cambios
 
+## 0.25.1 (30/11/2026)
+
+- La programación nocturna y la del radar semanal vuelven a ajustarse al arrancar: DBOS 3.4 devuelve las programaciones
+  como diccionarios y la fábrica las leía como atributos, así que el ajuste fallaba en cada arranque. Los tests simulan
+  ahora la forma real.
+
 ## 0.25.0 (30/11/2026)
 
 - Panel: «Corridas» pasa a llamarse «Entregas». Las rutas son `/p/<perfil>/entregas/...` y las antiguas `/corridas/...`
