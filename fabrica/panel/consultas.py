@@ -6,6 +6,7 @@ from typing import Any
 
 from fabrica.estado.repositorio import ORDEN_GUION, lectura
 from fabrica.estado.valores import a_decimal, de_iso, de_json
+from fabrica.guia.cta import vista_previa
 
 POR_PAGINA = 25
 
@@ -122,6 +123,7 @@ def corrida(perfil: str, run_id: str) -> dict[str, Any] | None:
             (run_id,),
         )
         guia = filas("select almacen, url, error from guias_alojadas where run_id = ?", (run_id,))
+        guia_ficha = {"url": guia[0][1]} if guia else None
         consumo = filas(
             "select estacion, modelo, count(*), coalesce(sum(tokens_entrada), 0),"
             " coalesce(sum(tokens_salida), 0), coalesce(sum(coste_usd), 0),"
@@ -148,7 +150,13 @@ def corrida(perfil: str, run_id: str) -> dict[str, Any] | None:
             else None
         ),
         "publicaciones": [
-            {"red": f[0], "formato": f[1], "estado": f[2], "texto": f[3], "error": f[4]}
+            {
+                "red": f[0],
+                "formato": f[1],
+                "estado": f[2],
+                "texto": vista_previa(f[3], guia_ficha),
+                "error": f[4],
+            }
             for f in publicaciones
         ],
         "archivos": [{"id": f[0], "tipo": f[1], "ruta": f[2], "bytes": f[3]} for f in archivos],

@@ -42,3 +42,22 @@ El fichero se sube y se deja con permiso de lectura para «cualquiera con el enl
 - El enlace se anota en la tabla `guias_alojadas`. Si ya hay enlace no se vuelve a subir.
 - Si falta configuración o la subida falla, la aprobación no se pierde: el motivo queda anotado y la ficha del panel
   lo muestra. Una nueva aprobación de esa entrega reintenta la subida.
+
+## Llamada a la acción por red
+
+Cuando la entrega tiene guía, a los textos pendientes (carrusel y reel) se les añade una línea con un marcador:
+
+- Instagram: «He preparado una guía con todo esto: coméntame GUÍA y te la paso por privado.» Sin enlace; la
+  automatización de SocialBu envía el mensaje privado.
+- Resto de redes (X, Facebook, LinkedIn, YouTube, TikTok...): «Guía con todo esto: <enlace público>».
+
+El marcador se resuelve al enviar a SocialBu y en la vista previa del panel, con la URL de `guias_alojadas`. Sin URL
+(sin almacén o con la subida fallida) la línea se quita entera. Antes de aprobar, el panel muestra
+«(enlace de la guía, se añade al aprobar)». Lo hace `fabrica/guia/cta.py`.
+
+## Herramientas destacadas
+
+Los prompts del guion, el reel, el carrusel y los textos por red piden el patrón «con esta skill hacemos esto»: el
+nombre propio de la herramienta tal cual está en el catálogo y una frase que diga qué hace. La revisión de calidad
+(`fabrica/calidad/herramientas.py`) penaliza la herramienta nombrada sin explicar (juez LLM) y la escrita sin su nombre
+propio, p. ej. en minúsculas (comprobación determinista, también aplicada a los textos por red).

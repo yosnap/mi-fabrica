@@ -5,7 +5,9 @@ import re
 
 from pydantic import BaseModel, Field
 
+from fabrica.calidad import herramientas as calidad_herramientas
 from fabrica.calidad.exigencia import exigir
+from fabrica.ideas.catalogo import herramientas_propias
 from fabrica.llm.clientes import ClienteLLM
 from fabrica.marca import WEB
 from fabrica.perfil import PERFIL
@@ -38,6 +40,11 @@ def revisar(t: TextosRedes, enlace: str | None = None) -> list[str]:
     for red in ("facebook", "linkedin"):
         if WEB not in getattr(t, red).lower():
             problemas.append(f"{red}: debe incluir {WEB}.")
+    herramientas = herramientas_propias()
+    for red in REDES:
+        problemas += [
+            f"{red}: {p}" for p in calidad_herramientas.poco_visibles(getattr(t, red), herramientas)
+        ]
     if enlace:
         for red in REDES:
             if enlace not in getattr(t, red):
@@ -95,7 +102,9 @@ def redactar_textos(
         f"{PERFIL}\nTema: {titulo}\n\nPie de post base:\n{pie}\n\nDiapositivas del carrusel:\n{resumen}\n\n"
         "Escribe el texto que acompaña al carrusel en cada red, con el tono de Paulo y tuteo en "
         "singular («revisa», «tu agente»), nunca el plural de vosotros. Respeta los límites de caracteres, usa solo lo que dicen las diapositivas, no "
-        f"prometas material que no exista y no inventes enlaces. Facebook y LinkedIn invitan a {WEB}."
+        f"prometas material que no exista y no inventes enlaces. Facebook y LinkedIn invitan a {WEB}. "
+        "No añadas llamada a la acción de la guía: se añade aparte."
+        f"{calidad_herramientas.bloque_prompt()}"
         + (
             f" Todas las redes llevan el enlace al artículo, copiado tal cual: {enlace}"
             if enlace
