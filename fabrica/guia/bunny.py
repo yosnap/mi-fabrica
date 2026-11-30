@@ -8,6 +8,7 @@ import httpx
 
 from fabrica.guia.almacen import (
     TIEMPO_ESPERA_S,
+    AlmacenIncompleto,
     ErrorDeSubida,
     comprobar_nombre,
     exigir,
@@ -68,6 +69,8 @@ class Bunny:
             BUNNY_STORAGE_ZONA=a.bunny_storage_zona,
             BUNNY_URL_PUBLICA=a.bunny_url_publica,
         )
+        if not a.bunny_url_publica.strip().lower().startswith("https://"):
+            raise AlmacenIncompleto("BUNNY_URL_PUBLICA debe empezar por https://")
         return cls(
             a.bunny_storage_clave.strip(),
             a.bunny_storage_zona.strip(),
