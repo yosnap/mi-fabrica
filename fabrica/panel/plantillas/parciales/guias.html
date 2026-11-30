@@ -17,7 +17,7 @@
   {% endif %}
   <form method="post" action="{{ b }}/ajustes/guias" class="formulario" autocomplete="off">
     <label for="guias-almacen">Almacén</label>
-    <select id="guias-almacen" name="almacen">
+    <select id="guias-almacen" name="almacen" data-desplegable>
       <option value="" {{ 'selected' if not g.almacen }}>Ninguno</option>
       <option value="bunny" {{ 'selected' if g.almacen == 'bunny' }}>Bunny</option>
       <option value="drive" {{ 'selected' if g.almacen == 'drive' }}>Google Drive</option>
