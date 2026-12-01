@@ -36,7 +36,7 @@ log = logging.getLogger("fabrica.reel")
 
 PLANTILLA = Path(__file__).parent / "assets" / "reel-animado.html"
 MASCOTA = Path(__file__).parent / "assets" / "mascota.png"  # opcional: sin ella no hay mascota
-MASCOTA_ALTO = 160
+MASCOTA_ALTO = 220
 MASCOTA_HUECO = 20  # aire entre la mascota y los subtítulos
 DURACION_MIN, DURACION_MAX = 45.0, 80.0
 BARRA_Y = 215
