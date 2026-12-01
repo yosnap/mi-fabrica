@@ -113,7 +113,7 @@ def producir_reel(
     (carpeta / "texto.txt").write_text(locucion + "\n", encoding="utf-8")
     mp4 = carpeta / "reel.mp4"
     musica = musica_para(ajustes.musica_dir, run_id)
-    verificacion = montar_animado(texto, voz.palabras, audio, mp4, total, musica)
+    verificacion = montar_animado(texto, voz.palabras, audio, mp4, total, musica, carpeta=carpeta)
 
     repo.registrar_artefacto(
         run_id,

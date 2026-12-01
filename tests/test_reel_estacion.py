@@ -1,8 +1,8 @@
 import pytest
 
 from fabrica.calidad.exigencia import ErrorCalidad
-from fabrica.estaciones.reel import posicion, redactar_reel, revisar, texto_hablado
-from tests.guiones_reel import TITULO, guion
+from fabrica.estaciones.reel import TextoReel, posicion, redactar_reel, revisar, texto_hablado
+from tests.guiones_reel import TITULO, guion, guion_con_interfaz
 
 
 class LLM:
@@ -179,3 +179,48 @@ def test_con_un_consejo_sobre_algo_que_no_se_descarga_no_se_pide_probarlo_hoy():
     p = llm.prompts[0]
     assert "probarlo hoy" not in p
     assert "sin pedirle que instale ni descargue Central" in p
+
+
+def test_un_guion_guardado_antes_de_los_campos_nuevos_sigue_validando():
+    datos = guion().model_dump()
+    for campo in ("publico", "herramienta"):
+        datos.pop(campo)
+    for e in datos["escenas"]:
+        for campo in ("ui", "para_ti", "no_para_ti"):
+            e.pop(campo)
+    t = TextoReel.model_validate(datos)
+    assert t.publico == "" and t.herramienta == "" and t.escenas[-1].para_ti == []
+    # El guion viejo no tiene filtro en el cierre: solo se exige a los guiones nuevos.
+    assert any("para_ti" in p for p in revisar(t))
+
+
+def test_revisar_acepta_la_interfaz_y_la_herramienta_destacada():
+    assert revisar(guion_con_interfaz("terminal")) == []
+
+
+def test_revisar_pide_filas_a_la_interfaz_y_el_filtro_del_cierre():
+    t = guion_con_interfaz()
+    t.escenas[3].elementos = t.escenas[3].elementos[:1]
+    t.escenas[-1].no_para_ti = []
+    problemas = revisar(t)
+    assert any("Escena 4 (interfaz): lleva entre 2 y 4" in p for p in problemas)
+    assert any("«no_para_ti» lleva entre 1 y 3" in p for p in problemas)
+
+
+def test_la_herramienta_destacada_necesita_una_escena_de_interfaz_y_decirse_en_voz():
+    t = guion()
+    t.herramienta = "Skill inexistente"
+    problemas = revisar(t)
+    assert any("«interfaz»" in p for p in problemas)
+    assert any("Skill inexistente" in p and "texto hablado" in p for p in problemas)
+
+
+def test_el_publico_lo_pone_el_perfil_y_no_el_modelo(monkeypatch):
+    from fabrica import perfil
+
+    monkeypatch.setattr(perfil, "PUBLICO", "PARA QUIEN PROGRAMA CON CLAUDE", raising=False)
+    inventado = guion()
+    inventado.publico = "Para todo el mundo"
+    llm = LLM(inventado)
+    t = redactar_reel(llm, "m", "guion", ["d1"], hechos=None, modelo_revision="m")
+    assert t.publico == "PARA QUIEN PROGRAMA CON CLAUDE"

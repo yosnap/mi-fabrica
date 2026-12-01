@@ -12,242 +12,45 @@ import logging
 import re
 import subprocess
 import tempfile
-from dataclasses import dataclass
 from html import escape
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
 from fabrica import marca
-from fabrica.estaciones.reel import Escena, TextoReel, clave, posicion
+from fabrica.estaciones.reel import TextoReel
+from fabrica.produccion import reel_escenas, reel_pantalla
 from fabrica.produccion import zona_segura as zona
-from fabrica.produccion.reel_mp4 import _FFMPEG, FPS, ErrorMontaje, Verificacion, verificar
-from fabrica.produccion.visuales import sin_marca
+from fabrica.produccion.reel_captura import Captura, capturar_escenas, sin_capturas_fallidas
+from fabrica.produccion.reel_escenas import _CENTRADAS, _logo, icono_de
+from fabrica.produccion.reel_mp4 import (
+    _FFMPEG,
+    _FFPROBE,
+    FPS,
+    ErrorMontaje,
+    Verificacion,
+    verificar,
+)
+from fabrica.produccion.reel_tramos import tramos
 from fabrica.voz.elevenlabs import Palabra
 
 log = logging.getLogger("fabrica.reel")
 
+_ESCENAS = {**reel_escenas._ESCENAS, **reel_pantalla.ESCENAS}
+
 PLANTILLA = Path(__file__).parent / "assets" / "reel-animado.html"
+MASCOTA = Path(__file__).parent / "assets" / "mascota.png"  # opcional: sin ella no hay mascota
+MASCOTA_ALTO = 220
+MASCOTA_HUECO = 20  # aire entre la mascota y los subtítulos
 DURACION_MIN, DURACION_MAX = 45.0, 80.0
-ANTICIPO_ESCENA = 0.1  # la escena entra un poco antes de su primera palabra
-ANTICIPO = 0.1  # y cada elemento, justo antes de la palabra que lo trae
-MARGEN_FINAL = 0.9  # lo último que entra en una escena se ve al menos este tiempo antes del cambio
 BARRA_Y = 215
 ESCENA_Y = 270
 SUBTITULOS_ALTO = 180
 ENCOGE_MIN = 0.72  # por debajo el texto de la escena ya no se lee bien en un móvil
 MUSICA = (".mp3", ".m4a", ".wav")
 VOLUMEN_MUSICA = 0.1
-
-
-@dataclass(frozen=True)
-class _Tramo:
-    escena: Escena
-    palabras: list[Palabra]
-    inicio: float
-    fin: float
-
-    def momento(self, frase: str, desde: int = 0) -> tuple[float, int] | None:
-        """Instante y posición de la palabra del tramo con la que empieza `frase`."""
-        pos = posicion(frase, " ".join(p.texto for p in self.palabras), desde)
-        if pos is None:
-            return None
-        return max(self.inicio, self.palabras[pos].inicio - ANTICIPO), pos
-
-    def tope(self, instante: float) -> float:
-        """El instante, dentro de la escena y con tiempo de verse antes de que acabe."""
-        return max(self.inicio, min(instante, self.fin - MARGEN_FINAL))
-
-    def en(self, instante: float, fx: str = "") -> str:
-        """Atributos de un elemento animado que entra en `instante`."""
-        return f' data-in="{self.tope(instante):.2f}"' + (f' data-fx="{fx}"' if fx else "")
-
-    def elementos(self) -> list[tuple[float, int]]:
-        """Instante de cada elemento; si su `cuando` no está en la voz, se reparten por la escena."""
-        n, desde, antes, salida = len(self.escena.elementos), 0, self.inicio, []
-        for i, el in enumerate(self.escena.elementos):
-            m = self.momento(el.cuando, desde)
-            if m is None:
-                # Entre el elemento anterior y el final, dejando sitio a los que faltan.
-                instante, pos = antes + (self.fin - antes) / (n - i + 1), desde
-            else:
-                # Nunca antes que el anterior: los pasos se ven en su orden.
-                instante, pos, desde = max(m[0], antes), m[1], m[1] + 1
-            salida.append((instante, pos))
-            antes = instante
-        return salida
-
-
-def tramos(texto: TextoReel, palabras: list[Palabra], total: float) -> list[_Tramo]:
-    cuentas = [len(e.texto.split()) for e in texto.escenas]
-    if sum(cuentas) != len(palabras):
-        raise ErrorMontaje(
-            f"Las escenas suman {sum(cuentas)} palabras y la voz trae {len(palabras)}"
-        )
-    cortes, indice = [], 0
-    for n in cuentas:
-        cortes.append((indice, indice + n))
-        indice += n
-    inicios = [
-        0.0 if i == 0 else max(0.0, palabras[a].inicio - ANTICIPO_ESCENA)
-        for i, (a, _) in enumerate(cortes)
-    ]
-    # La última escena no se desvanece: su fin queda más allá del vídeo.
-    fines = [*inicios[1:], total + 1]
-    return [
-        _Tramo(e, palabras[a:b], ini, fin)
-        for e, (a, b), ini, fin in zip(texto.escenas, cortes, inicios, fines, strict=True)
-    ]
-
-
-def _limpio(texto: str) -> str:
-    """El modelo a veces numera o marca los elementos; la plantilla ya pone su número o su visto."""
-    return escape(sin_marca(texto))
-
-
-def _resalta(texto: str) -> str:
-    return re.sub(r"\*(.+?)\*", r'<span class="mg">\1</span>', escape(texto))
-
-
-def _rotulo(t: _Tramo, clase: str = "") -> str:
-    if not t.escena.rotulo:
-        return ""
-    return f'<div class="kick a{clase}"{t.en(t.inicio + 0.05)}>{escape(t.escena.rotulo)}</div>'
-
-
-def _titular(t: _Tramo, clase: str = "") -> str:
-    if not t.escena.titular:
-        return ""
-    return f'<h2 class="a{clase}"{t.en(t.inicio + 0.15)}>{_resalta(t.escena.titular)}</h2>'
-
-
-def _gancho(t: _Tramo, _: list) -> str:
-    ultima = len(t.palabras) - 1
-    spans = " ".join(
-        f'<span class="pal a{" mg" if i == ultima else ""}"{t.en(max(0.0, p.inicio - 0.08), "pal")}>'
-        f"{escape(p.texto)}</span>"
-        for i, p in enumerate(t.palabras)
-    )
-    return f"<h1>{spans}</h1>"
-
-
-def _escena_titular(t: _Tramo, _: list) -> str:
-    e = t.escena
-    primera = e.titular.replace("*", "").split()[:1]
-    m = t.momento(" ".join(primera)) if primera else None
-    t_titular = m[0] if m else t.inicio + 0.3
-    html = _rotulo(t) + f'<h2 class="a"{t.en(t_titular)}>{_resalta(e.titular)}</h2>'
-    if e.nota:
-        m = t.momento(" ".join(e.nota.split()[:2]))
-        t_nota = m[0] if m and m[0] > t_titular else t_titular + 1.1
-        html += f'<h2 class="a menor mg"{t.en(t_nota)}>{escape(e.nota)}</h2>'
-    return html
-
-
-def _lista(t: _Tramo, _: list) -> str:
-    momentos = t.elementos()
-    filas = "".join(
-        f'<div class="fila a"{t.en(m, "izq")}><div class="tic" data-tic="{t.tope(m + 0.6):.2f}"></div>'
-        f"<div>{_limpio(el.texto)}</div></div>"
-        for el, (m, _) in zip(t.escena.elementos, momentos, strict=True)
-    )
-    carta = f'<div class="carta a"{t.en(momentos[0][0] - 0.25)}>{filas}</div>'
-    return _rotulo(t) + _titular(t) + carta
-
-
-def _tarjetas(t: _Tramo, _: list) -> str:
-    html = _rotulo(t) + _titular(t, " menor")
-    for el, (m, pos) in zip(t.escena.elementos, t.elementos(), strict=True):
-        detalle = t.momento(el.detalle, pos) if el.detalle else None
-        t_detalle = detalle[0] if detalle else m + 1.2
-        etiqueta = t.momento(el.etiqueta, detalle[1] if detalle else pos)
-        t_etiqueta = etiqueta[0] if etiqueta and etiqueta[0] > t_detalle else t_detalle + 1.0
-        tono = "ok" if el.positivo else "no"
-        html += (
-            f'<div class="carta a"{t.en(m, "izq")}><div class="q">{_resalta(el.texto)}</div>'
-            f'<div class="resp a"{t.en(t_detalle)}>'
-            + (f"<span>{escape(el.detalle)}</span>" if el.detalle else "")
-            + '<span class="flecha">→</span>'
-            f'<span class="pill {tono} a"{t.en(t_etiqueta, "pop")}>'
-            f"{escape(el.etiqueta)}</span></div></div>"
-        )
-    return html
-
-
-def _pasos(t: _Tramo, previos: list) -> str:
-    e, momentos = t.escena, t.elementos()
-    mini = "".join(f'<i class="{"ok" if ok else "no"}">{n}</i>' for n, ok in previos)
-    html = f'<div class="mini a"{t.en(t.inicio + 0.05)}>{mini}</div>' if mini else ""
-    html += _rotulo(t, " ok" if all(el.positivo for el in e.elementos) else "")
-    for el, (m, _) in zip(e.elementos, momentos, strict=True):
-        previos.append((len(previos) + 1, el.positivo))
-        html += (
-            f'<div class="paso a"{t.en(m, "izq")}><div class="n {"ok" if el.positivo else "no"}">'
-            f"{len(previos)}</div><div>{_limpio(el.texto)}</div></div>"
-        )
-    ultimo, pos = momentos[-1]
-    if e.nota:
-        m = t.momento(" ".join(e.nota.split()[:2]), pos)
-        t_nota = m[0] if m else max(ultimo + 1.2, t.fin - 2.2)
-        html += f'<div class="nota a"{t.en(t_nota, "pop")}>{escape(e.nota)}</div>'
-    if e.sello:
-        t_sello = max(ultimo + 0.8, t.fin - 1.4)
-        html += f'<div><div class="sello a"{t.en(t_sello, "sello")}>{escape(e.sello)}</div></div>'
-    return html
-
-
-def _cifra(t: _Tramo, _: list) -> str:
-    e = t.escena
-    cifra = e.titular.replace("*", "")
-    m = t.momento(cifra)
-    t_cifra = m[0] if m else t.inicio + 0.8
-    html = _rotulo(t) + f'<div class="num a"{t.en(t_cifra, "pop")}>{escape(cifra)}</div>'
-    if e.nota:
-        html += f'<h2 class="a"{t.en(t_cifra + 0.25)}>{_resalta(e.nota)}</h2>'
-    return html
-
-
-def _nombres(t: _Tramo, _: list) -> str:
-    chips = "".join(
-        f'<div class="chip a"{t.en(m, "pop")}>{_limpio(el.texto)}</div>'
-        for el, (m, _) in zip(t.escena.elementos, t.elementos(), strict=True)
-    )
-    return _rotulo(t) + _titular(t) + f'<div class="chips">{chips}</div>'
-
-
-def _cierre(t: _Tramo, _: list) -> str:
-    def al_decir(fragmento: str, defecto: float) -> float:
-        for p in t.palabras:
-            if fragmento in clave(p.texto):
-                return max(t.inicio, p.inicio - ANTICIPO)
-        return defecto
-
-    t_web = al_decir(clave(marca.WEB), t.inicio + 2.5)
-    return (
-        f'<img class="a"{t.en(t.inicio + 0.05, "pop")} src="{_logo()}">'
-        f'<h2 class="a menor"{t.en(t.inicio + 0.3)}>Más trucos y guías<br>para usar '
-        '<span class="mg">Claude</span></h2>'
-        f'<div class="url a"{t.en(t_web, "pop")}>{marca.WEB}</div>'
-        f'<div class="disc a"{t.en(al_decir("discord", t_web + 1.1))}>'
-        "Únete a la comunidad en Discord</div>"
-    )
-
-
-_ESCENAS = {
-    "gancho": _gancho,
-    "titular": _escena_titular,
-    "lista": _lista,
-    "tarjetas": _tarjetas,
-    "pasos": _pasos,
-    "cifra": _cifra,
-    "nombres": _nombres,
-    "cierre": _cierre,
-}
-_CENTRADAS = {"cifra": " centro", "cierre": " centro cierre"}
-
-
-def _logo() -> str:
-    return "data:image/png;base64," + base64.b64encode(marca.LOGO.read_bytes()).decode()
+AVATAR_ANCHO, AVATAR_ALTO, AVATAR_RADIO = 360, 480, 36  # el recuadro de «tú a cámara», opcional
+AVATAR_HUECO = 20  # aire entre el recuadro y los subtítulos que tiene debajo
 
 
 def _json(valor: object) -> str:
@@ -256,15 +59,47 @@ def _json(valor: object) -> str:
     return texto.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
 
 
-def html_reel(texto: TextoReel, palabras: list[Palabra], total: float) -> str:
-    """La página completa del reel, con los instantes de cada escena y elemento ya calculados."""
+def _mascota() -> str:
+    """El nodo de la mascota con su insignia, o vacío si el PNG no existe."""
+    if not MASCOTA.is_file():
+        return ""
+    datos = base64.b64encode(MASCOTA.read_bytes()).decode()
+    return f'<div id="mascota"><img src="data:image/png;base64,{datos}" alt=""><div id="insignia"></div></div>'
+
+
+def caja_avatar() -> tuple[int, int]:
+    """Esquina superior izquierda del recuadro del avatar: abajo a la derecha, sobre los subtítulos."""
+    x = zona.ANCHO - zona.MARGEN_DERECHO - AVATAR_ANCHO
+    y = zona.ALTO - zona.MARGEN_INFERIOR - SUBTITULOS_ALTO - AVATAR_HUECO - AVATAR_ALTO
+    return x, y
+
+
+def html_reel(
+    texto: TextoReel,
+    palabras: list[Palabra],
+    total: float,
+    con_avatar: bool = False,
+    capturas: dict[int, Captura] | None = None,
+) -> str:
+    """La página completa del reel, con los instantes de cada escena y elemento ya calculados.
+
+    Con avatar, las escenas dejan libre el hueco que ocupará el recuadro encima de los subtítulos.
+    """
     previos: list[tuple[int, bool]] = []  # pasos ya contados, para seguir la numeración
+    lista = tramos(texto, palabras, total, capturas)
     secciones = "\n".join(
         f'<section class="escena{_CENTRADAS.get(t.escena.tipo, "")}" data-de="{t.inicio:.2f}" '
         f'data-a="{t.fin:.2f}"><div class="cont">{_ESCENAS[t.escena.tipo](t, previos)}</div></section>'
-        for t in tramos(texto, palabras, total)
+        for t in lista
     )
     subtitulos_y = zona.ALTO - zona.MARGEN_INFERIOR - SUBTITULOS_ALTO
+    escena_alto = subtitulos_y - 20 - ESCENA_Y
+    mascota = _mascota()
+    mascota_y = subtitulos_y - MASCOTA_HUECO - MASCOTA_ALTO
+    if mascota:  # la mascota ocupa su franja encima de los subtítulos: la escena no la tapa
+        escena_alto = mascota_y - 20 - ESCENA_Y
+    if con_avatar:
+        escena_alto = min(escena_alto, caja_avatar()[1] - AVATAR_HUECO - ESCENA_Y)
     valores = {
         "__ANCHO__": zona.ANCHO,
         "__ALTO__": zona.ALTO,
@@ -273,10 +108,20 @@ def html_reel(texto: TextoReel, palabras: list[Palabra], total: float) -> str:
         "__DER__": zona.MARGEN_DERECHO,
         "__ARRIBA__": BARRA_Y,
         "__ESC_Y__": ESCENA_Y,
-        "__ESC_ALTO__": subtitulos_y - 20 - ESCENA_Y,
+        "__ESC_ALTO__": escena_alto,
+        "__VISTA_ALTO__": reel_pantalla.alto_vista(escena_alto),
+        "__CLASE__": "con-avatar" if con_avatar else "",
         "__SUB_Y__": subtitulos_y,
         "__SUB_ALTO__": SUBTITULOS_ALTO,
         "__LOGO__": _logo(),
+        "__PUBLICO__": (
+            f'<div id="publico">{escape(texto.publico)}</div>' if texto.publico.strip() else ""
+        ),
+        "__PUB_ANCHO__": zona.ANCHO - zona.MARGEN_IZQUIERDO - zona.MARGEN_DERECHO - 200,
+        "__MASCOTA__": mascota,
+        "__MAS_Y__": mascota_y,
+        "__MAS_ALTO__": MASCOTA_ALTO,
+        "__ICONOS__": _json([icono_de(t.escena) for t in lista]),
         "__ESCENAS__": secciones,
         "__PALABRAS__": _json([[p.texto, p.inicio, p.fin] for p in palabras]),
         "__DUR__": f"{total:.3f}",
@@ -312,14 +157,57 @@ def _audio(total: float, musica: Path | None) -> list[str]:
     return ["-filter_complex", mezcla, "-map", "[a]"]
 
 
+def _filtro_avatar(entrada: int) -> str:
+    """Escala el avatar al recuadro, le redondea las esquinas y lo pone sobre el reel."""
+    x, y = caja_avatar()
+    r, a, h = AVATAR_RADIO, AVATAR_ANCHO, AVATAR_ALTO
+    redondeo = f"255*lte(hypot(max(abs(X-W/2)-({a}/2-{r}),0),max(abs(Y-H/2)-({h}/2-{r}),0)),{r})"
+    return (
+        f"[{entrada}:v]scale={a}:{h}:force_original_aspect_ratio=increase,crop={a}:{h},"
+        f"format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='{redondeo}'[av];"
+        f"[0:v][av]overlay=x={x}:y={y}:eof_action=repeat[v]"
+    )
+
+
+def _problema_avatar(avatar: Path) -> str | None:
+    """Por qué el avatar no sirve (o None si trae pista de vídeo y se puede usar)."""
+    if not avatar.is_file():
+        return "no existe"
+    r = subprocess.run(
+        [_FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_type",
+         "-of", "csv=p=0", str(avatar)],
+        capture_output=True, text=True, check=False,
+    )  # fmt: skip
+    if r.returncode != 0 or "video" not in r.stdout:
+        return "no tiene pista de vídeo"
+    return None
+
+
 def _ffmpeg(
-    cuadros: Path, audio: Path, destino: Path, total: float, musica: Path | None
+    cuadros: Path,
+    audio: Path,
+    destino: Path,
+    total: float,
+    musica: Path | None,
+    avatar: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     cmd = [_FFMPEG, "-y", "-v", "error", "-framerate", str(FPS), "-i", str(cuadros / "%05d.jpg"),
            "-i", str(audio)]  # fmt: skip
     if musica is not None:
         cmd += ["-stream_loop", "-1", "-i", str(musica)]
-    cmd += ["-map", "0:v", *_audio(total, musica), "-ac", "2", "-t", f"{total:.3f}",
+    sonido = _audio(total, musica)
+    if avatar is None:
+        video = ["-map", "0:v"]
+    else:
+        cmd += ["-i", str(avatar)]  # el audio del avatar no se mapea: suena solo la voz
+        video = ["-map", "[v]"]
+        complejo = _filtro_avatar(3 if musica is not None else 2)
+        if "-filter_complex" in sonido:
+            i = sonido.index("-filter_complex") + 1
+            sonido[i] = f"{complejo};{sonido[i]}"
+        else:
+            sonido = ["-filter_complex", complejo, *sonido]
+    cmd += [*video, *sonido, "-ac", "2", "-t", f"{total:.3f}",
             "-r", str(FPS), "-c:v", "libx264", "-preset", "medium", "-crf", "18",
             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
             str(destino)]  # fmt: skip
@@ -333,11 +221,27 @@ def montar_animado(
     destino: Path,
     total: float,
     musica: Path | None = None,
+    avatar: Path | None = None,
+    carpeta: Path | None = None,
 ) -> Verificacion:
-    """Pinta cada fotograma con Chromium y compone el MP4 (H.264 + AAC, 1080x1920, 30 fps)."""
-    html = html_reel(texto, palabras, total)
-    destino.parent.mkdir(parents=True, exist_ok=True)
+    """Pinta cada fotograma con Chromium y compone el MP4 (H.264 + AAC, 1080x1920, 30 fps).
+
+    Con `avatar` (un vídeo de «tú a cámara») se añade en un recuadro abajo a la derecha; si no
+    sirve, el reel sale sin él y se avisa. Las escenas «captura» fotografían su página en
+    `carpeta` (con caché); si una no se puede capturar, esa escena sale como titular y se avisa.
+    """
     avisos: list[str] = []
+    capturas, fallos = capturar_escenas(texto, carpeta) if carpeta is not None else ({}, [])
+    if carpeta is None and any(e.tipo == "captura" for e in texto.escenas):
+        fallos.append("No hay carpeta donde guardar las capturas; sus escenas salen como titular")
+        log.warning(fallos[-1])
+    avisos += fallos
+    texto = sin_capturas_fallidas(texto, capturas)
+    if avatar is not None and (motivo := _problema_avatar(avatar)):
+        avisos.append(f"El avatar {avatar.name} {motivo}; el reel sale sin él")
+        avatar = None
+    html = html_reel(texto, palabras, total, avatar is not None, capturas)
+    destino.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         with sync_playwright() as p:
             navegador = p.chromium.launch()
@@ -354,11 +258,15 @@ def montar_animado(
                     page.screenshot(path=Path(tmp) / f"{n:05d}.jpg", type="jpeg", quality=93)
             finally:
                 navegador.close()
-        r = _ffmpeg(Path(tmp), audio, destino, total, musica)
+        r = _ffmpeg(Path(tmp), audio, destino, total, musica, avatar)
+        if r.returncode != 0 and avatar is not None:
+            avisos.append(f"El avatar {avatar.name} no se pudo montar; el reel sale sin él")
+            avatar = None
+            r = _ffmpeg(Path(tmp), audio, destino, total, musica)
         if r.returncode != 0 and musica is not None:
             # Una pista dañada no debe costar el reel: se monta solo con la voz.
             avisos.append(f"La música {musica.name} no se pudo mezclar; el reel sale sin ella")
-            r = _ffmpeg(Path(tmp), audio, destino, total, None)
+            r = _ffmpeg(Path(tmp), audio, destino, total, None, avatar)
     if r.returncode != 0:
         raise ErrorMontaje(f"ffmpeg falló: {r.stderr.strip()[-500:]}")
     v = verificar(destino, DURACION_MIN, DURACION_MAX)

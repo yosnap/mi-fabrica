@@ -18,4 +18,6 @@ def __getattr__(nombre: str) -> str:
         return _ficha().nicho
     if nombre == "PERFIL":
         return _ficha().perfil
+    if nombre == "PUBLICO":
+        return _ficha().publico
     raise AttributeError(nombre)

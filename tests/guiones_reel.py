@@ -1,6 +1,6 @@
 """Guion de reel por escenas válido, para los tests que necesitan uno."""
 
-from fabrica.estaciones.reel import TextoReel
+from fabrica.estaciones.reel import Elemento, TextoReel
 
 TITULO = "¿Qué tareas puedes dejarle a un agente?"
 CIERRE = (
@@ -98,6 +98,30 @@ def guion(
                 "nota": "tareas de tu *semana*",
                 "texto": "Ahora elige tres tareas de tu semana y pásalas por las dos preguntas.",
             },
-            {"tipo": "cierre", "texto": CIERRE},
+            {
+                "tipo": "cierre",
+                "para_ti": ["Delegas tareas a diario", "Quieres revisar antes de enviar"],
+                "no_para_ti": ["Buscas un botón mágico"],
+                "texto": CIERRE,
+            },
         ],
     )
+
+
+def guion_con_interfaz(ui: str = "calendario") -> TextoReel:
+    """El guion completo con la escena «titular» convertida en tarjeta de interfaz y herramienta."""
+    t = guion()
+    t.herramienta = "Claude"
+    t.publico = "Para quien programa con Claude"
+    t.escenas[3] = t.escenas[3].model_copy(
+        update={
+            "tipo": "interfaz",
+            "ui": ui,
+            "nota": "",
+            "elementos": [
+                Elemento(**_el("Claude avisa", "avisar")),
+                Elemento(**_el("Cita para el cambio", "cambio")),
+            ],
+        }
+    )
+    return t

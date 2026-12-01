@@ -39,7 +39,7 @@ def entorno(tmp_path, monkeypatch):
     monkeypatch.setattr(modulo.repo, "borrar_artefactos", lambda *a: None)
     monkeypatch.setattr(modulo.repo, "registrar_artefacto", lambda *a: None)
 
-    def montar_y_crear(texto, palabras, audio, mp4, total, musica):
+    def montar_y_crear(texto, palabras, audio, mp4, total, musica, carpeta=None):
         mp4.write_bytes(b"mp4")
         return SimpleNamespace(duracion=1.5, avisos=[])
 
@@ -79,7 +79,7 @@ def test_la_musica_de_la_carpeta_llega_al_montaje(entorno, monkeypatch, tmp_path
     (tmp_path / "musica" / "fondo.mp3").write_bytes(b"x")
     usadas = []
 
-    def montar(texto, palabras, audio, mp4, total, musica):
+    def montar(texto, palabras, audio, mp4, total, musica, carpeta=None):
         usadas.append(musica)
         mp4.write_bytes(b"mp4")
         return SimpleNamespace(duracion=1.5, avisos=[])
