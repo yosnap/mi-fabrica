@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es"><head><meta charset="utf-8">
 <style>
-:root{--o:#ff7a18;--v:#ae00ff;--m:#ff008c;--f:#f7f3fc;--t:#170b2b;--s:#5b5270;--ok:#0f9d63;--no:#e0234e}
+:root{--vista:__VISTA_ALTO__px;--o:#ff7a18;--v:#ae00ff;--m:#ff008c;--f:#f7f3fc;--t:#170b2b;--s:#5b5270;--ok:#0f9d63;--no:#e0234e}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{width:__ANCHO__px;height:__ALTO__px;overflow:hidden;background:var(--f);color:var(--t);
 font-family:__FUENTE__;-webkit-font-smoothing:antialiased}
@@ -176,12 +176,23 @@ const TEC=[...document.querySelectorAll('.tec')].map(l=>{
     b.style.visibility='hidden';b.textContent=txt;s.append(a,b);return {a,b,txt}});
   return {l,sp,n:sp.reduce((x,s)=>x+s.txt.length,0),cur:l.querySelector('.cur')}});
 // Captura: la página sube y se acerca hasta el punto del clic, el cursor llega y pulsa.
-const NAV=[...document.querySelectorAll('.nav')].map(n=>({n,pag:n.querySelector('.nav-pag'),
+const NAV=[...document.querySelectorAll('.nav')].map(n=>({n,vista:n.querySelector('.nav-vista'),pag:n.querySelector('.nav-pag'),
   cur:n.querySelector('.nav-cur'),onda:n.querySelector('.nav-onda'),marca:n.querySelector('.nav-marca')}));
+// El objetivo (texto marcado y punto del clic) debe verse entero: el zoom no pasa de lo que cabe en el
+// marco con margen, y el desplazamiento se limita para no salir de la página ni cortar el objetivo.
+const MARGEN_NAV=24;
+function encuadre(W,H,VW,VH,obj,ZF){
+  const [x0,y0,x1,y1]=obj,m=MARGEN_NAV,tw=Math.max(x1-x0,1),th=Math.max(y1-y0,1);
+  const zmax=Math.max(1,Math.min(ZF,(VW-2*m)/tw,(VH-2*m)/th));
+  const eje=(z,a0,a1,V,P)=>{const c=(a0+a1)/2*z-V/2,lo=a1*z+m-V,hi=a0*z-m;
+    return cl(lo<=hi?cl(c,lo,hi):c,0,Math.max(0,P*z-V))};
+  return {zmax,ox:z=>eje(z,x0,x1,VW,W),oy:z=>eje(z,y0,y1,VH,H)};
+}
 function captura(o,t){
-  const d=o.n.dataset,W=+d.w,H=+d.h,VW=+d.vw,VH=+d.vh,t0=+d.t0,tc=+d.clic,px=+d.cx*W,py=+d.cy*H,ZF=1.25;
-  const e=out3(cl((t-t0)/((tc-t0)*0.9))), z=1+(ZF-1)*e;
-  const ox=cl(px*z-VW*0.5,0,Math.max(0,W*z-VW))*e, oy=cl(py*z-VH*0.45,0,Math.max(0,H*z-VH))*e;
+  const d=o.n.dataset,W=+d.w,H=+d.h,VW=o.vista.clientWidth,VH=o.vista.clientHeight,t0=+d.t0,tc=+d.clic,px=+d.cx*W,py=+d.cy*H;
+  const q=encuadre(W,H,VW,VH,d.obj.split(',').map(Number),1.25);
+  const e=out3(cl((t-t0)/((tc-t0)*0.9))), z=1+(q.zmax-1)*e;
+  const ox=q.ox(z), oy=q.oy(z)*e;
   o.pag.style.transform=`translate(${-ox}px,${-oy}px) scale(${z})`;
   const meta=[px*z-ox,py*z-oy], c=out3(cl((t-t0-0.2)/(tc-t0-0.2)));
   const x=VW*0.85+(meta[0]-VW*0.85)*c, y=VH*0.95+(meta[1]-VH*0.95)*c;

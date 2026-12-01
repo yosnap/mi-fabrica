@@ -19,7 +19,7 @@ from tests.test_reel_animado import _voz
 PAGINA = (
     "<!doctype html><meta charset=utf-8><body style='margin:0;font:32px sans-serif'>"
     "<h1>Claude Code: buenas prácticas</h1><div style='height:700px'></div>"
-    "<p id=p>Recuenta tus skills antes de instalar más</p><div style='height:600px'></div>"
+    "<p id=p><span>Recuenta tus skills</span> antes de instalar más</p><div style='height:600px'></div>"
 )
 
 
@@ -162,6 +162,13 @@ def test_la_url_de_la_captura_debe_ser_http_y_la_barra_se_lee_sin_esquema(tmp_pa
     assert len(reel_captura.url_visible("https://codeia.dev/" + "a" * 90, 36)) <= 36
 
 
+def test_la_url_larga_se_recorta_por_el_final_y_conserva_dominio_y_ruta():
+    larga = "https://codeia.dev/blog/claude-code-nuevas-best-practices"
+    v = reel_captura.url_visible(larga, 36)
+    assert v.startswith("codeia.dev/blog/claude-code") and v.endswith("…") and len(v) <= 36
+    assert reel_captura.url_visible("https://codeia.dev/blog/x", 36) == "codeia.dev/blog/x"
+
+
 def test_la_captura_se_muestra_en_un_marco_con_url_legible_cursor_clic_y_marcador(
     servidor, tmp_path
 ):
@@ -204,6 +211,37 @@ def test_la_captura_se_muestra_en_un_marco_con_url_legible_cursor_clic_y_marcado
         assert (
             page.evaluate(medir, tramo.inicio + 0.3)["pag"] != despues["pag"]
         )  # la página se mueve
+
+
+@pytest.mark.parametrize(
+    ("marca", "hay_zoom"),
+    [("Recuenta tus", True), ("Recuenta tus skills antes de instalar más", False)],
+)
+def test_el_objetivo_queda_entero_dentro_del_marco_tras_el_zoom_y_el_desplazamiento(
+    servidor, tmp_path, marca, hay_zoom
+):
+    c = reel_captura.capturar(servidor, tmp_path, clic="Recuenta", marca=marca)
+    t = _con({"tipo": "captura", "titular": "", "nota": "", "elementos": [], "url": servidor,
+              "clic": "Recuenta", "marca": marca, "momento": "cambio de precio"})  # fmt: skip
+    html, palabras, total = _html(t, {3: c})
+    tramo = reel_tramos.tramos(t, palabras, total, {3: c})[3]
+    medir = """t => { pinta(t); const q = s => document.querySelector(s);
+      const v = q('.nav-vista').getBoundingClientRect(), m = q('.nav-marca').getBoundingClientRect();
+      const z = new DOMMatrix(q('.nav-pag').style.transform).a;
+      return {izq: m.left - v.left, der: v.right - m.right, arr: m.top - v.top, aba: v.bottom - m.bottom,
+              z, alto: v.height} }"""
+    with _pagina(html) as page:
+        tc = page.evaluate("() => +document.querySelector('.nav').dataset.clic")
+        pasos = [tramo.inicio + 0.3 + i * (tc - tramo.inicio) / 10 for i in range(11)]
+        for instante in pasos + [tc + 0.3, tramo.fin - 0.1]:
+            m = page.evaluate(medir, instante)
+            assert m["izq"] >= 0 and m["der"] >= 0, (instante, m)  # nunca se corta por los lados
+        final = page.evaluate(medir, tc + 0.3)
+        assert final["arr"] >= 0 and final["aba"] >= 0, final  # entero también en vertical
+        assert (final["z"] > 1.01) is hay_zoom and final["z"] <= 1.25 + 1e-6
+        assert page.evaluate(medir, tc + 0.3) == final  # determinista
+        esc = page.evaluate("() => document.querySelector('.escena').offsetHeight")
+        assert final["alto"] >= esc - 200  # el marco aprovecha la altura libre de la escena
 
 
 def test_una_escena_captura_sin_imagen_no_rompe_la_pagina():

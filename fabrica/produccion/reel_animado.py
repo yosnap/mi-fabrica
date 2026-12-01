@@ -109,6 +109,7 @@ def html_reel(
         "__ARRIBA__": BARRA_Y,
         "__ESC_Y__": ESCENA_Y,
         "__ESC_ALTO__": escena_alto,
+        "__VISTA_ALTO__": reel_pantalla.alto_vista(escena_alto),
         "__CLASE__": "con-avatar" if con_avatar else "",
         "__SUB_Y__": subtitulos_y,
         "__SUB_ALTO__": SUBTITULOS_ALTO,

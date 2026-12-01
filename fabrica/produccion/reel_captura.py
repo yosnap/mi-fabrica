@@ -52,10 +52,10 @@ def url_valida(url: str) -> bool:
 
 
 def url_visible(url: str, limite: int = 52) -> str:
-    """La URL como se lee en la barra del navegador: sin esquema ni «www.» y, si es larga, acortada."""
+    """La URL como se lee en la barra del navegador: sin esquema ni «www.» y, si es larga, recortada por el final."""
     texto = re.sub(r"^https?://(www\.)?", "", url.strip()).rstrip("/")
     if len(texto) > limite:
-        texto = texto[: limite - 18] + "…" + texto[-17:]
+        texto = texto[: limite - 1].rstrip("/-.") + "…"
     return texto
 
 
