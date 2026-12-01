@@ -1,5 +1,6 @@
 """El reel animado: tiempos de escenas y elementos a partir de la voz, y la página que se pinta."""
 
+import json
 import re
 import subprocess
 
@@ -276,3 +277,58 @@ def test_un_avatar_que_no_existe_o_no_es_vídeo_da_aviso_y_el_reel_sale_igual(tm
         v = modulo.montar_animado(t, palabras, voz, tmp_path / "r.mp4", 2.0, None, avatar)
         assert (v.ancho, v.alto, v.con_audio) == (1080, 1920, True)
         assert any("sale sin él" in a for a in v.avisos)
+
+
+def _png_mascota(ruta):
+    Image.new("RGBA", (40, 32), (120, 60, 200, 255)).save(ruta)
+    return ruta
+
+
+def test_sin_el_png_de_la_mascota_la_pagina_no_la_pinta(tmp_path, monkeypatch):
+    monkeypatch.setattr(modulo, "MASCOTA", tmp_path / "no-existe.png")
+    t = guion()
+    sin = modulo.html_reel(t, _voz(t), 90.0)
+    assert 'id="mascota"' not in sin and "<img" in sin  # el logo sigue
+    alto = lambda h: int(re.search(r"ALTO_ESCENA = (\d+)", h).group(1))
+    monkeypatch.setattr(modulo, "MASCOTA", _png_mascota(tmp_path / "m.png"))
+    assert alto(modulo.html_reel(t, _voz(t), 90.0)) < alto(
+        sin
+    )  # con ella, la escena le deja su franja
+
+
+def test_con_la_mascota_cada_escena_lleva_su_icono_y_cae_en_la_zona_segura(tmp_path, monkeypatch):
+    monkeypatch.setattr(modulo, "MASCOTA", _png_mascota(tmp_path / "m.png"))
+    t = guion_con_interfaz("terminal")
+    html = modulo.html_reel(t, _voz(t), 90.0)
+    assert html.count('id="mascota"') == 1 and "data:image/png;base64," in html
+    iconos = json.loads(re.search(r"ICONOS = (\[.*?\]);", html).group(1).replace("\\u003c", "<"))
+    assert len(iconos) == len(t.escenas) and all(i.startswith("<svg") for i in iconos)
+    assert iconos[0] != iconos[1] and any('polyline points="4 17 10 11 4 5"' in i for i in iconos)
+    y = int(re.search(r"#mascota\{[^}]*top:(\d+)px", html).group(1))
+    assert y + modulo.MASCOTA_ALTO <= zona_segura.ALTO - zona_segura.MARGEN_INFERIOR
+    assert "Math.random" not in html
+
+
+def test_la_mascota_se_pinta_y_cambia_de_icono_con_la_escena(tmp_path, monkeypatch):
+    monkeypatch.setattr(modulo, "MASCOTA", _png_mascota(tmp_path / "m.png"))
+    t = guion()
+    html = modulo.html_reel(t, _voz(t), 90.0)
+    with sync_playwright() as p:
+        navegador = p.chromium.launch()
+        try:
+            page = navegador.new_page(
+                viewport={"width": zona_segura.ANCHO, "height": zona_segura.ALTO}
+            )
+            page.set_content(html, wait_until="load")
+            page.evaluate("pinta(0.5)")
+            gancho = page.inner_html("#insignia")
+            page.evaluate("pinta(10)")
+            assert page.inner_html("#insignia") != gancho
+            lee = "() => document.getElementById('mascota').style.transform"
+            page.evaluate("pinta(3)")
+            primera = page.evaluate(lee)
+            page.evaluate("pinta(7)")
+            page.evaluate("pinta(3)")
+            assert page.evaluate(lee) == primera
+        finally:
+            navegador.close()

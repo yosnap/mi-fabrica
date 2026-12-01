@@ -5,6 +5,7 @@ que el vídeo sale igual siempre. Cada escena entra con la primera palabra de su
 con las palabras que el guion le asigna (`cuando`).
 """
 
+import base64
 import hashlib
 import json
 import logging
@@ -19,7 +20,7 @@ from playwright.sync_api import sync_playwright
 from fabrica import marca
 from fabrica.estaciones.reel import TextoReel
 from fabrica.produccion import zona_segura as zona
-from fabrica.produccion.reel_escenas import _CENTRADAS, _ESCENAS, _logo
+from fabrica.produccion.reel_escenas import _CENTRADAS, _ESCENAS, _logo, icono_de
 from fabrica.produccion.reel_mp4 import (
     _FFMPEG,
     _FFPROBE,
@@ -34,6 +35,9 @@ from fabrica.voz.elevenlabs import Palabra
 log = logging.getLogger("fabrica.reel")
 
 PLANTILLA = Path(__file__).parent / "assets" / "reel-animado.html"
+MASCOTA = Path(__file__).parent / "assets" / "mascota.png"  # opcional: sin ella no hay mascota
+MASCOTA_ALTO = 160
+MASCOTA_HUECO = 20  # aire entre la mascota y los subtítulos
 DURACION_MIN, DURACION_MAX = 45.0, 80.0
 BARRA_Y = 215
 ESCENA_Y = 270
@@ -51,6 +55,14 @@ def _json(valor: object) -> str:
     return texto.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
 
 
+def _mascota() -> str:
+    """El nodo de la mascota con su insignia, o vacío si el PNG no existe."""
+    if not MASCOTA.is_file():
+        return ""
+    datos = base64.b64encode(MASCOTA.read_bytes()).decode()
+    return f'<div id="mascota"><img src="data:image/png;base64,{datos}" alt=""><div id="insignia"></div></div>'
+
+
 def caja_avatar() -> tuple[int, int]:
     """Esquina superior izquierda del recuadro del avatar: abajo a la derecha, sobre los subtítulos."""
     x = zona.ANCHO - zona.MARGEN_DERECHO - AVATAR_ANCHO
@@ -66,15 +78,20 @@ def html_reel(
     Con avatar, las escenas dejan libre el hueco que ocupará el recuadro encima de los subtítulos.
     """
     previos: list[tuple[int, bool]] = []  # pasos ya contados, para seguir la numeración
+    lista = tramos(texto, palabras, total)
     secciones = "\n".join(
         f'<section class="escena{_CENTRADAS.get(t.escena.tipo, "")}" data-de="{t.inicio:.2f}" '
         f'data-a="{t.fin:.2f}"><div class="cont">{_ESCENAS[t.escena.tipo](t, previos)}</div></section>'
-        for t in tramos(texto, palabras, total)
+        for t in lista
     )
     subtitulos_y = zona.ALTO - zona.MARGEN_INFERIOR - SUBTITULOS_ALTO
     escena_alto = subtitulos_y - 20 - ESCENA_Y
+    mascota = _mascota()
+    mascota_y = subtitulos_y - MASCOTA_HUECO - MASCOTA_ALTO
+    if mascota:  # la mascota ocupa su franja encima de los subtítulos: la escena no la tapa
+        escena_alto = mascota_y - 20 - ESCENA_Y
     if con_avatar:
-        escena_alto = caja_avatar()[1] - AVATAR_HUECO - ESCENA_Y
+        escena_alto = min(escena_alto, caja_avatar()[1] - AVATAR_HUECO - ESCENA_Y)
     valores = {
         "__ANCHO__": zona.ANCHO,
         "__ALTO__": zona.ALTO,
@@ -92,6 +109,10 @@ def html_reel(
             f'<div id="publico">{escape(texto.publico)}</div>' if texto.publico.strip() else ""
         ),
         "__PUB_ANCHO__": zona.ANCHO - zona.MARGEN_IZQUIERDO - zona.MARGEN_DERECHO - 200,
+        "__MASCOTA__": mascota,
+        "__MAS_Y__": mascota_y,
+        "__MAS_ALTO__": MASCOTA_ALTO,
+        "__ICONOS__": _json([icono_de(t.escena) for t in lista]),
         "__ESCENAS__": secciones,
         "__PALABRAS__": _json([[p.texto, p.inicio, p.fin] for p in palabras]),
         "__DUR__": f"{total:.3f}",

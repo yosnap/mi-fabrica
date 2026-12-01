@@ -14,6 +14,70 @@ def _logo() -> str:
     return "data:image/png;base64," + base64.b64encode(marca.LOGO.read_bytes()).decode()
 
 
+def _svg(trazos: str) -> str:
+    """Un icono Lucide en SVG en línea, con el trazo que la insignia de la mascota le da."""
+    return (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" '
+        f'stroke-linecap="round" stroke-linejoin="round">{trazos}</svg>'
+    )
+
+
+_ICONO_ALERTA = _svg(
+    '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/>'
+    '<path d="M12 9v4"/><path d="M12 17h.01"/>'
+)
+_ICONO_LISTA = _svg(
+    '<path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M3 6h.01"/><path d="M8 12h13"/>'
+    '<path d="M8 18h13"/><path d="M8 6h13"/>'
+)
+_ICONO_PASOS = _svg(
+    '<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/>'
+    '<path d="M13 18h8"/>'
+)
+_ICONO_CHECK = _svg('<path d="M20 6 9 17l-5-5"/>')
+# Icono de la insignia de la mascota por tipo de escena; la interfaz usa el de su variante.
+_ICONOS_ESCENA = {
+    "gancho": _ICONO_ALERTA,
+    "titular": _svg(
+        '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 '
+        '1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>'
+    ),
+    "lista": _ICONO_LISTA,
+    "tarjetas": _svg(
+        '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/>'
+        '<rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>'
+    ),
+    "pasos": _ICONO_PASOS,
+    "cifra": _svg(
+        '<polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/>'
+    ),
+    "nombres": _svg(
+        '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>'
+        '<path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>'
+    ),
+    "cierre": _ICONO_CHECK,
+}
+_ICONOS_UI = {
+    "calendario": _svg(
+        '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/>'
+        '<path d="M3 10h18"/>'
+    ),
+    "panel": _svg(
+        '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/>'
+        '<path d="M8 17v-3"/>'
+    ),
+    "terminal": _svg('<polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/>'),
+    "chat": _svg('<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>'),
+}
+
+
+def icono_de(escena) -> str:
+    """El icono Lucide de la insignia de la mascota para esta escena."""
+    if escena.tipo == "interfaz":
+        return _ICONOS_UI.get(escena.ui, _ICONO_LISTA)
+    return _ICONOS_ESCENA.get(escena.tipo, _ICONO_LISTA)
+
+
 def _limpio(texto: str) -> str:
     """El modelo a veces numera o marca los elementos; la plantilla ya pone su número o su visto."""
     return escape(sin_marca(texto))
