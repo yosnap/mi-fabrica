@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 from fabrica.estaciones.reel import Escena, TextoReel, posicion
+from fabrica.produccion.reel_captura import Captura
 from fabrica.produccion.reel_mp4 import ErrorMontaje
 from fabrica.voz.elevenlabs import Palabra
 
@@ -18,6 +19,7 @@ class _Tramo:
     inicio: float
     fin: float
     herramienta: str = ""  # la herramienta destacada, solo en la escena que la muestra
+    captura: Captura | None = None  # la imagen de la página, solo en las escenas «captura»
 
     def momento(self, frase: str, desde: int = 0) -> tuple[float, int] | None:
         """Instante y posición de la palabra del tramo con la que empieza `frase`."""
@@ -50,7 +52,13 @@ class _Tramo:
         return salida
 
 
-def tramos(texto: TextoReel, palabras: list[Palabra], total: float) -> list[_Tramo]:
+def tramos(
+    texto: TextoReel,
+    palabras: list[Palabra],
+    total: float,
+    capturas: dict[int, Captura] | None = None,
+) -> list[_Tramo]:
+    """Un tramo por escena; `capturas` da la imagen de cada escena «captura» por su posición."""
     cuentas = [len(e.texto.split()) for e in texto.escenas]
     if sum(cuentas) != len(palabras):
         raise ErrorMontaje(
@@ -67,6 +75,8 @@ def tramos(texto: TextoReel, palabras: list[Palabra], total: float) -> list[_Tra
     # La última escena no se desvanece: su fin queda más allá del vídeo.
     fines = [*inicios[1:], total + 1]
     return [
-        _Tramo(e, palabras[a:b], ini, fin, texto.herramienta)
-        for e, (a, b), ini, fin in zip(texto.escenas, cortes, inicios, fines, strict=True)
+        _Tramo(e, palabras[a:b], ini, fin, texto.herramienta, (capturas or {}).get(i))
+        for i, (e, (a, b), ini, fin) in enumerate(
+            zip(texto.escenas, cortes, inicios, fines, strict=True)
+        )
     ]

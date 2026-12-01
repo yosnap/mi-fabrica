@@ -35,6 +35,7 @@ _ICONO_PASOS = _svg(
     '<path d="M13 18h8"/>'
 )
 _ICONO_CHECK = _svg('<path d="M20 6 9 17l-5-5"/>')
+_ICONO_TERMINAL = _svg('<polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/>')
 # Icono de la insignia de la mascota por tipo de escena; la interfaz usa el de su variante.
 _ICONOS_ESCENA = {
     "gancho": _ICONO_ALERTA,
@@ -56,6 +57,11 @@ _ICONOS_ESCENA = {
         '<path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>'
     ),
     "cierre": _ICONO_CHECK,
+    "captura": _svg(
+        '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/>'
+        '<path d="M2 12h20"/>'
+    ),
+    "terminal": _ICONO_TERMINAL,
 }
 _ICONOS_UI = {
     "calendario": _svg(
@@ -66,7 +72,7 @@ _ICONOS_UI = {
         '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/>'
         '<path d="M8 17v-3"/>'
     ),
-    "terminal": _svg('<polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/>'),
+    "terminal": _ICONO_TERMINAL,
     "chat": _svg('<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>'),
 }
 
@@ -189,12 +195,49 @@ def _pasos(t: _Tramo, previos: list) -> str:
     return html
 
 
+_CIFRA = re.compile(r"^(?P<pre>[^\d]*?)(?P<num>\d[\d.,]*)(?P<suf>.*)$")
+CIFRA_SEGUNDOS = 1.6  # lo que tarda el contador en llegar a la cifra
+
+
+def _valor_cifra(num: str) -> tuple[float, int, bool]:
+    """Valor, decimales y si lleva puntos de millares de una cifra escrita como «1.200» o «3,5»."""
+    if "," in num:
+        decimales = len(num.rsplit(",", 1)[1])
+        return float(num.replace(".", "").replace(",", ".")), decimales, "." in num
+    partes = num.split(".")
+    if len(partes) > 1 and all(len(p) == 3 for p in partes[1:]):
+        return float("".join(partes)), 0, True
+    return float(num), len(partes[1]) if len(partes) > 1 else 0, False
+
+
 def _cifra(t: _Tramo, _: list) -> str:
+    """La cifra cuenta desde cero hasta su valor y, si el guion da un porcentaje, la barra se llena."""
     e = t.escena
     cifra = e.titular.replace("*", "")
     m = t.momento(cifra)
     t_cifra = m[0] if m else t.inicio + 0.8
-    html = _rotulo(t) + f'<div class="num a"{t.en(t_cifra, "pop")}>{escape(cifra)}</div>'
+    partes = _CIFRA.match(cifra.strip())
+    atributos = ""
+    barra = e.barra
+    if partes:
+        try:
+            valor, decimales, millares = _valor_cifra(partes["num"].rstrip(".,"))
+        except ValueError:
+            valor = None
+        if valor is not None:
+            atributos = (
+                f' data-n="{valor}" data-dec="{decimales}" data-miles="{int(millares)}" '
+                f'data-pre="{escape(partes["pre"], quote=True)}" '
+                f'data-suf="{escape(partes["suf"], quote=True)}" data-d="{CIFRA_SEGUNDOS}"'
+            )
+            if not barra and partes["suf"].strip().startswith("%") and 0 < valor <= 100:
+                barra = round(valor)
+    html = _rotulo(t) + f'<div class="num a"{t.en(t_cifra, "pop")}{atributos}>{escape(cifra)}</div>'
+    if barra:
+        html += (
+            f'<div class="cbarra a"{t.en(t_cifra + 0.1)}><i data-barra="{barra}" '
+            f'data-in="{t.tope(t_cifra + 0.1):.2f}" data-d="{CIFRA_SEGUNDOS}"></i></div>'
+        )
     if e.nota:
         html += f'<h2 class="a"{t.en(t_cifra + 0.25)}>{_resalta(e.nota)}</h2>'
     return html

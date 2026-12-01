@@ -19,8 +19,10 @@ from playwright.sync_api import sync_playwright
 
 from fabrica import marca
 from fabrica.estaciones.reel import TextoReel
+from fabrica.produccion import reel_escenas, reel_pantalla
 from fabrica.produccion import zona_segura as zona
-from fabrica.produccion.reel_escenas import _CENTRADAS, _ESCENAS, _logo, icono_de
+from fabrica.produccion.reel_captura import Captura, capturar_escenas, sin_capturas_fallidas
+from fabrica.produccion.reel_escenas import _CENTRADAS, _logo, icono_de
 from fabrica.produccion.reel_mp4 import (
     _FFMPEG,
     _FFPROBE,
@@ -33,6 +35,8 @@ from fabrica.produccion.reel_tramos import tramos
 from fabrica.voz.elevenlabs import Palabra
 
 log = logging.getLogger("fabrica.reel")
+
+_ESCENAS = {**reel_escenas._ESCENAS, **reel_pantalla.ESCENAS}
 
 PLANTILLA = Path(__file__).parent / "assets" / "reel-animado.html"
 MASCOTA = Path(__file__).parent / "assets" / "mascota.png"  # opcional: sin ella no hay mascota
@@ -71,14 +75,18 @@ def caja_avatar() -> tuple[int, int]:
 
 
 def html_reel(
-    texto: TextoReel, palabras: list[Palabra], total: float, con_avatar: bool = False
+    texto: TextoReel,
+    palabras: list[Palabra],
+    total: float,
+    con_avatar: bool = False,
+    capturas: dict[int, Captura] | None = None,
 ) -> str:
     """La página completa del reel, con los instantes de cada escena y elemento ya calculados.
 
     Con avatar, las escenas dejan libre el hueco que ocupará el recuadro encima de los subtítulos.
     """
     previos: list[tuple[int, bool]] = []  # pasos ya contados, para seguir la numeración
-    lista = tramos(texto, palabras, total)
+    lista = tramos(texto, palabras, total, capturas)
     secciones = "\n".join(
         f'<section class="escena{_CENTRADAS.get(t.escena.tipo, "")}" data-de="{t.inicio:.2f}" '
         f'data-a="{t.fin:.2f}"><div class="cont">{_ESCENAS[t.escena.tipo](t, previos)}</div></section>'
@@ -213,17 +221,24 @@ def montar_animado(
     total: float,
     musica: Path | None = None,
     avatar: Path | None = None,
+    carpeta: Path | None = None,
 ) -> Verificacion:
     """Pinta cada fotograma con Chromium y compone el MP4 (H.264 + AAC, 1080x1920, 30 fps).
 
     Con `avatar` (un vídeo de «tú a cámara») se añade en un recuadro abajo a la derecha; si no
-    sirve, el reel sale sin él y se avisa.
+    sirve, el reel sale sin él y se avisa. Las escenas «captura» fotografían su página en
+    `carpeta` (con caché); si una no se puede capturar, esa escena sale como titular y se avisa.
     """
     avisos: list[str] = []
+    capturas, fallos = capturar_escenas(texto, carpeta) if carpeta is not None else ({}, [])
+    if carpeta is None and any(e.tipo == "captura" for e in texto.escenas):
+        fallos.append("No hay carpeta donde guardar las capturas; sus escenas salen como titular")
+    avisos += fallos
+    texto = sin_capturas_fallidas(texto, capturas)
     if avatar is not None and (motivo := _problema_avatar(avatar)):
         avisos.append(f"El avatar {avatar.name} {motivo}; el reel sale sin él")
         avatar = None
-    html = html_reel(texto, palabras, total, avatar is not None)
+    html = html_reel(texto, palabras, total, avatar is not None, capturas)
     destino.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         with sync_playwright() as p:
