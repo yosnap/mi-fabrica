@@ -7,7 +7,9 @@ vive en `fabrica.voz.elevenlabs` y el montaje animado en `fabrica.produccion.ree
 
 import logging
 import re
+from dataclasses import dataclass
 from typing import Literal
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field
 
@@ -42,8 +44,14 @@ ELEMENTOS = {
     "cifra": (0, 0),
     "nombres": (2, 4),
     "interfaz": (2, 4),
+    "captura": (0, 0),
+    "terminal": (1, 5),
     "cierre": (0, 0),
 }
+TIPOS = tuple(ELEMENTOS)
+LISTAS_MAX = 1  # como mucho una escena de lista por reel: varias seguidas cansan
+LARGO_URL = 200
+LARGO_LINEA = 44  # una línea de terminal: más ancha no cabe a un tamaño legible
 TIPOS_UI = ("calendario", "panel", "terminal", "chat")
 FILTRO = (1, 3)  # elementos de cada columna «es para ti» / «no es para ti»
 # Largo máximo en caracteres de cada texto en pantalla: por encima no cabe o no da tiempo a leerlo.
@@ -57,8 +65,37 @@ LARGO = {
     "etiqueta": 12,
     "herramienta": 24,
     "publico": 40,
+    "clic": 60,
+    "marca": 60,
 }
 LARGO_CIFRA = 4
+
+
+@dataclass(frozen=True)
+class Fuente:
+    """Lo que el montaje puede enseñar de la fuente del reel: su dirección y si trae código."""
+
+    url: str = ""
+    codigo: bool = False
+
+
+SIN_FUENTE = Fuente()
+
+
+def fuente_de(articulo: dict | None) -> Fuente:
+    if not articulo:
+        return Fuente()
+    texto = str(articulo.get("texto") or "")
+    codigo = "```" in texto or bool(re.search(r"^\s*(\$|>) ?\S", texto, re.MULTILINE))
+    return Fuente(str(articulo.get("url") or "").strip(), codigo)
+
+
+def _misma_url(a: str, b: str) -> bool:
+    def norma(u: str) -> tuple[str, str, str]:
+        p = urlparse(u.strip())
+        return p.scheme.lower(), p.netloc.lower().removeprefix("www."), p.path.rstrip("/")
+
+    return norma(a) == norma(b)
 
 
 class Elemento(BaseModel):
@@ -83,7 +120,17 @@ class Elemento(BaseModel):
 
 class Escena(BaseModel):
     tipo: Literal[
-        "gancho", "titular", "lista", "tarjetas", "pasos", "cifra", "nombres", "interfaz", "cierre"
+        "gancho",
+        "titular",
+        "lista",
+        "tarjetas",
+        "pasos",
+        "cifra",
+        "nombres",
+        "interfaz",
+        "captura",
+        "terminal",
+        "cierre",
     ]
     rotulo: str = Field(default="", description="Antetítulo corto en mayúsculas («QUÉ ES»)")
     titular: str = Field(
@@ -106,6 +153,31 @@ class Escena(BaseModel):
     no_para_ti: list[str] = Field(
         default_factory=list,
         description="Solo en «cierre»: de 1 a 3 frases cortas de quien no lo necesita todavía",
+    )
+    url: str = Field(
+        default="",
+        description="Solo en «captura»: la dirección de la fuente (la del bloque <articulo>), tal cual",
+    )
+    clic: str = Field(
+        default="",
+        description="Solo en «captura»: texto visible de la página donde el cursor hace clic "
+        "(un titular, un botón); si no aparece, el clic va al titular de la página",
+    )
+    marca: str = Field(
+        default="",
+        description="Solo en «captura»: texto de la página que se resalta con un marcador",
+    )
+    momento: str = Field(
+        default="",
+        description="Solo en «captura»: una o dos palabras seguidas, copiadas tal cual del texto de "
+        "la escena, al decir las cuales el cursor hace clic",
+    )
+    barra: int = Field(
+        default=0,
+        ge=0,
+        le=100,
+        description="Solo en «cifra»: de 0 a 100, lo que llena la barra bajo el número "
+        "(el porcentaje, o la proporción si no lo es); 0 sin barra",
     )
     texto: str = Field(description="Lo que dice la voz mientras se ve esta escena")
 
@@ -174,8 +246,46 @@ def _largos(n: int, e: Escena) -> list[str]:
     ]
 
 
-def _revisar_escena(n: int, e: Escena, estricto: bool) -> list[str]:
-    problemas = _largos(n, e)
+def _revisar_captura_y_terminal(n: int, e: Escena, fuente: Fuente) -> list[str]:
+    """Reglas de «captura», «terminal» y «cifra» y de los campos que solo llevan ellas."""
+    problemas = []
+    if e.tipo == "captura":
+        url = e.url.strip()
+        parsed = urlparse(url)
+        if len(url) > LARGO_URL or parsed.scheme not in ("http", "https") or not parsed.netloc:
+            problemas.append(
+                f"Escena {n} (captura): «url» debe ser una dirección http(s) completa."
+            )
+        elif not fuente.url:
+            problemas.append(f"Escena {n} (captura): la fuente no tiene dirección que capturar.")
+        elif not _misma_url(url, fuente.url):
+            problemas.append(
+                f"Escena {n} (captura): «url» es la de la fuente ({fuente.url}), copiada tal cual."
+            )
+        for campo in ("clic", "marca"):
+            valor = getattr(e, campo)
+            if len(valor) > LARGO[campo]:
+                problemas.append(
+                    f"Escena {n}: «{valor}» pasa de {LARGO[campo]} caracteres ({campo})."
+                )
+    elif e.url or e.clic or e.marca or e.momento:
+        problemas.append(
+            f"Escena {n} ({e.tipo}): «url», «clic», «marca» y «momento» solo van en la captura."
+        )
+    if e.tipo == "terminal":
+        for el in e.elementos:
+            if len(el.texto) > LARGO_LINEA:
+                problemas.append(
+                    f"Escena {n} (terminal): «{el.texto}» pasa de {LARGO_LINEA} caracteres; "
+                    "divide la orden en líneas más cortas."
+                )
+    if e.barra and e.tipo != "cifra":
+        problemas.append(f"Escena {n} ({e.tipo}): «barra» solo va en la cifra.")
+    return problemas
+
+
+def _revisar_escena(n: int, e: Escena, estricto: bool, fuente: Fuente = SIN_FUENTE) -> list[str]:
+    problemas = _largos(n, e) + _revisar_captura_y_terminal(n, e, fuente)
     if not e.texto.strip():
         problemas.append(f"Escena {n}: el texto hablado está vacío.")
     minimo, maximo = ELEMENTOS[e.tipo]
@@ -200,6 +310,15 @@ def _revisar_escena(n: int, e: Escena, estricto: bool) -> list[str]:
                 )
     elif e.para_ti or e.no_para_ti:
         problemas.append(f"Escena {n} ({e.tipo}): «para_ti» y «no_para_ti» solo van en el cierre.")
+    if (
+        estricto
+        and e.tipo == "captura"
+        and e.momento.strip()
+        and posicion(e.momento, e.texto) is None
+    ):
+        problemas.append(
+            f"Escena {n} (captura): «{e.momento}» no aparece tal cual en el texto de la escena."
+        )
     desde = 0
     # Sin el modo estricto no se exige: el montaje reparte por la escena lo que no encuentre.
     for el in e.elementos if estricto else []:
@@ -240,10 +359,27 @@ def acotar(t: TextoReel) -> TextoReel:
     return t.model_copy(update={"escenas": escenas})
 
 
-def revisar(t: TextoReel, estricto: bool = True) -> list[str]:
+def _revisar_variedad(tipos: list[str], fuente: Fuente) -> list[str]:
+    problemas = []
+    if tipos.count("lista") > LISTAS_MAX:
+        problemas.append(
+            f"Hay {tipos.count('lista')} escenas de «lista»; como mucho {LISTAS_MAX} por reel: "
+            "cambia las demás por tarjetas, titular, terminal o captura."
+        )
+    if (fuente.url or fuente.codigo) and not {"captura", "terminal"} & set(tipos):
+        problemas.append(
+            "La fuente tiene "
+            + ("dirección" if fuente.url else "código")
+            + ": incluye al menos una escena «captura» (la página) o «terminal» (el código)."
+        )
+    return problemas
+
+
+def revisar(t: TextoReel, estricto: bool = True, fuente: Fuente = SIN_FUENTE) -> list[str]:
     """Problemas comprobables del guion por escenas; vacío si cumple.
 
-    Con `estricto` también se exige que cada elemento aparezca con palabras de su escena."""
+    Con `estricto` también se exige que cada elemento aparezca con palabras de su escena.
+    `fuente` dice si el reel puede mostrar una captura (tiene URL) o un terminal (trae código)."""
     problemas: list[str] = []
     n_titulo = len(t.titulo.split())
     if not PALABRAS_TITULO[0] <= n_titulo <= PALABRAS_TITULO[1]:
@@ -268,11 +404,11 @@ def revisar(t: TextoReel, estricto: bool = True) -> list[str]:
         problemas.append("La última escena, y solo ella, es de tipo «cierre».")
     if "pasos" not in tipos:
         problemas.append("Falta el caso práctico: al menos una escena de tipo «pasos».")
-    problemas += _revisar_destacados(t)
+    problemas += _revisar_variedad(tipos, fuente) + _revisar_destacados(t)
     if t.herramienta.strip() and "interfaz" not in tipos:
         problemas.append("Si destacas una herramienta, una escena «interfaz» tiene que mostrarla.")
     for n, e in enumerate(t.escenas, 1):
-        problemas += _revisar_escena(n, e, estricto)
+        problemas += _revisar_escena(n, e, estricto, fuente)
     palabras = len(texto_hablado(t).split())
     if not PALABRAS_MIN <= palabras <= PALABRAS_MAX:
         problemas.append(
@@ -306,10 +442,11 @@ def _problemas(
     texto: TextoReel,
     hechos: list[str] | None,
     estricto: bool = True,
+    fuente: Fuente = SIN_FUENTE,
 ) -> list[str]:
     """Reglas del texto, herramientas de Paulo bien explicadas y, si se dan los hechos, primera
     persona sin respaldo en lo que dirá la voz."""
-    problemas = revisar(texto, estricto)
+    problemas = revisar(texto, estricto, fuente)
     problemas += calidad_herramientas.revisar(llm, modelo_revision, texto_hablado(texto))
     if hechos is not None:
         problemas += calidad_hechos.revisar(llm, modelo_revision, texto_hablado(texto), hechos)
@@ -413,17 +550,26 @@ def redactar_reel(
         "- gancho: la primera; su texto es el título tal cual y nada más.\n"
         "- titular: rótulo y una frase grande; la nota es una segunda línea opcional. Sirve para "
         "presentar el caso práctico.\n"
-        "- lista: rótulo, titular y de 2 a 4 elementos que se van marcando. Sirve para «qué es».\n"
+        "- lista: rótulo, titular y de 2 a 4 elementos que se van marcando. Sirve para «qué es»; como "
+        "mucho UNA por reel.\n"
         "- tarjetas: rótulo, titular y 2 tarjetas; en cada una el texto es una pregunta o un caso, "
         "el detalle la condición («Si puedes») y la etiqueta el veredicto en una palabra.\n"
         "- pasos: rótulo y de 1 a 3 pasos numerados (la numeración sigue de una escena de pasos a la "
         "siguiente); nota y sello opcionales. El caso práctico ocupa una o dos escenas de pasos.\n"
-        "- cifra: rótulo, un número o palabra muy corta en grande (el titular) y la nota debajo.\n"
+        "- cifra: rótulo, un número o palabra muy corta en grande (el titular), que se cuenta hasta él, "
+        "y la nota debajo; «barra» (0 a 100) llena una barra bajo el número.\n"
         "- nombres: rótulo, titular y de 2 a 4 nombres propios (herramientas).\n"
         "- interfaz: rótulo, titular y de 2 a 4 filas (elementos) dentro de una tarjeta de pantalla; "
         "«ui» elige cuál: calendario (citas), panel (métricas), terminal (órdenes; la primera fila "
         "es la orden con la herramienta) o chat (mensajes). Úsala al menos una vez para que se vea "
         "la herramienta trabajando.\n"
+        "- captura: una captura real de la página de la fuente en un marco de navegador, con el "
+        "cursor que hace clic. Rellena «url» (la del bloque <articulo>, tal cual), «clic» (texto "
+        "visible donde pulsa), «marca» (texto que se resalta) y «momento» (palabras del texto de "
+        "la escena al decir las cuales hace clic). Sin elementos. Úsala si la fuente tiene dirección.\n"
+        "- terminal: de 1 a 5 líneas (elementos) que se escriben solas con color de sintaxis; las "
+        "órdenes empiezan por «$ », las demás son salida o comentario («# ...»); máximo "
+        f"{LARGO_LINEA} caracteres por línea. Úsala si la fuente trae código u órdenes.\n"
         "- cierre: la última; el texto es la invitación y lleva además «para_ti» y «no_para_ti», "
         "de 1 a 3 frases cortas cada una (quién saca partido a la idea y quién no lo necesita "
         "todavía), sin tono de reproche.\n"
@@ -447,7 +593,8 @@ def redactar_reel(
     )
     revisor = modelo_revision or modelo
     texto = _con_publico(llm.estructurado(base, TextoReel, modelo, max_tokens=4000))
-    problemas = _problemas(llm, revisor, texto, hechos)
+    fuente = fuente_de(articulo)
+    problemas = _problemas(llm, revisor, texto, hechos, fuente=fuente)
     if problemas:
         log.warning("Texto del reel con problemas, se reintenta: %s", problemas)
         texto = llm.estructurado(
@@ -460,5 +607,5 @@ def redactar_reel(
         )
         # Tras el reintento se arregla lo que tiene arreglo y solo tumba el reel lo que no lo tiene.
         texto = acotar(_con_publico(texto))
-        exigir("El texto del reel", _problemas(llm, revisor, texto, hechos, estricto=False))
+        exigir("El texto del reel", _problemas(llm, revisor, texto, hechos, False, fuente))
     return texto
