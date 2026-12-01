@@ -27,6 +27,8 @@ MAX_NOTAS_CEREBRO = 3
 COLOR_MARCA = re.compile(r"^#[0-9a-fA-F]{6}$")
 LOGO_MARCA = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\.(png|jpg|jpeg|webp)$")
 MAX_AUTOR_PANEL = 40
+# Etiqueta de público que el reel muestra arriba (mayúsculas en pantalla).
+MAX_PUBLICO = 40
 # Almacenes donde se aloja la guía en PDF al aprobar; vacío: no se sube a ninguno.
 ALMACENES_GUIAS = ("bunny", "drive")
 
@@ -115,6 +117,8 @@ class Ficha:
     cerebro: "ConfigCerebro | None" = None
     # Dónde se aloja la guía al aprobar: "bunny", "drive" o vacío (no se sube).
     almacen_guias: str = ""
+    # Etiqueta fija de público del reel («Para quien programa con Claude»); vacía: no se muestra.
+    publico: str = ""
 
 
 @dataclass(frozen=True)
@@ -236,6 +240,16 @@ def _autor_panel(datos: dict, ruta: Path) -> str:
     return autor
 
 
+def _publico(datos: dict, ruta: Path) -> str:
+    bruto = datos.get("publico", "")
+    if not isinstance(bruto, str):
+        raise FichaInvalida(f"publico de {ruta} debe ser un texto, no {bruto!r}")
+    publico = " ".join(bruto.split())
+    if len(publico) > MAX_PUBLICO or not publico.isprintable():
+        raise FichaInvalida(f"publico de {ruta} debe tener como mucho {MAX_PUBLICO} caracteres")
+    return publico
+
+
 def _almacen_guias(datos: dict, ruta: Path) -> str:
     bruto = datos.get("almacen_guias", "")
     almacen = bruto.strip().lower() if isinstance(bruto, str) else None
@@ -332,4 +346,5 @@ def cargar(perfil: str | None = None) -> Ficha:
         _marca(datos, ruta),
         _cerebro(datos, ruta),
         _almacen_guias(datos, ruta),
+        _publico(datos, ruta),
     )

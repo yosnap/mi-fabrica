@@ -181,7 +181,7 @@ def _sintetizar_falso(texto, ajustes):
     return Voz(b"mp3", palabras, 100)
 
 
-def _montar_falso(texto, palabras, audio, mp4, total, musica):
+def _montar_falso(texto, palabras, audio, mp4, total, musica, carpeta=None):
     mp4.write_bytes(b"mp4")
     return SimpleNamespace(duracion=12.0, avisos=[])
 

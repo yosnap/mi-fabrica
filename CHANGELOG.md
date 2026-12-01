@@ -1,5 +1,19 @@
 # Cambios
 
+## 0.28.0 (01/12/2026)
+
+- Reel animado con un estilo nuevo, inspirado en Signalcore: una plantilla con la etiqueta de público y un titular en
+  degradado, subtítulos en forma de píldora, la mascota con una insignia distinta en cada escena y un recuadro para el
+  avatar («tú a cámara») abajo a la derecha.
+- Escenas nuevas: de captura real (se fotografía la página de la fuente en un marco de navegador, con un cursor que
+  hace clic y el texto clave resaltado), de terminal (las órdenes se escriben solas, con color) y de cifra (un número
+  grande con contador y barra). Si una captura falla, esa escena sale como titular y el reel se monta igualmente.
+- El guion sigue reglas de variedad: no repite el mismo tipo de escena seguido y, si la fuente tiene dirección o código,
+  incluye al menos una captura o un terminal.
+- Las capturas usan siempre la dirección de la fuente, nunca la que escriba el modelo, y se rechazan las direcciones
+  que apuntan a esta máquina o a una red privada. Una caché de captura dañada se borra y se vuelve a capturar; la
+  captura tiene tiempos máximos y los avisos se registran en el momento en que ocurren.
+
 ## 0.27.2 (30/11/2026)
 
 - Linkpost recibe el texto alternativo de las fotos de los carruseles (`alt`, un texto por foto, hasta 1000
