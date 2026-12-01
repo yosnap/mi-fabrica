@@ -234,6 +234,7 @@ def montar_animado(
     capturas, fallos = capturar_escenas(texto, carpeta) if carpeta is not None else ({}, [])
     if carpeta is None and any(e.tipo == "captura" for e in texto.escenas):
         fallos.append("No hay carpeta donde guardar las capturas; sus escenas salen como titular")
+        log.warning(fallos[-1])
     avisos += fallos
     texto = sin_capturas_fallidas(texto, capturas)
     if avatar is not None and (motivo := _problema_avatar(avatar)):

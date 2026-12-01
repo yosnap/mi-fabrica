@@ -5,6 +5,7 @@ tramo (rótulo, titular y elementos) y cada elemento indica con qué palabras de
 vive en `fabrica.voz.elevenlabs` y el montaje animado en `fabrica.produccion.reel_animado`.
 """
 
+import ipaddress
 import logging
 import re
 from dataclasses import dataclass
@@ -96,6 +97,20 @@ def _misma_url(a: str, b: str) -> bool:
         return p.scheme.lower(), p.netloc.lower().removeprefix("www."), p.path.rstrip("/")
 
     return norma(a) == norma(b)
+
+
+def _host_publico(url: str) -> bool:
+    """False si la dirección apunta a esta máquina o a una red privada (localhost, loopback, privada, link-local)."""
+    host = (urlparse(url.strip()).hostname or "").lower().rstrip(".")
+    if not host or host == "localhost" or host.endswith(".localhost"):
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return True  # un nombre de dominio normal
+    return not (
+        ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_unspecified or ip.is_reserved
+    )
 
 
 class Elemento(BaseModel):
@@ -255,6 +270,11 @@ def _revisar_captura_y_terminal(n: int, e: Escena, fuente: Fuente) -> list[str]:
         if len(url) > LARGO_URL or parsed.scheme not in ("http", "https") or not parsed.netloc:
             problemas.append(
                 f"Escena {n} (captura): «url» debe ser una dirección http(s) completa."
+            )
+        elif not _host_publico(url) or (fuente.url and not _host_publico(fuente.url)):
+            log.warning("Captura rechazada: la dirección %s apunta a una red local o privada", url)
+            problemas.append(
+                f"Escena {n} (captura): «url» no puede apuntar a esta máquina ni a una red privada."
             )
         elif not fuente.url:
             problemas.append(f"Escena {n} (captura): la fuente no tiene dirección que capturar.")
@@ -431,6 +451,16 @@ def revisar(t: TextoReel, estricto: bool = True, fuente: Fuente = SIN_FUENTE) ->
     return problemas
 
 
+def _con_url_de_la_fuente(t: TextoReel, fuente: Fuente) -> TextoReel:
+    """Las capturas apuntan siempre a la dirección de la fuente, nunca a la que escribió el modelo."""
+    if not fuente.url:
+        return t
+    escenas = [
+        e.model_copy(update={"url": fuente.url}) if e.tipo == "captura" else e for e in t.escenas
+    ]
+    return t.model_copy(update={"escenas": escenas})
+
+
 def _con_publico(t: TextoReel) -> TextoReel:
     """La etiqueta de público es fija por perfil: nunca la elige el modelo."""
     return t.model_copy(update={"publico": ficha_perfil.PUBLICO})
@@ -595,6 +625,8 @@ def redactar_reel(
     texto = _con_publico(llm.estructurado(base, TextoReel, modelo, max_tokens=4000))
     fuente = fuente_de(articulo)
     problemas = _problemas(llm, revisor, texto, hechos, fuente=fuente)
+    if not problemas:
+        return _con_url_de_la_fuente(texto, fuente)
     if problemas:
         log.warning("Texto del reel con problemas, se reintenta: %s", problemas)
         texto = llm.estructurado(
@@ -607,5 +639,8 @@ def redactar_reel(
         )
         # Tras el reintento se arregla lo que tiene arreglo y solo tumba el reel lo que no lo tiene.
         texto = acotar(_con_publico(texto))
-        exigir("El texto del reel", _problemas(llm, revisor, texto, hechos, False, fuente))
-    return texto
+        finales = _problemas(llm, revisor, texto, hechos, False, fuente)
+        if finales:
+            log.warning("Texto del reel rechazado tras reintentar: %s", finales)
+        exigir("El texto del reel", finales)
+    return _con_url_de_la_fuente(texto, fuente)

@@ -128,3 +128,34 @@ def test_un_rechazo_se_registra_y_si_persiste_tumba_el_reel(caplog):
     with caplog.at_level(logging.WARNING, logger="fabrica.reel"), pytest.raises(ErrorCalidad):
         redactar_reel(llm, "m", "guion", ["a"], articulo=articulo)
     assert any("con problemas" in r.message and "dirección" in r.message for r in caplog.records)
+    assert any("rechazado tras reintentar" in r.message for r in caplog.records)
+
+
+# --- seguridad de la captura
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://localhost:8742/x",
+        "http://127.0.0.1/x",
+        "http://[::1]/x",
+        "http://10.0.0.5/x",
+        "http://192.168.1.2/x",
+        "http://169.254.169.254/latest",
+        "http://0.0.0.0/x",
+    ],
+)
+def test_una_captura_a_una_red_local_o_privada_se_rechaza_y_se_registra(url, caplog):
+    with caplog.at_level(logging.WARNING, logger="fabrica.reel"):
+        p = revisar(_captura(url), fuente=Fuente(url, False))
+    assert any("red privada" in x for x in p)
+    assert "Captura rechazada" in caplog.text
+
+
+def test_las_capturas_se_fijan_a_la_url_de_la_fuente_aunque_el_modelo_escriba_otra():
+    from fabrica.estaciones.reel import _con_url_de_la_fuente
+
+    t = _con_url_de_la_fuente(_captura(URL.upper().replace("HTTPS", "https")), Fuente(URL, False))
+    assert [e.url for e in t.escenas if e.tipo == "captura"] == [URL]
+    assert t.escenas[0].url == ""

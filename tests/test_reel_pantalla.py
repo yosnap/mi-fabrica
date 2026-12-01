@@ -361,3 +361,89 @@ def test_una_cifra_sin_numero_o_sin_barra_sigue_pintandose():
     t = _con({"tipo": "cifra", "titular": "Cero", "nota": "", "barra": 0}, 6)
     html, _, _ = _html(t)
     assert "data-n=" not in html and ">Cero<" in html
+
+
+# --- caché dañada, clave, cierre del navegador y avisos en el log
+
+
+def _escena_captura(url):
+    return _con(
+        {
+            "tipo": "captura",
+            "titular": "Lo dice la guía",
+            "nota": "",
+            "elementos": [],
+            "url": url,
+        }
+    )
+
+
+@pytest.mark.parametrize("contenido", ["{truncado", "{}", '{"ancho": 1, "alto": 2, "clic": 5}'])
+def test_una_cache_danada_se_borra_y_se_vuelve_a_capturar(servidor, tmp_path, contenido, caplog):
+    c = reel_captura.capturar(servidor, tmp_path, clic="Recuenta")
+    c.ruta.with_suffix(".json").write_text(contenido, encoding="utf-8")
+    with caplog.at_level(logging.WARNING, logger="fabrica.reel"):
+        otra = reel_captura.capturar(servidor, tmp_path, clic="Recuenta")
+    assert otra.ruta.is_file() and 0 < otra.clic[0] < 1
+    assert "caché" in caplog.text
+
+
+def test_una_cache_danada_con_la_pagina_caida_cae_a_error_de_captura(tmp_path):
+    url = "http://127.0.0.1:1/"
+    base = tmp_path / f"captura-{reel_captura._clave(url, '', '')}"
+    base.with_suffix(".jpg").write_bytes(b"x")
+    base.with_suffix(".json").write_text("{", encoding="utf-8")
+    with pytest.raises(ErrorCaptura):
+        reel_captura.capturar(url, tmp_path)
+    assert not base.with_suffix(".jpg").exists() and not base.with_suffix(".json").exists()
+
+
+def test_la_clave_de_cache_depende_de_la_vista_y_la_escala(monkeypatch):
+    antes = reel_captura._clave("https://a.dev/", "c", "m")
+    monkeypatch.setattr(reel_captura, "ESCALA", 2.0)
+    assert reel_captura._clave("https://a.dev/", "c", "m") != antes
+    monkeypatch.setattr(reel_captura, "ESCALA", 1.5)
+    monkeypatch.setattr(reel_captura, "VISTA_ANCHO", 800)
+    assert reel_captura._clave("https://a.dev/", "c", "m") != antes
+
+
+def test_un_fallo_al_cerrar_el_navegador_no_tapa_el_error_original(tmp_path, monkeypatch, caplog):
+    class Pagina:
+        def goto(self, *_a, **_k):
+            raise RuntimeError("fallo original de la página")
+
+    class Navegador:
+        def new_page(self, **_k):
+            return Pagina()
+
+        def close(self):
+            raise RuntimeError("cierre roto")
+
+    class Chromium:
+        def launch(self):
+            return Navegador()
+
+    class P:
+        chromium = Chromium()
+
+    @contextmanager
+    def fake():
+        yield P()
+
+    monkeypatch.setattr(reel_captura, "sync_playwright", fake)
+    with (
+        caplog.at_level(logging.WARNING, logger="fabrica.reel"),
+        pytest.raises(ErrorCaptura, match="fallo original"),
+    ):
+        reel_captura.capturar("https://codeia.dev/x", tmp_path)
+    assert "cerrar el navegador" in caplog.text
+
+
+def test_el_aviso_de_captura_fallida_se_registra_en_el_momento(tmp_path, monkeypatch, caplog):
+    def falla(*_a, **_k):
+        raise ErrorCaptura("TimeoutError: sin respuesta")
+
+    monkeypatch.setattr(reel_captura, "capturar", falla)
+    with caplog.at_level(logging.WARNING, logger="fabrica.reel"):
+        _, avisos = reel_captura.capturar_escenas(_escena_captura("https://codeia.dev/x"), tmp_path)
+    assert avisos and avisos[0] in caplog.text

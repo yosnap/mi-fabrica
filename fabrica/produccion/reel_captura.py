@@ -23,6 +23,7 @@ log = logging.getLogger("fabrica.reel")
 VISTA_ANCHO, VISTA_ALTO, ESCALA = 760, 1500, 1.5  # una página de móvil: el texto se lee en el reel
 ESPERA_CARGA_MS = 25_000
 ESPERA_RED_MS = 6_000
+ESPERA_ACCION_MS = 10_000  # captura y medición de cajas: nunca esperan sin límite
 RECHAZO_COOKIES = re.compile(
     r"rechaz|reject|decline|deny|solo (las )?(necesarias|esenciales)|only (necessary|essential)|"
     r"continuar sin aceptar|necesarias",
@@ -60,7 +61,8 @@ def url_visible(url: str, limite: int = 52) -> str:
 
 
 def _clave(url: str, clic: str, marca: str) -> str:
-    return hashlib.sha256(f"{url}\n{clic}\n{marca}".encode()).hexdigest()[:16]
+    datos = f"{url}\n{clic}\n{marca}\n{VISTA_ANCHO}x{VISTA_ALTO}@{ESCALA}"
+    return hashlib.sha256(datos.encode()).hexdigest()[:16]
 
 
 def _rechazar_cookies(page) -> None:
@@ -81,7 +83,7 @@ def _caja(page, texto: str) -> tuple[float, float, float, float] | None:
     try:
         el = page.get_by_text(texto.strip(), exact=False).first
         if el.count() and el.is_visible():
-            c = el.bounding_box()
+            c = el.bounding_box(timeout=ESPERA_ACCION_MS)
             if c and c["width"] > 0 and c["height"] > 0:
                 return c["x"], c["y"], c["width"], c["height"]
     except ErrorPlaywright as e:
@@ -108,9 +110,16 @@ def capturar(url: str, carpeta: Path, clic: str = "", marca: str = "") -> Captur
     base = carpeta / f"captura-{_clave(url, clic, marca)}"
     imagen, datos = base.with_suffix(".jpg"), base.with_suffix(".json")
     if imagen.is_file() and datos.is_file():
-        d = json.loads(datos.read_text(encoding="utf-8"))
-        marca_c = tuple(d["marca"]) if d["marca"] else None
-        return Captura(imagen, d["ancho"], d["alto"], tuple(d["clic"]), marca_c)
+        try:
+            d = json.loads(datos.read_text(encoding="utf-8"))
+            marca_c = tuple(d["marca"]) if d["marca"] else None
+            return Captura(imagen, d["ancho"], d["alto"], tuple(d["clic"]), marca_c)
+        except (ValueError, KeyError, TypeError, OSError) as e:
+            log.warning(
+                "La caché de la captura de %s está dañada (%s); se vuelve a capturar", url, e
+            )
+            imagen.unlink(missing_ok=True)
+            datos.unlink(missing_ok=True)
     try:
         with sync_playwright() as p:
             navegador = p.chromium.launch()
@@ -131,9 +140,12 @@ def capturar(url: str, carpeta: Path, clic: str = "", marca: str = "") -> Captur
                     caja_clic = _caja(page, "h1") or (VISTA_ANCHO * 0.4, VISTA_ALTO * 0.1, 0.0, 0.0)
                     if clic.strip():
                         log.warning("No se encontró «%s» en %s; el clic va al titular", clic, url)
-                page.screenshot(path=imagen, type="jpeg", quality=86)
+                page.screenshot(path=imagen, type="jpeg", quality=86, timeout=ESPERA_ACCION_MS)
             finally:
-                navegador.close()
+                try:
+                    navegador.close()
+                except Exception:  # no debe tapar el error original de la captura
+                    log.warning("No se pudo cerrar el navegador de la captura", exc_info=True)
     except Exception as e:
         imagen.unlink(missing_ok=True)
         raise ErrorCaptura(f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}") from e
@@ -158,9 +170,9 @@ def capturar_escenas(texto: TextoReel, carpeta: Path) -> tuple[dict[int, Captura
         try:
             hechas[i] = capturar(e.url, carpeta, e.clic, e.marca)
         except ErrorCaptura as err:
-            avisos.append(
-                f"La captura de {e.url} falló ({err}); la escena {i + 1} sale como titular"
-            )
+            aviso = f"La captura de {e.url} falló ({err}); la escena {i + 1} sale como titular"
+            log.warning(aviso)
+            avisos.append(aviso)
     return hechas, avisos
 
 
